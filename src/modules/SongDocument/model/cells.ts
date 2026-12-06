@@ -36,6 +36,7 @@
  */
 import * as Y from "yjs";
 import type { CellKind } from "./lanes";
+import { memoOnDoc } from "./memo";
 import type { Line } from "./song";
 
 export const TAB_STRINGS = ["e", "B", "G", "D", "A", "E"] as const;
@@ -241,11 +242,14 @@ const cellSlots = (line: Line) =>
  * Записана на маркері (`length`); поки не записана — найдовша з доріжок
  * рядка, цілими тактами, хоч один.
  */
-export function lineLength(line: Line, timeSignature: string): number {
+export const lineLength = (line: Line, timeSignature: string): number => lengthOf(line, timeSignature);
+
+// Запам'ятована на ревізію документа (`memo.ts`): смуга питає її тисячі разів на перемальовування.
+const lengthOf = memoOnDoc((line: Line, timeSignature: string) => {
   const stored = Number(line.get("length"));
   if (stored > 0) return stored;
   return Math.max(1, ...cellSlots(line).map(barsOf)) * eighthsPerBar(timeSignature);
-}
+});
 
 /** Чи довжину рядка ще не задавали і в його доріжках нічого немає. */
 export const blankLength = (line: Line) => !line.has("length") && cellSlots(line).every((slot) => !(slot.get("cells") as Y.Map<string>).size);

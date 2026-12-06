@@ -24,7 +24,7 @@
  */
 import * as Y from "yjs";
 import { cn } from "@/lib/utils";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { transposeChordTextForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
 import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
@@ -41,6 +41,8 @@ import {
   layout,
   lineKind,
   lineLength,
+  lineTicks,
+  type Line,
   LineAt,
   NoteView,
   readMeta,
@@ -61,8 +63,9 @@ import { LANE_ICON, SECTION_ICON, SHARED_DYNAMICS_ICON, TIMELINE_ICON } from "..
 import { setPlayMark, usePlayMark } from "../playback/mark";
 import { NoteCardBox } from "../notes/NoteCard";
 import type { StepsSel } from "./useStripSteps";
-import { LineLengthButton, PlanRow } from "./PlanLane";
-import { layerKey, planGeometry, type PlanEdit } from "./planGeometry";
+import { LineLengthButton, PlanRow, type RowProps } from "./PlanLane";
+import { layerKey, piecesKey, planGeometry, planPieces, type PlanEdit } from "./planGeometry";
+import { sameProps } from "./sameProps";
 
 /**
  * Поле зліва — не прокручується, і воно вузьке, щоб пісні лишалось місце:
@@ -143,16 +146,28 @@ export function Strip({ song, me, lanes, dynamics, zoom, capo, notes, steps = nu
   // Чернетка запису вокалу — по рядках (той самий об'єкт, доки чернетка та сама: кроки не перемальовуються даремно).
   const drafts = useMemo(() => draftsByLine(draft), [draft]);
   // Задуми динаміки — по доріжках; на доріжці в один момент — один задум (`SONG-105`).
-  const planData = Object.fromEntries(dynamics.map((layer) => [layerKey(layer), { views: resolvePlans(song, layer) }]));
-  // Де задум видно: перший і останній рядки з часом у його межах (порожні й примітки — без колонки).
+  // Той, що зараз тягнуть чи переносять, — уже на місці показу до запису.
+  const preview = plans?.preview;
+  const planData = Object.fromEntries(
+    dynamics.map((layer) => [layerKey(layer), resolvePlans(song, layer).map((v): ShownPlan => (preview?.id === v.plan.id ? { ...v, ...preview } : v))]),
+  );
+  // Де задум видно: перший і останній рядки з часом у його межах (порожні й примітки — без колонки). Раз на задум.
   const segments = cols.filter((c) => !c.empty).map((c) => c.ln);
+  const spans = new Map<PlanView, { first: number; last: number }>();
   const shownSpan = (v: PlanView) => {
-    const inside = segments.filter((ln) => ln >= v.start.ln && ln <= v.end.ln);
-    return { first: inside[0] ?? -1, last: inside[inside.length - 1] ?? -1 };
+    let span = spans.get(v);
+    if (!span) {
+      const inside = segments.filter((ln) => ln >= v.start.ln && ln <= v.end.ln);
+      spans.set(v, (span = { first: inside[0] ?? -1, last: inside[inside.length - 1] ?? -1 }));
+    }
+    return span;
   };
   const ctx: Ctx = { song, me, lanes, dynamics, zoom, capo, notes, timeSignature, key, defs, kindOf, pianoRows, steps, cardsEdit, edit, draft: draft && { lane: draft.lane, lines: drafts }, planData, shownSpan, plans, lengthEdit };
   return <StripGrid ctx={ctx} cols={cols} sections={sections} className="pb-6" />;
 }
+
+/** Задум, яким його видно зараз: із показом до запису (`moving` — його переносять). */
+type ShownPlan = PlanView & { moving?: boolean };
 
 type Ctx = {
   me: string | null;
@@ -173,7 +188,7 @@ type Ctx = {
   /** Чернетка запису вокалу — доріжка й ноти по рядках. */
   draft: { lane: string; lines: Map<number, LineDraft> } | null;
   edit: boolean;
-  planData: Record<string, { views: PlanView[] }>;
+  planData: Record<string, ShownPlan[]>;
   shownSpan: (v: PlanView) => { first: number; last: number };
   plans: PlanEdit | undefined;
   lengthEdit: boolean;
@@ -190,14 +205,162 @@ function draftsByLine(draft: Draft | null): Map<number, LineDraft> {
   return out;
 }
 
+/** Місце клітинки в сітці смуги: колонка рядка `col` (за полем доріжок) і ряд `row`. */
+const place = (col: number, row: number, extra: CSSProperties = {}): CSSProperties => ({ gridColumn: col + 2, gridRow: row, ...extra });
+/** Клітинка доріжки: лінія під нею; останній рядок — з відступом після риски, що його закриває. */
+const cellStyle = (col: number, row: number, closes: boolean) => place(col, row, { boxShadow: RULE, paddingRight: closes ? 8 : 0 });
+
+/** Текстова доріжка рядка (слова, акорди, вигуки): що показати й як. */
+type TextLook = { lane: string; kind: string | undefined; raw: string; shown: string; transposed: boolean };
+const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
+  fontSize: 16,
+  lineHeight: 1.6,
+  color: transposed ? "#6366f1" : TEXT_INK[kind === "text" ? "text" : lane],
+  fontWeight: lane === "chords" ? 700 : 500,
+  fontStyle: kind === "text" ? "italic" : undefined,
+});
+const textKey = (t: TextLook) => `${t.lane}\u0001${t.kind}\u0001${t.transposed ? 1 : 0}\u0001${t.shown}`;
+/** Відбиток позначок приміток — усе, що з них видно на доріжці (`StepRows` порівнює так само). */
+const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:${n.note.color}:${n.at?.from}:${n.at?.to}:${isTimeRange(n.note) ? 1 : 0}`).join(",");
+
+/**
+ * Клітинки смуги нижче — `memo`: смуга — тисячі клітинок, а правка, протяг чи
+ * виділення міняє одну-дві. Кожна отримує все, від чого залежить її вигляд,
+ * значеннями (числа, рядки, сталі об'єкти Yjs); масиви, що щоразу нові, — разом
+ * із відбитком (`sameProps`).
+ */
+
+/** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. У правці на ПК у кінці рядка — його довжина (`SONG-116`). */
+const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: number; line: Line; start: number; length: number; timeSignature: string; zoom: number | undefined; marked: boolean; closes: boolean; lengthEdit: boolean }) {
+  const { song, col, ln, line, start, length, timeSignature, zoom, marked, closes, lengthEdit } = p;
+  const hits = scaleOf("tab", timeSignature, zoom);
+  const per = eighthsPerBar(timeSignature);
+  const sizes = barSizes(length, timeSignature, hits);
+  return (
+    <div className="relative" style={place(col, 1, { position: "sticky", top: 0, zIndex: 1, height: RULER_PX, background: PAPER })}>
+      <button
+        type="button"
+        data-strip-line={ln}
+        data-cells={hits.cells}
+        data-cell-ticks={hits.tick}
+        data-bar-ticks={hits.ticks}
+        title="Грати звідси"
+        onClick={() => setPlayMark(ln)}
+        className="flex h-full items-stretch text-left text-xs text-stone-600"
+      >
+        {sizes.map((size, b) => {
+          const eighth = start + b * per;
+          return (
+            // Номер такту — посередині по висоті (над ним відступ, як під ним; нижня лінія — 1px).
+            // Риска — перед кожним тактом, в одну вертикаль із рискою такту доріжок.
+            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: BAR_PX + size * STEP_PX, paddingLeft: 4, background: RULER_TICK }}>
+              {Math.floor(eighth / per) + 1}
+              {eighth % per ? `.${eighth % per}` : ""}
+              {b === 0 && marked && <span className="ml-0.5 text-red-500">▶</span>}
+            </span>
+          );
+        })}
+        {closes && <span className="shrink-0" style={{ width: BAR_PX }} />}
+      </button>
+      {lengthEdit && (
+        <span className="absolute top-0" style={{ right: closes ? BAR_PX + 1 : 1 }}>
+          <LineLengthButton line={line} timeSignature={timeSignature} onChange={(eighths) => song.doc.transact(() => setLineLength(line, eighths))} />
+        </span>
+      )}
+    </div>
+  );
+});
+
+/** Задуми доріжки динаміки в рядку (`PlanRow`); `length` і `piecesKey` — щоб перемалюватись, коли змінилось видне. */
+const PlanCell = memo(
+  function PlanCell({ col, row, closes, ...rest }: RowProps & { col: number; row: number; closes: boolean; length: number; piecesKey: string }) {
+    return (
+      <div style={cellStyle(col, row, closes)}>
+        <PlanRow {...rest} />
+      </div>
+    );
+  },
+  sameProps<RowProps & { col: number; row: number; closes: boolean; length: number; piecesKey: string }>("pieces"),
+);
+
+type TextCellProps = { col: number; row: number; closes: boolean; own: TextLook; others: TextLook[]; marks: NoteView[]; looksKey: string; marksKey: string };
+/**
+ * Текст доріжки рядка пливе за людиною вздовж свого рядка, як напис структурної
+ * примітки (`SONG-98`). Усі текстові доріжки рядка — однакової ширини (невидимі
+ * копії сусідніх), тож пливуть разом і акорди лишаються над своїми складами.
+ */
+const TextCell = memo(function TextCell({ col, row, closes, own, others, marks }: TextCellProps) {
+  return (
+    <div style={cellStyle(col, row, closes)}>
+      <div data-strip-float="" className="sticky w-max whitespace-pre px-1.5" style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
+        {own.transposed ? own.shown : <Marked text={own.raw} marks={marks.filter((n) => !isTimeRange(n.note))} />}
+        {others.map((t) => (
+          <div key={t.lane} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={textStyle(t)}>
+            {t.shown}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}, sameProps<TextCellProps>("own", "others", "marks"));
+
+type StepsCellProps = {
+  col: number;
+  row: number;
+  closes: boolean;
+  ln: number;
+  lane: string;
+  kind: CellKind;
+  line: Line;
+  slot: Y.Map<unknown>;
+  timeSignature: string;
+  zoom: number | undefined;
+  /** Відбиток кроків (`stepsVersion`). */
+  version: string;
+  /** Піаніно: клавіші, що видно (`rowsKey` — їхній відбиток). */
+  rows: number[] | undefined;
+  rowsKey: string;
+  marks: NoteView[];
+  marksKey: string;
+  selFrom: number | null;
+  selTo: number | null;
+  draft: LineDraft | null;
+  editNotes: boolean;
+};
+/** Кроки клітинкової доріжки рядка. */
+const StepsCell = memo(function StepsCell(p: StepsCellProps) {
+  const { col, row, closes, ln, lane, kind, line, slot, timeSignature, zoom, version, rows, marks, selFrom, selTo, draft, editNotes } = p;
+  return (
+    <div style={cellStyle(col, row, closes)}>
+      <div className="py-0.5" style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: STEPS_FONT_PX, lineHeight: 1.35, color: INK[kind] }}>
+        <StepsBox ln={ln} lane={lane} kind={kind} line={line} timeSignature={timeSignature} zoom={zoom} rows={rows?.length} keyTop={rows?.[0]}>
+          <StepRows
+            version={version}
+            kind={kind}
+            slot={slot}
+            line={line}
+            timeSignature={timeSignature}
+            zoom={zoom}
+            marks={marks}
+            selected={selFrom === null || selTo === null ? null : { from: selFrom, to: selTo }}
+            rows={rows}
+            end={closes}
+            draft={draft}
+            editNotes={editNotes}
+          />
+        </StepsBox>
+      </div>
+    </div>
+  );
+}, sameProps<StepsCellProps>("rows", "marks"));
+
+const NO_MARKS: NoteView[] = [];
+
 /** Сітка смуги з колонок `cols` — однієї на всю пісню чи однієї на рядок. */
 function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[]; sections: Section[]; className: string }) {
   const { song, me, lanes, dynamics, zoom, capo, notes, timeSignature, key, defs, kindOf, steps, cardsEdit } = ctx;
   const mark = usePlayMark();
-  const hits = scaleOf("tab", timeSignature, zoom);
-  const per = eighthsPerBar(timeSignature);
 
-  const at = (col: number, row: number, extra: CSSProperties = {}): CSSProperties => ({ gridColumn: col + 2, gridRow: row, ...extra });
   // Поле доріжок: межа з піснею — його права лінія, тож при прокрутці вбік вона лишається.
   const sticky = (extra: CSSProperties = {}): CSSProperties => ({ position: "sticky", left: 0, zIndex: 3, background: PAPER, boxShadow: GUTTER_EDGE, ...extra });
   const items: ReactNode[] = [];
@@ -206,7 +369,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
    * нею стає риска на початку наступного. Порожній рядок (межа частин) місця не
    * займає; частини видно з ряду структурних приміток. Закриває лише останній.
    */
-  const closes = (col: number) => !cols.slice(col + 1).some((c) => !c.empty);
+  let lastCol = -1;
+  cols.forEach((c, col) => !c.empty && (lastCol = col));
+  const closes = (col: number) => col === lastCol;
   // Згори вниз: таймлайн під самою панеллю, під ним ряд структурних приміток —
   // лише коли вони є; далі доріжки динаміки й решта доріжок.
   const sectionPx = sections.length ? SECTION_PX : 0;
@@ -269,44 +434,21 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
 
   cols.forEach((c, col) => {
     if (c.empty) return;
-    const sizes = barSizes(lineLength(c.at.line, timeSignature), timeSignature, hits);
-    // Таймлайн: такти пісні наскрізно; тап — грати звідси. У правці на ПК у кінці рядка — його довжина (`SONG-116`).
     items.push(
-      <div key={`r${col}`} className="relative" style={at(col, 1, { position: "sticky", top: 0, zIndex: 1, height: RULER_PX, background: PAPER })}>
-      <button
-        type="button"
-        data-strip-line={c.ln}
-        data-cells={hits.cells}
-        data-cell-ticks={hits.tick}
-        data-bar-ticks={hits.ticks}
-        title="Грати звідси"
-        onClick={() => setPlayMark(c.ln)}
-        className="flex h-full items-stretch text-left text-xs text-stone-600"
-      >
-        {sizes.map((size, b) => {
-          const eighth = c.start + b * per;
-          return (
-            // Номер такту — посередині по висоті (над ним відступ, як під ним; нижня лінія — 1px).
-            // Риска — перед кожним тактом, в одну вертикаль із рискою такту доріжок.
-            <span
-              key={b}
-              className="relative flex shrink-0 items-center pb-px leading-none"
-              style={{ width: BAR_PX + size * STEP_PX, paddingLeft: 4, background: RULER_TICK }}
-            >
-              {Math.floor(eighth / per) + 1}
-              {eighth % per ? `.${eighth % per}` : ""}
-              {b === 0 && mark === c.ln && <span className="ml-0.5 text-red-500">▶</span>}
-            </span>
-          );
-        })}
-        {closes(col) && <span className="shrink-0" style={{ width: BAR_PX }} />}
-      </button>
-      {ctx.lengthEdit && (
-        <span className="absolute top-0" style={{ right: closes(col) ? BAR_PX + 1 : 1 }}>
-          <LineLengthButton line={c.at.line} timeSignature={timeSignature} onChange={(eighths) => song.doc.transact(() => setLineLength(c.at.line, eighths))} />
-        </span>
-      )}
-      </div>,
+      <RulerCell
+        key={`r${col}`}
+        song={song}
+        col={col}
+        ln={c.ln}
+        line={c.at.line}
+        start={c.start}
+        length={lineLength(c.at.line, timeSignature)}
+        timeSignature={timeSignature}
+        zoom={zoom}
+        marked={mark === c.ln}
+        closes={closes(col)}
+        lengthEdit={ctx.lengthEdit}
+      />,
     );
   });
 
@@ -317,6 +459,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
   const rest = lanes.filter((id) => !head.includes(id));
   const dynamicsRow = 3 + head.length * 2;
   const cardsRowOf = new Map([...head.map((id, r) => [id, 3 + r * 2] as const), ...rest.map((id, r) => [id, dynamicsRow + dynamics.length + r * 2] as const)]);
+  const editing = ctx.plans?.editing ?? null;
 
   dynamics.forEach((layer, r) => {
     const row = dynamicsRow + r;
@@ -332,31 +475,35 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
         )}
       </div>,
     );
-    const plan = ctx.planData[layerKey(layer)];
+    const views = ctx.planData[layerKey(layer)];
     cols.forEach((c, col) => {
       if (c.empty) return;
+      const length = lineTicks(c.at.line, timeSignature);
+      const pieces = planPieces(views, c.ln, length, ctx.shownSpan);
       items.push(
-        <div key={`d${layerKey(layer)}:${col}`} style={at(col, row, { boxShadow: RULE, paddingRight: closes(col) ? 8 : 0 })}>
-          <PlanRow
-            song={song}
-            layer={layer}
-            ln={c.ln}
-            line={c.at.line}
-            timeSignature={timeSignature}
-            zoom={zoom}
-            plans={plan.views}
-            shownSpan={ctx.shownSpan}
-            edit={ctx.plans}
-          />
-        </div>,
+        <PlanCell
+          key={`d${layerKey(layer)}:${col}`}
+          col={col}
+          row={row}
+          closes={closes(col)}
+          length={length}
+          song={song}
+          layer={layer}
+          ln={c.ln}
+          line={c.at.line}
+          timeSignature={timeSignature}
+          zoom={zoom}
+          pieces={pieces}
+          piecesKey={piecesKey(pieces)}
+          edit={ctx.plans?.actions}
+          editing={editing && pieces.some((p) => p.first && p.view.plan.id === editing) ? editing : null}
+        />,
       );
     });
     // Коментар задуму — окремим шаром на всю довжину задуму, крізь рядки (над блоками, під липкою шапкою смуги): пливе за людиною,
     // як напис структурної примітки, поки задум на екрані (`SONG-111`).
-    const preview = ctx.plans?.preview;
-    plan.views.forEach((v0) => {
-      const v = preview?.id === v0.plan.id ? { ...v0, ...preview } : v0;
-      if (!v.plan.body || ctx.plans?.editing === v.plan.id) return;
+    views.forEach((v) => {
+      if (!v.plan.body || editing === v.plan.id) return;
       const { first, last } = ctx.shownSpan(v);
       const a = cols.findIndex((c) => c.ln === first);
       const b = cols.findIndex((c) => c.ln === last);
@@ -381,9 +528,33 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     });
   });
 
+  // Позначки приміток (свої, видимі) — по рядку й доріжці.
+  const marksOf = new Map<string, NoteView[]>();
+  notes.forEach((n) => {
+    if (n.status !== "visible" || !n.at || n.foreign) return;
+    const k = `${n.line}\u0001${n.lane}`;
+    const list = marksOf.get(k);
+    if (list) list.push(n);
+    else marksOf.set(k, [n]);
+  });
+  // Текстові доріжки рядка — що в кожній показати; раз на колонку, бо кожна клітинка тексту несе й копії сусідніх.
+  const textLanes = lanes.filter((id) => !(CELL_KINDS as readonly string[]).includes(kindOf(id) ?? ""));
+  const looksOf = new Map<number, TextLook[]>();
+  const looks = (c: Column) => {
+    let out = looksOf.get(c.ln);
+    if (!out) {
+      out = textLanes.map((lane): TextLook => {
+        const raw = lane === "words" ? c.at.words : (laneText(c.at.line, lane)?.toString() ?? "");
+        const transposed = lane === "chords" && capo > 0;
+        return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : raw, transposed };
+      });
+      looksOf.set(c.ln, out);
+    }
+    return out;
+  };
+
   // Кожна доріжка — два ряди: картки приміток і сам вміст. Картки — окремим
   // рядом над доріжкою, тож вміст усіх рядків пісні завжди на одному рівні.
-  const textLanes = lanes.filter((id) => !(CELL_KINDS as readonly string[]).includes(kindOf(id) ?? ""));
   lanes.forEach((id) => {
     const cardsRow = cardsRowOf.get(id)!;
     const row = cardsRow + 1;
@@ -394,6 +565,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     const Icon = kind && (!cells || kind === "blocks") ? LANE_ICON[kind as LaneKind] : null;
     // Піаніно: клавіші від найнижчої до найвищої вживаної в пісні (із запасом, у правці — більшим), без нот — октава від C4.
     const pianoRows = kind === "piano" ? ctx.pianoRows[id] : undefined;
+    const rowsKey = pianoRows?.join() ?? "";
     const labels = pianoRows ? pianoRows.map((row) => PIANO_ROWS[row]) : rowsOf(kind as CellKind);
     const labelPx = kind === "piano" ? PIANO_ROW_PX : ROW_PX;
     items.push(
@@ -414,57 +586,51 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     );
     cols.forEach((c, col) => {
       if (c.empty) return;
-      const marks = notes.filter((n) => n.line === c.ln && n.lane === id && n.status === "visible" && n.at && !n.foreign);
+      const marks = marksOf.get(`${c.ln}\u0001${id}`) ?? NO_MARKS;
       const slot = c.at.line.get(id);
-      let body: ReactNode = null;
       if (cells && slot instanceof Y.Map && slot.has("cells")) {
-        body = (
-          <div className="py-0.5" style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: STEPS_FONT_PX, lineHeight: 1.35, color: INK[kind as CellKind] }}>
-            <StepsBox ln={c.ln} lane={id} kind={kind as CellKind} line={c.at.line} timeSignature={timeSignature} zoom={zoom} rows={pianoRows?.length} keyTop={pianoRows?.[0]}>
-              <StepRows version={stepsVersion(slot as Y.Map<unknown>, c.at.line, timeSignature)} kind={kind as CellKind} slot={slot as Y.Map<unknown>} line={c.at.line} timeSignature={timeSignature} zoom={zoom} marks={marks} selected={steps && steps.ln === c.ln && steps.lane === id ? steps : null} rows={pianoRows} end={closes(col)} draft={ctx.draft?.lane === id ? ctx.draft.lines.get(c.ln) : null} editNotes={ctx.edit && kind === "piano"} />
-            </StepsBox>
-          </div>
+        const sel = steps && steps.ln === c.ln && steps.lane === id ? steps : null;
+        items.push(
+          <StepsCell
+            key={`${id}:${col}`}
+            col={col}
+            row={row}
+            closes={closes(col)}
+            ln={c.ln}
+            lane={id}
+            kind={kind as CellKind}
+            line={c.at.line}
+            slot={slot as Y.Map<unknown>}
+            timeSignature={timeSignature}
+            zoom={zoom}
+            version={stepsVersion(slot as Y.Map<unknown>, c.at.line, timeSignature)}
+            rows={pianoRows}
+            rowsKey={rowsKey}
+            marks={marks}
+            marksKey={marksKey(marks)}
+            selFrom={sel?.from ?? null}
+            selTo={sel?.to ?? null}
+            draft={(ctx.draft?.lane === id && ctx.draft.lines.get(c.ln)) || null}
+            editNotes={ctx.edit && kind === "piano"}
+          />,
         );
       } else if (!cells) {
-        // Текстова доріжка рядка (слова, акорди, вигуки): що показати й як.
-        const textOf = (lane: string) => {
-          const k = kindOf(lane);
-          const raw = lane === "words" ? c.at.words : (laneText(c.at.line, lane)?.toString() ?? "");
-          const transposed = lane === "chords" && capo > 0;
-          const style: CSSProperties = {
-            fontSize: 16,
-            lineHeight: 1.6,
-            color: transposed ? "#6366f1" : TEXT_INK[k === "text" ? "text" : lane],
-            fontWeight: lane === "chords" ? 700 : 500,
-            fontStyle: k === "text" ? "italic" : undefined,
-          };
-          return { raw, transposed, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : raw, style };
-        };
-        const own = textOf(id);
-        body = (
-          // Текст пливе за людиною вздовж свого рядка, як напис структурної примітки (`SONG-98`).
-          // Усі текстові доріжки рядка — однакової ширини (невидимі копії сусідніх), тож пливуть
-          // разом і акорди лишаються над своїми складами.
-          <div data-strip-float="" className="sticky w-max whitespace-pre px-1.5" style={{ ...own.style, left: STRIP_GUTTER, minHeight: "1.6em" }}>
-            {own.transposed ? own.shown : <Marked text={own.raw} marks={marks.filter((n) => !isTimeRange(n.note))} />}
-            {textLanes
-              .filter((other) => other !== id)
-              .map((other) => {
-                const t = textOf(other);
-                return (
-                  <div key={other} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={t.style}>
-                    {t.shown}
-                  </div>
-                );
-              })}
-          </div>
+        const all = looks(c);
+        const own = all.find((t) => t.lane === id)!;
+        items.push(
+          <TextCell
+            key={`${id}:${col}`}
+            col={col}
+            row={row}
+            closes={closes(col)}
+            own={own}
+            others={all.filter((t) => t !== own)}
+            marks={marks}
+            looksKey={`${id}\u0002${all.map(textKey).join("\u0002")}`}
+            marksKey={marksKey(marks)}
+          />,
         );
-      }
-      items.push(
-        <div key={`${id}:${col}`} style={at(col, row, { boxShadow: RULE, paddingRight: closes(col) ? 8 : 0 })}>
-          {body}
-        </div>,
-      );
+      } else items.push(<div key={`${id}:${col}`} style={cellStyle(col, row, closes(col))} />);
     });
     const shown = new Set(cols.filter((c) => !c.empty).map((c) => c.ln));
     const cards = notes.filter(
@@ -593,6 +759,12 @@ function LaneCards({ song, cards, edit, style }: { song: Song; cards: NoteView[]
   // Щоразу після малювання: позначки рухаються разом із рештою смуги (масштаб, правка); пише лише те, що змінилось.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
+    // Карток немає — і міряти нічого: вимір змушує браузер розкласти всю смугу посеред перемальовування.
+    if (!cards.length) {
+      if (height) setHeight(0);
+      if (Object.keys(spots).length) setSpots({});
+      return;
+    }
     const el = ref.current;
     const strip = el?.closest("[data-strip]");
     if (!el || !strip) return;

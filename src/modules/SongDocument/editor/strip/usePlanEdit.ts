@@ -16,7 +16,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { beatTicks, before, clampSpan, layout, movePlan, moveTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, songTick, updatePlan, type PlanAt, type Song } from "../../model";
-import { layerKey, planGeometry, type PlanEdit } from "./planGeometry";
+import { layerKey, planGeometry, type PlanActions, type PlanEdit } from "./planGeometry";
 import { LONG_PRESS_MS } from "./useStripSteps";
 
 /** Наскільки палець може зсунутись, щоб це ще був тап, px. */
@@ -39,14 +39,39 @@ function freezeScroll(from: HTMLElement): () => void {
   return () => frozen.forEach(([n, was]) => (n.style.overflow = was));
 }
 
+const samePlace = (a: PlanAt, b: PlanAt) => a.ln === b.ln && a.tick === b.tick;
+
 export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | null; zoom: number | undefined; on: boolean }): PlanEdit | undefined {
   const [editing, setEditing] = useState<string | null>(null);
-  const [preview, setPreview] = useState<PlanEdit["preview"]>(null);
+  const [preview, setPreviewState] = useState<PlanEdit["preview"]>(null);
+  /**
+   * Показ до запису — лише коли межі справді зсунулись: миша рухається частіше,
+   * ніж межа переходить на іншу долю, а кожен новий показ перемальовує смугу.
+   */
+  const setPreview = (next: PlanEdit["preview"]) =>
+    setPreviewState((cur) => (cur && next && cur.id === next.id && cur.moving === next.moving && samePlace(cur.start, next.start) && samePlace(cur.end, next.end) ? cur : next));
   const drag = useRef<(() => void) | null>(null);
   /** Коли закінчилось перенесення: клік, що браузер шле слідом, — не «відкрити задум». */
   const movedAt = useRef(0);
   useEffect(() => () => drag.current?.(), []);
-  if (!on || !me) return undefined;
+  /**
+   * Дії — сталими функціями, що кличуть свіжі (з останнього перемальовування):
+   * так ряди задумів смуги (`PlanRow`, memo) не перемальовуються лише через нові дії.
+   */
+  const latest = useRef<PlanActions | null>(null);
+  const [actions] = useState<PlanActions>(() => ({
+    create: (...a) => latest.current?.create(...a),
+    grab: (...a) => latest.current?.grab(...a),
+    move: (...a) => latest.current?.move(...a),
+    open: (...a) => latest.current?.open(...a),
+    close: (...a) => latest.current?.close(...a),
+    remove: (...a) => latest.current?.remove(...a),
+    setColor: (...a) => latest.current?.setColor(...a),
+  }));
+  if (!on || !me) {
+    latest.current = null;
+    return undefined;
+  }
 
   const ts = () => readMeta(song.doc).timeSignature;
   /** Місце під точкою екрана в ряду задумів `row`, по долях. */
@@ -63,10 +88,7 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
     if (plan && plan.color === null && !plan.body.trim()) song.doc.transact(() => removePlan(song.doc, id));
   };
 
-  return {
-    me,
-    editing,
-    preview,
+  latest.current = {
     create(e, ln, layer) {
       if (e.button !== 0) return;
       // Інакше клік забере фокус у щойно відкритого поля нового задуму, і той, порожній, одразу зникне.
@@ -237,7 +259,7 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
       window.addEventListener("touchend", touchEnd);
       window.addEventListener("touchcancel", touchCancel);
     },
-    open: (id) => Date.now() - movedAt.current > 400 && setEditing(id),
+    open: (id) => void (Date.now() - movedAt.current > 400 && setEditing(id)),
     close(view) {
       setEditing((cur) => (cur === view.plan.id ? null : cur));
       dropIfEmpty(view.plan.id);
@@ -245,4 +267,5 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
     remove: (view) => song.doc.transact(() => removePlan(song.doc, view.plan.id)),
     setColor: (view, color) => song.doc.transact(() => updatePlan(song.doc, view.plan.id, { color })),
   };
+  return { me, editing, preview, actions };
 }

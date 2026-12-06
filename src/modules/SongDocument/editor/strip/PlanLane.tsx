@@ -20,38 +20,27 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { DYNAMICS_STEPS, eighthsPerBar, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanView, type Song } from "../../model";
+import { DYNAMICS_STEPS, eighthsPerBar, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type Song } from "../../model";
 import { blockLook } from "../dynamics/look";
 import { STRIKE_SWATCH_STYLE, StrikeGlyph } from "../StrikeGlyph";
-import { layerKey, PLAN_ROW_PX, planGeometry, type PlanEdit } from "./planGeometry";
+import { layerKey, PLAN_ROW_PX, planGeometry, type PlanActions, type PlanPiece } from "./planGeometry";
 
-type RowProps = {
+export type RowProps = {
   song: Song;
   layer: DynamicsLayer;
   ln: number;
   line: Line;
   timeSignature: string;
   zoom: number | undefined;
-  plans: readonly PlanView[];
-  /** Перший і останній рядки з часом, де задум видно (порожні й примітки — без колонки). */
-  shownSpan: (view: PlanView) => { first: number; last: number };
-  edit: PlanEdit | undefined;
+  pieces: readonly PlanPiece[];
+  edit: PlanActions | undefined;
+  /** Задум цього ряду, чиє поле коментаря відкрите. */
+  editing: string | null;
 };
 
-/** Задуми доріжки динаміки `layer` у рядку `ln`. */
-export function PlanRow({ song, layer, ln, line, timeSignature, zoom, plans, shownSpan, edit }: RowProps) {
+/** Задуми доріжки динаміки `layer` у рядку `ln` (смуга перемальовує ряд, лише коли змінилось видне в ньому — `piecesKey`). */
+export function PlanRow({ song, layer, ln, line, timeSignature, zoom, pieces, edit, editing: editingId }: RowProps) {
   const g = planGeometry(line, timeSignature, zoom);
-  const pieces = plans.flatMap((view) => {
-    const p = edit?.preview?.id === view.plan.id ? { ...view, ...edit.preview } : view;
-    if (ln < p.start.ln || ln > p.end.ln) return [];
-    const from = p.start.ln === ln ? p.start.tick : 0;
-    const to = p.end.ln === ln ? p.end.tick : g.length;
-    if (to <= from) return [];
-    const { first, last } = shownSpan(p);
-    return [{ view: p, from, to, first: ln === first, last: ln === last }];
-  });
-  // Один ряд (`SONG-105`): задуми не налазять; налізли (двоє одночасно) — новіший зверху, як на смужці.
-  pieces.sort((a, b) => a.view.plan.t - b.view.plan.t);
   return (
     <div
       data-plan-row=""
@@ -61,7 +50,7 @@ export function PlanRow({ song, layer, ln, line, timeSignature, zoom, plans, sho
       style={{ width: g.width, height: PLAN_ROW_PX + 4, cursor: edit ? "copy" : undefined }}
       onPointerDown={(e) => e.target === e.currentTarget && edit?.create(e, ln, layer)}
     >
-      {pieces.map(({ view, from, to, first, last }) => {
+      {pieces.map(({ view, from, to, first, last, moving }) => {
         const { plan } = view;
         // На межі такту чи рядка — від самої риски: задуми впритул і продовження в наступному рядку — суцільні.
         const left = g.xOf(from);
@@ -73,8 +62,7 @@ export function PlanRow({ song, layer, ln, line, timeSignature, zoom, plans, sho
           height: PLAN_ROW_PX - 3,
           ...look,
         };
-        const editing = first && edit?.editing === plan.id;
-        const moving = edit?.preview?.id === plan.id && edit.preview.moving;
+        const editing = first && edit !== undefined && editingId === plan.id;
         return (
           <div
             key={plan.id}

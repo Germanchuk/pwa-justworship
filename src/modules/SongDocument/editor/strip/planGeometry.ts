@@ -44,12 +44,45 @@ export function planGeometry(line: Line, timeSignature: string, zoom: number | u
   return { width, length, xOf, tickAt };
 }
 
+/** Шматок задуму в рядку: `from…to` — тіки рядка; `first` / `last` — тут на екрані його початок / кінець. */
+export type PlanPiece = { view: PlanView; from: number; to: number; first: boolean; last: boolean; moving: boolean };
+
+/**
+ * Шматки задумів доріжки в рядку `ln` (довжиною `length` тіків). `views` — уже
+ * з показом до запису; `shown` — перший і останній рядки, де задум видно.
+ * Один ряд (`SONG-105`): задуми не налазять; налізли (двоє одночасно) — новіший зверху, як на смужці.
+ */
+export function planPieces(views: readonly (PlanView & { moving?: boolean })[], ln: number, length: number, shown: (view: PlanView) => { first: number; last: number }): PlanPiece[] {
+  const pieces = views.flatMap((view) => {
+    if (ln < view.start.ln || ln > view.end.ln) return [];
+    const from = view.start.ln === ln ? view.start.tick : 0;
+    const to = view.end.ln === ln ? view.end.tick : length;
+    if (to <= from) return [];
+    const { first, last } = shown(view);
+    return [{ view, from, to, first: ln === first, last: ln === last, moving: !!view.moving }];
+  });
+  return pieces.sort((a, b) => a.view.plan.t - b.view.plan.t);
+}
+
+/** Відбиток шматків — усе, що з них видно й що беруть дії (межі всього задуму теж: за них тягнуть). */
+export const piecesKey = (pieces: readonly PlanPiece[]) =>
+  pieces
+    .map(({ view: { plan, start, end }, from, to, first, last, moving }) =>
+      [plan.id, plan.t, plan.color, plan.body, plan.layer, start.ln, start.tick, end.ln, end.tick, from, to, first, last, moving].join("\u0001"),
+    )
+    .join("\u0002");
+
 /** Правка задумів у горизонтальному редакторі — що смузі потрібно від `usePlanEdit`. */
 export type PlanEdit = {
   me: string;
   editing: string | null;
   /** Задум, межі якого зараз тягнуть чи який переносять (`moving`), — показ до запису. */
   preview: { id: string; start: PlanAt; end: PlanAt; moving?: boolean } | null;
+  /** Сталі між перемальовуваннями. */
+  actions: PlanActions;
+};
+
+export type PlanActions = {
   create: (e: PointerEvent<HTMLElement>, ln: number, layer: DynamicsLayer) => void;
   grab: (e: PointerEvent<HTMLElement>, view: PlanView, edge: "start" | "end") => void;
   /** Перенести задум цілим (`SONG-121`): мишею — протяг, пальцем — затримати й повести. */

@@ -1,13 +1,19 @@
 /** Читання моделі: рядки по порядку і що в кожному з них. */
 import * as Y from "yjs";
 
+import { memoOnDoc } from "./memo";
 import { LaneType, Line, LineAt, LineKind, Song } from "./song";
 
-/** Рядки пісні по порядку. */
-export function layout(song: Song): LineAt[] {
+/**
+ * Рядки пісні по порядку. Запам'ятовані на ревізію документа (`memo.ts`) і
+ * заморожені: той самий масив віддається всім, хто питає, — не змінювати.
+ */
+export const layout = (song: Song): LineAt[] => layoutOf(song.text);
+
+const layoutOf = memoOnDoc((text: Y.Text) => {
   const out: LineAt[] = [];
   let pos = 0;
-  for (const { insert } of song.text.toDelta() as { insert: string | Line }[]) {
+  for (const { insert } of text.toDelta() as { insert: string | Line }[]) {
     if (typeof insert === "string") {
       // Текст до першого маркера правила не створюють; якщо він є — він нічий.
       if (out.length) out[out.length - 1].words += insert;
@@ -17,8 +23,9 @@ export function layout(song: Song): LineAt[] {
       pos += 1;
     }
   }
-  return out;
-}
+  out.forEach((l) => Object.freeze(l));
+  return Object.freeze(out) as LineAt[];
+});
 
 export const linesOf = (song: Song) => layout(song).map((l) => l.line);
 
