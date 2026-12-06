@@ -266,7 +266,7 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
   });
   // Такти: риска перед кожним і в кінці; кожна друга доля — темніша смугою.
   sizes.forEach((size, b) => {
-    layers.push(<div key={`b${b}`} className="absolute inset-y-0" style={{ left: x(b * steps) - BAR_PX / 2 - 1, width: 2, background: BAR_INK }} />);
+    layers.push(<div key={`b${b}`} className="absolute inset-y-0" style={{ left: x(b * steps) - BAR_PX, width: 2, background: BAR_INK }} />);
     let run: number | null = null;
     for (let s = 0; s <= size; s++) {
       const tinted = s < size && Math.floor((s * scale.tick) / beatTicks) % 2 === 1;
@@ -277,7 +277,7 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
       }
     }
   });
-  if (end) layers.push(<div key="end" className="absolute inset-y-0" style={{ left: width - BAR_PX / 2 - 1, width: 2, background: BAR_INK }} />);
+  if (end) layers.push(<div key="end" className="absolute inset-y-0" style={{ left: width - BAR_PX, width: 2, background: BAR_INK }} />);
   // Позначки приміток — смугою на всю висоту (тап по ній — меню позначки), виділене — так само.
   marks.forEach((n) => {
     const at = band(n.at!.from, n.at!.to);
@@ -369,4 +369,5 @@ const EDGE_PX = 12;
  * таймлайну (у тій самій вертикалі), лише темніша й жирніша (2026-10-31).
  */
 const BAR_INK = "#a8a29e";
-const BAR_LINE = `linear-gradient(${BAR_INK}, ${BAR_INK}) center / 2px 100% no-repeat`;
+// Риска — на початку свого місця (`BAR_PX`), там, де починається такт: в одну вертикаль із таймлайном і межами задумів.
+const BAR_LINE = `linear-gradient(${BAR_INK}, ${BAR_INK}) left / 2px 100% no-repeat`;

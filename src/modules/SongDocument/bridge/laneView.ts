@@ -71,7 +71,8 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
     sources: [],
     syncing: false,
     // Список доріжок — теж у undo: додав чи переставив доріжку — скасував.
-    undoManager: new Y.UndoManager([song.text, song.doc.getMap("lanes")], { trackedOrigins: new Set([TYPING, COMMAND]) }),
+    // Задуми динаміки — у своїй мапі (`plans`): мазок — теж крок undo.
+    undoManager: new Y.UndoManager([song.text, song.doc.getMap("lanes"), song.doc.getMap("plans")], { trackedOrigins: new Set([TYPING, COMMAND]) }),
   };
   // Клітинкова доріжка — атомний вузол: курсор переходить через неї, виділення її захоплює, друкувати в неї не можна.
   const { isVoid } = s.view;

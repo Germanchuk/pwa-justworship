@@ -2,7 +2,7 @@
 import { Editor, Element, Node, Transforms } from "slate";
 import { docLines, makePair } from "./harness";
 import { createLaneView, LaneDisplay, LaneView } from "../bridge/laneView";
-import { chordsString, dynamicsOf, layout, LineInit, Song } from "../model";
+import { chordsString, colorAt, layout, LineInit, Song } from "../model";
 
 export const ALL: LaneDisplay = { words: true, chords: true };
 export const WORDS: LaneDisplay = { words: true, chords: false };
@@ -25,7 +25,7 @@ export const doc = (song: Song) => docLines(song);
 
 /** Документ з динамікою — для перевірки атрибутів рядка. */
 export const rows = (song: Song) =>
-  layout(song).map((l) => ({ chords: chordsString(l.line), words: l.words, dynamics: dynamicsOf(l.line) }));
+  layout(song).map((l, ln) => ({ chords: chordsString(l.line), words: l.words, dynamics: colorAt(song, ln, null) }));
 
 /** Поставити курсор у видимому дереві: рядок, доріжка (номер у видимому), символ. */
 export const at = (h: LaneView, ln: number, lane: number, offset: number) =>

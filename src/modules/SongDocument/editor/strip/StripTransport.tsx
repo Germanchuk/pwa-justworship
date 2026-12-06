@@ -1,15 +1,13 @@
 /**
  * Програвання доріжок у смузі (`PLAY-50`) — і лежачи на телефоні, і на ПК.
- * Звідки грати — тап по таймлайну рядка, без нього — перший видимий рядок
- * (лежачи — біля лівого краю, на ПК — згори). Голка — риска через усю смугу
- * рядка, що грає; смуга плавно пливе під нею (`followNeedle`; на ПК — ще й
- * сторінка до смуги), доки людина не погортає сама (⌖ повертає).
+ * Звідки грати — тап по таймлайну рядка, без нього — перший рядок біля лівого
+ * краю. Голка — риска через усю смугу; смуга плавно пливе під нею
+ * (`followNeedle`), доки людина не погортає сама (⌖ повертає).
  *
  * Повтор (↻) — перемикач, і до старту: з ним ▶ крутить рядок старту, тап по
  * таймлайну переносить коло туди, а ■ повтору не знімає.
  *
- * `scroller` — контейнер однієї смуги (лежачи); без нього гортається сторінка,
- * а кожна смуга-рядок — сама вбік (ПК).
+ * `scroller` — контейнер смуги, що гортається вбік.
  *
  * Хто може правити, має ще 🎤 — запис вокалу в доріжку піаніно (`VocalRecord`):
  * той самий ▶ (звідки, відлік, голка), лише з мікрофоном і без повтору; після
@@ -43,14 +41,11 @@ import { STRIP_GUTTER } from "./Strip";
 
 export const STRIP_BUTTON =
   "inline-flex size-10 shrink-0 items-center justify-center rounded-[14px] glass";
-/** Згори сторінки на ПК — верхній бар, знизу — нижній: смуга, що грає, має бути між ними. */
-const PAGE_TOP = 64;
-const PAGE_BOTTOM = 112;
 
 type Props = {
   song: Song;
   me: string | null;
-  scroller?: RefObject<HTMLDivElement | null>;
+  scroller: RefObject<HTMLDivElement | null>;
   menuSide?: "top" | "bottom";
   /** Може правити — є запис вокалу. */
   canEdit?: boolean;
@@ -77,19 +72,17 @@ export function StripTransport({
   followRef.current = follow;
   const hidden = () => (me ? readHiddenLanes(song.doc, me) : []);
   const percent = () => (me ? readTempo(song.doc, me) : 100);
-  const root = () => scroller?.current ?? document;
+  const root = () => scroller.current ?? document;
 
-  /** Перший рядок, якого видно таймлайн: лежачи — біля лівого краю, на ПК — згори. */
+  /** Перший рядок, якого видно таймлайн, — біля лівого краю. */
   const firstLine = () => {
-    const box = scroller?.current?.getBoundingClientRect();
+    const box = scroller.current?.getBoundingClientRect();
     const rows = Array.from(
       root().querySelectorAll<HTMLElement>("[data-strip-line]"),
     );
     const hit = rows.find((r) => {
       const at = r.getBoundingClientRect();
-      return box
-        ? at.right > box.left + STRIP_GUTTER + 8
-        : at.top > PAGE_TOP - 8;
+      return at.right > (box?.left ?? 0) + STRIP_GUTTER + 8;
     });
     return hit ? Number(hit.dataset.stripLine) : 0;
   };
@@ -132,7 +125,7 @@ export function StripTransport({
   );
   // Гортаєш сам — стеження вимикається.
   useEffect(() => {
-    const el: HTMLElement | Window = scroller?.current ?? window;
+    const el: HTMLElement | Window = scroller.current ?? window;
     if (state === "idle") return;
     const off = () => setFollow(false);
     el.addEventListener("wheel", off, { passive: true });
@@ -149,7 +142,6 @@ export function StripTransport({
     let raf = 0;
     let shownCount: number | null = null;
     let shown: HTMLElement | null = null;
-    let lastLine: number | null = null;
     const clock = frameClock();
     const frame = (now: number) => {
       const dt = clock(now);
@@ -177,19 +169,9 @@ export function StripTransport({
           (within / cellTicks) * STEP_PX;
         n.style.display = "block";
         n.style.left = `${x}px`;
-        // Смуга вбік — у своєму контейнері (лежачи — уся пісня, на ПК — рядок), плавно.
+        // Смуга вбік — у своєму контейнері, плавно.
         const box = strip.parentElement;
         if (followRef.current && box) followNeedle(box, x, dt, STRIP_GUTTER);
-        // На ПК — ще й сторінка до нового рядка, якщо він поза екраном.
-        if (!scroller && followRef.current && needle.line !== lastLine) {
-          const at = strip.getBoundingClientRect();
-          if (at.top < PAGE_TOP || at.bottom > window.innerHeight - PAGE_BOTTOM)
-            window.scrollBy({
-              top: at.top - window.innerHeight * 0.25,
-              behavior: "smooth",
-            });
-        }
-        lastLine = needle.line;
       }
       raf = requestAnimationFrame(frame);
     };

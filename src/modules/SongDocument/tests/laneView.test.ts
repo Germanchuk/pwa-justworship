@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor, Transforms } from "slate";
 import { change } from "./harness";
-import { linesOf, paintDynamics, removeLine } from "../model";
+import { linesOf, paintLines, removeLine } from "../model";
 import { LaneDisplay } from "../bridge/laneView";
 import { selectedText } from "../bridge/clipboard";
 import { ALL, at, CHORDS, doc, NONE, setup as setupWith, shown, WORDS, deleteSelection, confirmed } from "./testKit";
@@ -251,7 +251,7 @@ describe("зміни моделі в обхід видимого", () => {
   it("пофарбували рядок у моделі — видиме дерево не перебудовується (динаміка не в дереві Slate)", () => {
     const { net, A } = setup(ALL, ALL);
     const before = A.view.children;
-    change(net.A, () => paintDynamics(net.A, [linesOf(net.A)[1]], "loud"));
+    change(net.A, () => paintLines(net.A, [linesOf(net.A)[1]], "loud", null, "Оля"));
     expect(A.view.children).toBe(before);
   });
 });

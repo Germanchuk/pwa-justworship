@@ -15,7 +15,7 @@ import * as Y from "yjs";
 import { yTextToSlateElement } from "@slate-yjs/core";
 import {
   chordsString,
-  dynamicsOf,
+  colorAt,
   layout,
   readCapo,
   readHiddenLanes,
@@ -126,9 +126,9 @@ for (const { songId, state } of exported) {
   }
   if (stored.size !== ids.size) fail(`приміток у новому ${stored.size}, у старому ${ids.size}`);
 
-  // 4. Динаміка — рівно там, де вона була.
+  // 4. Динаміка — рівно там, де вона була (з 2026-12-05 — задуми загальної доріжки).
   const hadDynamics = old.some((n) => Array.isArray(n.dynamicsSteps) && n.dynamicsSteps.length > 0);
-  const painted = lines.filter((l) => dynamicsOf(l.line)).length;
+  const painted = lines.filter((_, ln) => colorAt(song, ln, null, lines)).length;
   total.painted += painted;
   if (hadDynamics !== painted > 0) fail("динаміка");
 }

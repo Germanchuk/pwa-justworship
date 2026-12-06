@@ -44,3 +44,10 @@ export const COLLAB_URL = resolve(
   DEV_COLLAB_PORT,
   "ws"
 );
+
+/**
+ * Чи це прод — бандл, що ходить на бойовий бекенд. Препрод (`//pre-be.`) і
+ * локальний запуск — ні. Сирі інструментальні доріжки в проді не додаються
+ * (`SONG-75`).
+ */
+export const IS_PROD = /\/\/be\.justworship\.uk/.test(API_URL ?? "");

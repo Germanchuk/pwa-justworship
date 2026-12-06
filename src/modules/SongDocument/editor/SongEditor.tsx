@@ -22,6 +22,7 @@ import {
   readMeta,
   readZoom,
   resolveNotes,
+  resolvePlans,
   Song,
   updateNote,
 } from "../model";
@@ -39,8 +40,7 @@ import { Transport } from "./playback/Transport";
 import { RemovalWarning } from "./RemovalWarning";
 import { useDocVersion, useLinesDoc } from "./useLinesDoc";
 import { useSongSession } from "./useSongSession";
-import { LandscapeSong } from "./landscape/LandscapeSong";
-import { DesktopSong } from "./strip/DesktopSong";
+import { StripSong } from "./strip/StripSong";
 import { useSongFormat } from "./useSongFormat";
 // Вигляд записничка — спільний зі статичним показом (зібрання), що ще на
 // старому редакторі. Газетних колонок, як там, тут немає: одна колонка на всю
@@ -62,8 +62,8 @@ export function SongEditor({ songId }: { songId: string | number }) {
   if (!synced) return <div className="text-gray-400 text-sm p-4">Підключення до сервера…</div>;
   // Телефон лежачи — пісня однією смугою, окремим виглядом (`SONG-98`); ПК — та
   // сама смуга, розрізана по рядках (`SONG-97`). Обидва поки лише показують.
-  if (format === "landscape") return <LandscapeSong song={song} />;
-  if (format === "desktop") return <DesktopSong song={song} />;
+  // ПК і лежачи — той самий горизонтальний редактор (`SONG-120`).
+  if (format === "landscape" || format === "desktop") return <StripSong song={song} format={format} />;
   return <LoadedEditor song={song} simple={format === "phone"} />;
 }
 
@@ -108,7 +108,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   useEffect(() => lanes.removal.listen(() => cellMoved((n) => n + 1)), [lanes]);
 
   const [brush, setBrush] = useState<Brush>("calm");
-  const stroke = useStroke(song, brush, lanes.paint);
+  const stroke = useStroke(song, brush, lanes.paint, me);
   const painting = useDynamicsPanel();
   // Примітки без тексту, яким щойно «додали нотатку» — їхня картка порожня, але показана.
   const [drafts, setDrafts] = useState<string[]>([]);
@@ -166,6 +166,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     canAnnotate,
     simple,
     stroke: painting ? stroke : null,
+    dynamics: { shared: resolvePlans(song, null), mine: me ? resolvePlans(song, me) : [] },
     cursorLine,
     viewers,
     onNoteBody: (n, body) => song.doc.transact(() => updateNote(n.holder, n.lane, n.note.id, { body })),

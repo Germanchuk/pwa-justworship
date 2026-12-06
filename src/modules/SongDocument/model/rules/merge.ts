@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import { appendCells, blankLength, EIGHTH_TICKS, lineLength, setLineLength } from "../cells";
 import { readMeta } from "../meta";
 import { notesOf } from "../notes/marks";
+import { hasPlans, mergePlans } from "../dynamics";
 import { movableNotes, moveLaneNote, moveTimeNote, moveWordsNote } from "../notes/move";
 import { filledLanes, laneText, layout, lineAt, lineKind, textSlotsOf } from "../read";
 import { removeLine } from "../write";
@@ -14,8 +15,8 @@ import type { Pos, Song } from "../song";
  * дописуються вирівняними під кінець слів (це копія), примітки всіх доріжок
  * переїжджають у попередній рядок. Клітинкові доріжки дописуються після
  * тактів попереднього (теж копія, примітки — зсунуті з ними), і довжина
- * склеєного — сума довжин (з неповним тактом посередині — як є). Динаміка — попереднього рядка (як і
- * решта його полів).
+ * склеєного — сума довжин (з неповним тактом посередині — як є). Задуми
+ * динаміки лишаються на тому самому місці пісні (`mergePlans`).
  */
 export function mergeLine(song: Song, ln: number): Pos {
   const prev = lineAt(song, ln - 1);
@@ -24,6 +25,7 @@ export function mergeLine(song: Song, ln: number): Pos {
   // цілком, нічого не копіюючи (обернене до Enter на початку слів). Крім рядка
   // №0: те, що в нього в цю мить друкують, лишилось би перед першим маркером.
   if (ln - 1 > 0 && lineKind(prev) === "empty") {
+    mergePlans(song, cur.line, prev.line, 0); // задуми порожнього (рідко) — тому, що піднімається
     song.text.delete(prev.at, 1);
     return { line: ln - 1, lane: "words", offset: 0 };
   }
@@ -46,9 +48,12 @@ export function mergeLine(song: Song, ln: number): Pos {
   });
   const { timeSignature } = readMeta(song.doc);
   const cellLanes = Array.from(cur.line.entries()).filter(([, slot]) => slot instanceof Y.Map && slot.has("cells"));
-  if (cellLanes.length) {
+  // Задуми динаміки тримаються часу рядків (`SONG-112`) — тож довжини складаються й без клітинок.
+  const plans = hasPlans(song.doc);
+  if (cellLanes.length || plans) {
     // Попередній без тактів і без вмісту — другий лягає з його початку, без зайвого порожнього такту.
-    const offset = blankLength(prev.line) ? 0 : lineLength(prev.line, timeSignature);
+    // Із задумами час рядка важить завжди: через нього можуть тягтися задуми.
+    const offset = blankLength(prev.line) && !plans ? 0 : lineLength(prev.line, timeSignature);
     const length = offset + lineLength(cur.line, timeSignature);
     cellLanes.forEach(([id, slot]) => {
       const to = prev.line.get(id);
@@ -56,6 +61,7 @@ export function mergeLine(song: Song, ln: number): Pos {
       appendCells(slot as Y.Map<unknown>, to, offset, timeSignature);
       Array.from(notesOf(cur.line, id)?.values() ?? []).forEach((note) => moveTimeNote(cur.line, prev.line, id, note, offset * EIGHTH_TICKS));
     });
+    if (plans) mergePlans(song, prev.line, cur.line, offset * EIGHTH_TICKS);
     setLineLength(prev.line, length);
   }
   wordsNotes.forEach(({ note }) => moveWordsNote(cur.line, prev.line, note));

@@ -38,7 +38,8 @@ function lineAtY(from: HTMLElement, y: number): number | null {
   return null;
 }
 
-export function useStroke(song: Song, brush: Brush, paint: Paint): Stroke {
+/** `me` — хто фарбує (автор нових задумів). */
+export function useStroke(song: Song, brush: Brush, paint: Paint, me: string | null): Stroke {
   const stroke = useRef<{ lines: Line[]; last: number; layer: DynamicsLayer } | null>(null);
   const [, redraw] = useState(0);
 
@@ -55,7 +56,7 @@ export function useStroke(song: Song, brush: Brush, paint: Paint): Stroke {
   const finish = () => {
     const s = stroke.current;
     stroke.current = null;
-    if (s) paint(s.lines, brush, s.layer);
+    if (s) paint(s.lines, brush, s.layer, me ?? "");
     redraw((n) => n + 1);
   };
 

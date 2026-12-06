@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chordsString,
-  dynamicsOf,
+  colorAt,
   layout,
   readCapo,
   readHiddenLanes,
@@ -104,7 +104,7 @@ describe("перенесення пісні зі старого документ
       }),
     ];
     const song = songOf(convertSong(nodes).doc);
-    expect(layout(song).map((l) => dynamicsOf(l.line))).toEqual([null, "calm", "calm", "loud", "loud"]);
+    expect(layout(song).map((_, ln) => colorAt(song, ln, null))).toEqual([null, "calm", "calm", "loud", "loud"]);
   });
 
   it("примітки: запис і колір зі старого; багаторядкова — до першого рядка; акорди+слова — лише слова; підсвітка без запису — порожній текст", () => {

@@ -2,7 +2,7 @@
 import { createContext, useContext } from "react";
 import { Element } from "slate";
 import { ReactEditor, useSlateStatic } from "slate-react";
-import type { NoteView, Song } from "../model";
+import type { NoteView, PlanView, Song } from "../model";
 import type { LaneView } from "../bridge/laneView";
 import type { Stroke } from "./dynamics/useStroke";
 
@@ -27,6 +27,8 @@ export type EditorCtx = {
   simple: boolean;
   /** Мазок динаміки — поки відкрита панель динаміки; null — зона лише показує колір. */
   stroke: Stroke | null;
+  /** Задуми динаміки для смужок: загальна доріжка й моя (`SONG-119`). */
+  dynamics: { shared: PlanView[]; mine: PlanView[] };
   /** Рядок моделі з курсором — показати натяки «акорди…» / «слова…» на порожньому. */
   cursorLine: number | null;
   onNoteBody: (note: NoteView, body: string) => void;

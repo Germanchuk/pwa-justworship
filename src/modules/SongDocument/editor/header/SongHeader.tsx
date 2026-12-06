@@ -3,8 +3,8 @@
  * режимі правки); капо й видимі доріжки — особисте кожного.
  */
 import { useState, type ReactNode } from "react";
-import { AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
-import { LANE_ICON } from "../laneIcons";
+import { AdjustmentsHorizontalIcon, EyeIcon } from "@heroicons/react/24/outline";
+import { dynLaneId } from "../strip/planGeometry";
 import { Switch } from "@/components/ui/switch";
 import { BpmModal } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/Bpm/BpmModal";
 import { CapoModal } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/Capo/CapoModal";
@@ -28,8 +28,10 @@ import {
   writeZoom,
   ZOOM_NAMES,
   ZOOMS,
+  type DynamicsLayer,
 } from "../../model";
 import { LanesPanel } from "./LanesPanel";
+import { ShowPanel } from "./ShowPanel";
 import { transposeSong } from "./transposeSong";
 
 type Props = {
@@ -41,6 +43,8 @@ type Props = {
   change: (fn: () => void) => void;
   /** Телефон стоячи: лише слова й акорди — ні доданих доріжок, ні сітки, ні панелі доріжок. */
   simple?: boolean;
+  /** Смуга (ПК, лежачи): доріжки динаміки, які можна сховати собі (`SONG-101`). */
+  dynamicsLanes?: DynamicsLayer[];
 };
 
 
@@ -64,21 +68,20 @@ const tempoScale = (timeSignature: string) =>
     ? { max: 240, unitLabel: "вісімок/хв (BPM)" }
     : { max: 160, unitLabel: "уд/хв (BPM)" };
 
-export function SongHeader({ song, me, canEdit, capoApplies, change, simple = false }: Props) {
+export function SongHeader({ song, me, canEdit, capoApplies, change, simple = false, dynamicsLanes }: Props) {
   const { doc } = song;
   const meta = readMeta(doc);
   const capo = me ? readCapo(doc, me) : { fret: 0, off: false };
   const hidden = me ? readHiddenLanes(doc, me) : [];
-  const [open, setOpen] = useState<"bpm" | "ts" | "key" | "capo" | "lanes" | null>(null);
+  const [open, setOpen] = useState<"bpm" | "ts" | "key" | "capo" | "lanes" | "show" | null>(null);
   const close = () => setOpen(null);
   const capoOn = capo.fret > 0 && !capo.off && capoApplies;
   const editTitle = canEdit ? undefined : "Змінюється в режимі редагування";
 
-  const toggleLane = (lane: string) => {
-    if (!me) return;
-    const next = hidden.includes(lane) ? hidden.filter((l) => l !== lane) : [...hidden, lane];
-    writeHiddenLanes(doc, me, next);
-  };
+  // Перемикачі показу — у вікні «Показ», а не в шапці: учасників бува з десяток.
+  const showLanes = songLanes(doc).filter((l) => !simple || isBuiltinKind(l.kind));
+  const showDynamics = dynamicsLanes ?? [];
+  const hiddenCount = [...showLanes.map((l) => l.id), ...showDynamics.map(dynLaneId)].filter((id) => hidden.includes(id)).length;
 
   return (
     <div className="mb-2">
@@ -152,25 +155,18 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
         )}
         {me && (
           <span className="display-toggles">
-            {songLanes(doc).filter((l) => !simple || isBuiltinKind(l.kind)).map(({ id: lane, kind, name: label }) => {
-              const Icon = LANE_ICON[kind];
-              return (
-              <span key={lane} className="song-meta-line">
-                <span
-                  className="song-meta-badge display-toggle"
-                  title={`${hidden.includes(lane) ? "Показати" : "Приховати"} ${label.toLowerCase()}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggleLane(lane)}
-                >
-                  <Icon />
-                  <span className="song-meta-badge__label">{label}</span>
-                </span>
-                <span className="ml-1.5 inline-flex" onMouseDown={(e) => e.preventDefault()}>
-                  <Switch checked={!hidden.includes(lane)} onCheckedChange={() => toggleLane(lane)} aria-label={label} />
-                </span>
+            <span className="song-meta-line">
+              <span
+                className="song-meta-badge display-toggle"
+                title="Які доріжки показувати — лише для вас"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOpen("show")}
+              >
+                <EyeIcon />
+                <span className="song-meta-badge__label">Показ</span>
+                {hiddenCount > 0 && <span className="song-meta-badge__value song-meta-badge__value--muted">сховано {hiddenCount}</span>}
               </span>
-              );
-            })}
+            </span>
             {canEdit && !simple && (
               <span className="song-meta-line">
                 <span
@@ -202,6 +198,9 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
           onPick={(key, mode) => (mode === "relabel" ? writeMeta(doc, { key }) : transposeSong(song, meta.key, key))}
           onClose={close}
         />
+      )}
+      {open === "show" && me && (
+        <ShowPanel lanes={showLanes} dynamics={showDynamics} me={me} hidden={hidden} write={(next) => writeHiddenLanes(doc, me, next)} onClose={close} />
       )}
       {open === "lanes" && <LanesPanel song={song} change={change} onClose={close} />}
       {open === "capo" && me && <CapoModal current={capo.fret} onSave={(fret) => writeCapo(doc, me, { fret, off: false })} onClose={close} />}

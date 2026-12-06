@@ -377,7 +377,8 @@ describe("Enter на початку слів — увесь рядок їде в
     expect(linesOf(net.B)[1]).toBe(linesOf(net.B).find((l) => cellsOf(l, tab)?.get("1.1/6") === "3"));
     expect(laneText(linesOf(net.B)[1], vocals)!.toString()).toBe("Ей!");
     expect(resolveNotes(net.B, [], () => true).map((n) => `${n.lane}@${n.line}`)).toEqual(["chords@1"]);
-    expect(rows(net.B).map((r) => r.dynamics)).toEqual(["loud", "loud", null]);
+    // Порожній рядок над ним кольору не має (динаміка — лише на відрізках); рядок свій колір зберіг.
+    expect(rows(net.B).map((r) => r.dynamics)).toEqual([null, "loud", null]);
     expect(A.view.selection?.anchor).toEqual({ path: [1, 3, 0], offset: 0 });
   });
 

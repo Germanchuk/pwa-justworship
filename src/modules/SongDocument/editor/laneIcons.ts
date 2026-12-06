@@ -4,7 +4,7 @@
  * ліній, іконка — решті). Поки що з lucide; повний список іконок проєкту —
  * `justworship-meta/.scratch/icons/inventory.md`.
  */
-import { ChartNoAxesGantt, Clock, Drum, Guitar, Megaphone, MicVocal, Milestone, Music2, Piano, type LucideIcon } from "lucide-react";
+import { ChartNoAxesGantt, Clock, Drum, Guitar, Megaphone, MicVocal, Milestone, Music2, Piano, UsersRound, type LucideIcon } from "lucide-react";
 import type { LaneKind } from "../model";
 
 export const LANE_ICON: Record<LaneKind, LucideIcon> = {
@@ -19,5 +19,7 @@ export const LANE_ICON: Record<LaneKind, LucideIcon> = {
 
 /** Ряд структурних приміток у смузі — як доріжка: вказівник, звідки почалась частина пісні. */
 export const SECTION_ICON: LucideIcon = Milestone;
+/** Загальна доріжка динаміки в смузі — динаміка всього гурту (доріжки учасників — ініціалами). */
+export const SHARED_DYNAMICS_ICON: LucideIcon = UsersRound;
 /** Таймлайн смуги (такти пісні наскрізно) — теж як доріжка. */
 export const TIMELINE_ICON: LucideIcon = Clock;

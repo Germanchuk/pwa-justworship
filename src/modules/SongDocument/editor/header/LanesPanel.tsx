@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Bars2Icon, XMarkIcon } from "@heroicons/react/24/outline";
 import { DragDropContext, Draggable, Droppable, type DropResult } from "react-beautiful-dnd";
 import { MetaModal } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/MetaModal/MetaModal";
+import { IS_PROD } from "@/utils/serviceUrls";
 import {
   addLane,
   allLanes,
@@ -74,26 +75,31 @@ export function LanesPanel({ song, change, onClose }: Props) {
         </Droppable>
       </DragDropContext>
 
-      <div className="mt-3 text-xs text-stone-500">Додати доріжку</div>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          className="rounded border px-2 py-1 text-sm hover:bg-stone-50"
-          onClick={() => change(() => addLane(song, "text", linesOf(song)))}
-        >
-          + Слова (вигуки)
-        </button>
-        {CELL_KINDS.map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            className="rounded border px-2 py-1 text-sm hover:bg-stone-50"
-            onClick={() => change(() => addLane(song, kind, linesOf(song)))}
-          >
-            + {KIND_NAMES[kind]}
-          </button>
-        ))}
-      </div>
+      {/* Інструментальні доріжки — прототип: у проді їх не додають (`SONG-75`). Доріжки динаміки є завжди. */}
+      {!IS_PROD && (
+        <>
+          <div className="mt-3 text-xs text-stone-500">Додати доріжку</div>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className="rounded border px-2 py-1 text-sm hover:bg-stone-50"
+              onClick={() => change(() => addLane(song, "text", linesOf(song)))}
+            >
+              + Слова (вигуки)
+            </button>
+            {CELL_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="rounded border px-2 py-1 text-sm hover:bg-stone-50"
+                onClick={() => change(() => addLane(song, kind, linesOf(song)))}
+              >
+                + {KIND_NAMES[kind]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {removed.length > 0 && (
         <>
@@ -111,7 +117,7 @@ export function LanesPanel({ song, change, onClose }: Props) {
         </>
       )}
 
-      <div className="mt-2 text-xs text-stone-400">Вигуки — текстом, як акорди. Прямокутники, таби, кахон і піаніно — прототип.</div>
+      {!IS_PROD && <div className="mt-2 text-xs text-stone-400">Вигуки — текстом, як акорди. Прямокутники, таби, кахон і піаніно — прототип.</div>}
       <div className="flex justify-end mt-3">
         <button type="button" className="px-3 py-1 text-sm rounded border border-gray-300 hover:bg-gray-50" onClick={onClose}>
           Готово
