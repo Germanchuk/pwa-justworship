@@ -284,39 +284,21 @@ const PlanCell = memo(
 );
 
 type TextCellProps = { col: number; row: number; closes: boolean; own: TextLook; others: TextLook[]; marks: NoteView[]; looksKey: string; marksKey: string };
-/** Висота рядка тексту доріжки (`textStyle`: 16px × 1.6) — стільки займає текст, якого зараз не малюють. */
-const TEXT_LINE_PX = 16 * 1.6;
-
 /**
  * Текст доріжки рядка пливе за людиною вздовж свого рядка, як напис структурної
  * примітки (`SONG-98`). Усі текстові доріжки рядка — однакової ширини (невидимі
  * копії сусідніх), тож пливуть разом і акорди лишаються над своїми складами.
- *
- * Поза екраном текст не малюється (`content-visibility: auto`): кожен напис, що
- * пливе, — липкий, а Safari кожен липкий тримає окремим шаром і рухає щокадру
- * прокрутки вбік; так шарів — лише для рядків на екрані. Ширину колонки й тоді
- * дає текст — невидимий розмірник поруч, тож колонки не стрибають, коли рядок
- * виринає.
  */
 const TextCell = memo(function TextCell({ col, row, closes, own, others, marks }: TextCellProps) {
   return (
     <div style={cellStyle(col, row, closes)}>
-      <div aria-hidden className="pointer-events-none invisible h-0 overflow-hidden whitespace-pre px-1.5">
-        {[own, ...others].map((t) => (
-          <div key={t.lane} style={textStyle(t)}>
+      <div data-strip-float="" className="sticky w-max whitespace-pre px-1.5" style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
+        {own.transposed ? own.shown : <Marked text={own.raw} marks={marks.filter((n) => !isTimeRange(n.note))} />}
+        {others.map((t) => (
+          <div key={t.lane} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={textStyle(t)}>
             {t.shown}
           </div>
         ))}
-      </div>
-      <div style={{ contentVisibility: "auto", containIntrinsicSize: `0px auto ${TEXT_LINE_PX}px` }}>
-        <div data-strip-float="" className="sticky w-max whitespace-pre px-1.5" style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
-          {own.transposed ? own.shown : <Marked text={own.raw} marks={marks.filter((n) => !isTimeRange(n.note))} />}
-          {others.map((t) => (
-            <div key={t.lane} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={textStyle(t)}>
-              {t.shown}
-            </div>
-          ))}
-        </div>
       </div>
     </div>
   );
@@ -660,7 +642,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
   return (
     <div
       data-strip=""
-      className={cn("relative grid w-max min-w-full content-start", className)}
+      // `isolate` — смуга сама собі контекст накладання: інакше кожен позиціонований елемент у прокрутці належить
+      // зовнішньому контейнеру, і Safari тримає його окремим шаром (замір WebKit: 1085 шарів → 322).
+      className={cn("relative isolate grid w-max min-w-full content-start", className)}
       // Ряди примітки й таймлайну — сталої висоти: на них стоять липкі відступи (`top`).
       style={{ gridTemplateColumns: `${STRIP_GUTTER}px repeat(${cols.length}, max-content)`, gridTemplateRows: `${RULER_PX}px ${sectionPx}px`, gridAutoRows: "auto" }}
     >

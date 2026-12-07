@@ -46,7 +46,8 @@ export function PlanRow({ song, layer, ln, line, timeSignature, zoom, pieces, ed
       data-plan-row=""
       data-ln={ln}
       data-layer={layerKey(layer)}
-      className="relative"
+      // Позиціонований лише з блоками: рядків — сотні, а кожен позиціонований елемент Safari обходить щокадру прокрутки.
+      className={pieces.length ? "relative" : undefined}
       style={{ width: g.width, height: PLAN_ROW_PX + 4, cursor: edit ? "copy" : undefined }}
       onPointerDown={(e) => e.target === e.currentTarget && edit?.create(e, ln, layer)}
     >
