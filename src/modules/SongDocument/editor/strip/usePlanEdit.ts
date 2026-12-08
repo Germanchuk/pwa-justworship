@@ -4,20 +4,23 @@
  * протяг по доріжці гортає смугу):
  *
  *  - клік по порожньому місцю доріжки показує, де ляже новий задум: такт від
- *    долі під курсором (через кінець рядка — у наступний); клік по цьому місцю
+ *    комірки сітки під курсором (через кінець рядка — у наступний); клік по цьому місцю
  *    ставить задум, одразу з полем коментаря; задум без кольору й тексту
  *    зникає, щойно з поля вийшли;
  *  - клік по блоку виділяє задум — на краях з'являються ручки (`SONG-122`);
  *    клік по виділеному — коментар і колір (кроки динаміки під полем);
  *    клік по порожньому знімає виділення; хрестик — видалити;
- *  - протяг ручки — межа задуму, по долях, і в інший рядок теж: поки тягнуть —
- *    показ, у пісню пишеться, коли відпустили.
+ *  - протяг ручки — межа задуму, по комірках сітки показу, і в інший рядок теж: поки тягнуть —
+ *    показ, у пісню пишеться, коли відпустили;
+ *  - протяг блоку (пальцем — затримати й повести) — перенесення: задум їде за
+ *    курсором уявно, а куди ляже — вирішується, коли відпустили (`moveTarget`):
+ *    на вільне місце, місцями з задумом тієї самої тривалості, або назад.
  *
  * Дозволів немає, як і в приміток (`NOTE-24`): будь-хто править будь-чий задум
  * на будь-якій доріжці.
  */
 import { useEffect, useRef, useState } from "react";
-import { beatTicks, before, clampSpan, layout, movePlan, moveTarget, newPlanTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, songTick, updatePlan, type PlanAt, type Song } from "../../model";
+import { advance, before, clampSpan, layout, movePlan, moveTarget, newPlanTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, scaleOf, songTick, updatePlan, type PlanAt, type Song } from "../../model";
 import { layerKey, planGeometry, type PlanActions, type PlanEdit } from "./planGeometry";
 import { LONG_PRESS_MS } from "./useStripSteps";
 
@@ -41,6 +44,13 @@ function freezeScroll(from: HTMLElement): () => void {
   return () => frozen.forEach(([n, was]) => (n.style.overflow = was));
 }
 
+/**
+ * Ряд задумів (тло доріжки в рядку, `PlanRow`) під точкою екрана на доріжці `layer`. Блоки задумів лежать над рядами
+ * й крізь кілька рядків, тож шукаємо під ними, а не від блоку вгору.
+ */
+const rowAt = (x: number, y: number, layer: string) =>
+  document.elementsFromPoint(x, y).find((el): el is HTMLElement => el instanceof HTMLElement && el.dataset.planRow !== undefined && el.dataset.layer === layer);
+
 const samePlace = (a: PlanAt, b: PlanAt) => a.ln === b.ln && a.tick === b.tick;
 
 /**
@@ -62,7 +72,7 @@ function onTap(e: React.PointerEvent, fn: () => void) {
   window.addEventListener("pointercancel", done);
 }
 
-export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | null; zoom: number | undefined; on: boolean }): PlanEdit | undefined {
+export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: string | null; zoom: number | undefined; stepPx: number; on: boolean }): PlanEdit | undefined {
   const [editing, setEditing] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [ghost, setGhost] = useState<PlanEdit["ghost"]>(null);
@@ -78,14 +88,16 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
    * ніж межа переходить на іншу долю, а кожен новий показ перемальовує смугу.
    */
   const setPreview = (next: PlanEdit["preview"]) =>
-    setPreviewState((cur) => (cur && next && cur.id === next.id && cur.moving === next.moving && samePlace(cur.start, next.start) && samePlace(cur.end, next.end) ? cur : next));
+    setPreviewState((cur) =>
+      cur && next && cur.id === next.id && cur.moving === next.moving && cur.swap === next.swap && samePlace(cur.start, next.start) && samePlace(cur.end, next.end) ? cur : next,
+    );
   const drag = useRef<(() => void) | null>(null);
   /** Коли закінчилось перенесення: клік, що браузер шле слідом, — не «відкрити задум». */
   const movedAt = useRef(0);
   useEffect(() => () => drag.current?.(), []);
   /**
    * Дії — сталими функціями, що кличуть свіжі (з останнього перемальовування):
-   * так ряди задумів смуги (`PlanRow`, memo) не перемальовуються лише через нові дії.
+   * так ряди й блоки задумів смуги (`PlanRow`, `PlanBlock`, memo) не перемальовуються лише через нові дії.
    */
   const latest = useRef<PlanActions | null>(null);
   const [actions] = useState<PlanActions>(() => ({
@@ -104,12 +116,15 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
   }
 
   const ts = () => readMeta(song.doc).timeSignature;
-  /** Місце під точкою екрана в ряду задумів `row`, по долях. */
+  /** Геометрія рядка `ln` на смузі (`planGeometry`). */
+  const geo = (ln: number) => planGeometry(layout(song)[ln].line, ts(), zoom, stepPx);
+  /** Комірка сітки показу в тіках — до неї прилипають межі задумів (`SONG-108`, `SONG-121`). */
+  const snap = () => scaleOf("tab", ts(), zoom).tick;
+  /** Місце під точкою екрана в ряду задумів `row`, по комірках сітки. */
   const placeIn = (row: HTMLElement, x: number): PlanAt => {
     const ln = Number(row.dataset.ln);
-    const g = planGeometry(layout(song)[ln].line, ts(), zoom);
-    const beat = beatTicks(ts());
-    const tick = Math.round(g.tickAt(x - row.getBoundingClientRect().left) / beat) * beat;
+    const g = geo(ln);
+    const tick = Math.round(g.tickAt(x - row.getBoundingClientRect().left) / g.snap) * g.snap;
     return { ln, tick: Math.min(Math.max(0, tick), g.length) };
   };
   /** Задум без кольору й тексту — порожній: зникає, щойно з нього вийшли (`SONG-107`). */
@@ -140,11 +155,10 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
       onTap(e, () => {
         closeEditing();
         setSelected(null);
-        const beat = beatTicks(ts());
         const at = placeIn(row, x);
-        const length = planGeometry(layout(song)[ln].line, ts(), zoom).length;
+        const { length, snap: cell } = geo(ln);
         // Клік у самому кінці рядка — задум усе одно починається в ньому.
-        const start = { ln, tick: at.tick >= length ? Math.max(0, length - beat) : at.tick };
+        const start = { ln, tick: at.tick >= length ? Math.max(0, length - cell) : at.tick };
         // Один момент доріжки — один задум (`SONG-105`): у зайнятому місці — нічого, до наступного — впритул.
         const target = newPlanTarget(song, layer, start);
         setGhost(target && { layer, ...target });
@@ -169,19 +183,19 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      const beat = beatTicks(ts());
+      const cell = snap();
       const key = layerKey(view.plan.layer);
       let span = { start: view.start, end: view.end };
       const move = (ev: PointerEvent) => {
-        const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-plan-row]");
-        if (!row || row.dataset.layer !== key) return;
+        const row = rowAt(ev.clientX, ev.clientY, key);
+        if (!row) return;
         const at = placeIn(row, ev.clientX);
         if (edge === "start") {
-          // Початок не заходить за кінець: лишається щонайменше доля.
-          const start = before(at, span.end) && !(at.ln === span.end.ln && span.end.tick - at.tick < beat) ? at : { ln: span.end.ln, tick: Math.max(0, span.end.tick - beat) };
+          // Початок не заходить за кінець: лишається щонайменше комірка сітки.
+          const start = before(at, span.end) && !(at.ln === span.end.ln && span.end.tick - at.tick < cell) ? at : { ln: span.end.ln, tick: Math.max(0, span.end.tick - cell) };
           span = { ...span, start };
         } else {
-          const end = before(span.start, at) && !(at.ln === span.start.ln && at.tick - span.start.tick < beat) ? at : { ln: span.start.ln, tick: span.start.tick + beat };
+          const end = before(span.start, at) && !(at.ln === span.start.ln && at.tick - span.start.tick < cell) ? at : { ln: span.start.ln, tick: span.start.tick + cell };
           span = { ...span, end };
         }
         // Не далі за сусідні задуми доріжки (`SONG-105`).
@@ -209,31 +223,36 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
       if (e.button !== 0) return;
       // Узялись за задум (клік чи протяг) — показане місце нового більше не потрібне.
       setGhost(null);
-      const row = e.currentTarget.closest<HTMLElement>("[data-plan-row]");
-      if (!row) return;
       const { id } = view.plan;
       const key = layerKey(view.plan.layer);
-      const beat = beatTicks(ts());
+      const row = rowAt(e.clientX, e.clientY, key);
+      if (!row) return;
       // Від початку задуму до місця під курсором — так задум їде «за те місце, за яке взяли».
       const offset = songTick(song, placeIn(row, e.clientX)) - songTick(song, view.start);
+      const length = songTick(song, view.end) - songTick(song, view.start);
       const x0 = e.clientX, y0 = e.clientY;
-      let to: PlanAt | null = null;
+      /** Де відпустять: початок задуму й місце під курсором. */
+      let drop: { start: PlanAt; at: PlanAt } | null = null;
+      // Задум їде за курсором уявно — крізь сусідів і над ними; справжнє місце — коли відпустили (`moveTarget`).
       const carry = (x: number, y: number) => {
-        const under = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-plan-row]");
-        if (!under || under.dataset.layer !== key) return;
+        const under = rowAt(x, y, key);
+        if (!under) return;
         const lines = layout(song);
-        const s = placeAt(song, Math.max(0, songTick(song, placeIn(under, x), lines) - offset), lines);
-        // Початок — на долю свого рядка; далі — впритул до сусідніх задумів і кінця пісні (`moveTarget`).
-        const len = planGeometry(lines[s.ln].line, ts(), zoom).length;
-        to = { ln: s.ln, tick: Math.min(len, Math.round(s.tick / beat) * beat) };
-        const target = moveTarget(song, id, to, lines);
-        if (target) setPreview({ id, ...target, moving: true });
+        const at = placeIn(under, x);
+        const s = placeAt(song, Math.max(0, songTick(song, at, lines) - offset), lines);
+        // Початок — на комірку сітки свого рядка.
+        const g = geo(s.ln);
+        const start = { ln: s.ln, tick: Math.min(g.length, Math.round(s.tick / g.snap) * g.snap) };
+        drop = { start, at };
+        // Над задумом тієї самої тривалості — підсвітити, з ким поміняється місцями.
+        const swap = moveTarget(song, id, start, at, lines)?.swap ?? null;
+        setPreview({ id, start, end: advance(song, start, length, lines), moving: true, swap });
       };
       const finish = (commit: boolean) => {
         stop();
-        if (commit && to) {
-          const at = to;
-          song.doc.transact(() => movePlan(song, id, at));
+        if (commit && drop) {
+          const { start, at } = drop;
+          song.doc.transact(() => movePlan(song, id, start, at));
         }
       };
       let stop = () => {};

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { change, makePair } from "./harness";
+import { planGeometry } from "../editor/strip/planGeometry";
 import {
   addLane,
   addNote,
@@ -382,6 +383,45 @@ describe("запис у тіках, показ у масштабі людини"
       [48, 8],
     ]);
     expect(sc("blocks", 64)).toMatchObject({ cells: 16, tick: 1 }); // прямокутники без масштабу
+  });
+
+  it("грубі масштаби 1/1…1/8; такт, що не ділиться на комірки (3/4 на 1/2), закінчується неповною", () => {
+    expect([1, 2, 4, 8].map((z) => sc("tab", z)).map(({ cells, tick }) => [cells, tick])).toEqual([
+      [1, 384],
+      [2, 192],
+      [4, 96],
+      [8, 48],
+    ]);
+    const half = sc("tab", 2, "3/4");
+    expect(half).toMatchObject({ cells: 2, tick: 192, ticks: 288 });
+    expect([cellSpan(half, 1), cellSpan(half, 2)]).toEqual([
+      [192, 288],
+      [288, 480],
+    ]);
+    expect(cellAt(half, 288)).toBe(2);
+  });
+
+  it("задуми в 3/4 на 1/1: такт — 288 тіків, а не повна комірка; межа такту — на рисці", () => {
+    const { net } = withLane("tab");
+    lengthTo(net.A, 0, 12); // два такти 3/4
+    const g = planGeometry(linesOf(net.B)[0], "3/4", 1, 24); // такт — риска 16 + одна комірка 24
+    expect(g.width).toBe(80);
+    expect([g.xOf(144), g.xOf(288), g.xOf(432)]).toEqual([25, 40, 65]);
+    expect([g.tickAt(65), g.tickAt(79)]).toEqual([432, 576]); // обернене до `xOf`; кінець такту — до 288
+  });
+
+  it("у 1/4 шістнадцяті — у найближчій чверті блідо; друк у 1/4 — на долю чверті", () => {
+    const { net, id, type } = withLane("tab");
+    [1, 2, 3].forEach((step) => type("5", 0, { step, string: step - 1 }));
+    type("7", 0, { step: 2, string: 3 }, 4);
+    expect(cellsJSON(net.B, 0, id)).toEqual({ "1.25/1": "5", "1.49/2": "5", "1.73/3": "5", "1.193/4": "7" });
+    const placed = placeCells("tab", (slotOf(net.B, 0, id).get("cells") as Y.Map<string>).entries(), 1, sc("tab", 4));
+    expect([placed.get("0/0"), placed.get("0/1"), placed.get("1/2"), placed.get("2/3")]).toMatchObject([
+      { off: 0.25 },
+      { off: 0.5 },
+      { off: 0.25 },
+      { off: 0 },
+    ]);
   });
 
   it("записане в 1/64 у масштабі 1/16 — у найближчій комірці, сіріше; правка 1/16 його не чіпає", () => {

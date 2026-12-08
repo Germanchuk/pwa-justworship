@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from "react";
 import { AdjustmentsHorizontalIcon, EyeIcon } from "@heroicons/react/24/outline";
 import { dynLaneId } from "../strip/planGeometry";
+import { STEP_SIZE_NAMES, STEP_SIZES, useStepPx, writeStepPx } from "../strip/stepSize";
 import { Switch } from "@/components/ui/switch";
 import { BpmModal } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/Bpm/BpmModal";
 import { CapoModal } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/Capo/CapoModal";
@@ -77,6 +78,9 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
   const close = () => setOpen(null);
   const capoOn = capo.fret > 0 && !capo.off && capoApplies;
   const editTitle = canEdit ? undefined : "Змінюється в режимі редагування";
+  /** Шапка смуги (ПК, лежачи): там є доріжки динаміки, тож сітка й розмір кроку потрібні й без клітинкових доріжок. */
+  const strip = dynamicsLanes !== undefined;
+  const stepPx = useStepPx();
 
   // Перемикачі показу — у вікні «Показ», а не в шапці: учасників бува з десяток.
   const showLanes = songLanes(doc).filter((l) => !simple || isBuiltinKind(l.kind));
@@ -134,10 +138,10 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
             </span>
           </div>
         )}
-        {me && !simple && songLanes(doc).some((l) => l.kind === "tab" || l.kind === "cajon" || l.kind === "piano") && (
-          // Масштаб показу табів і кахона — особистий, як капо; запис від нього не залежить.
+        {me && !simple && (strip || songLanes(doc).some((l) => l.kind === "tab" || l.kind === "cajon" || l.kind === "piano")) && (
+          // Сітка показу — особиста, як капо; запис від неї не залежить. У смузі до неї прилипають і задуми динаміки.
           <div className="song-meta-line">
-            <label className="song-meta-badge" title="Сітка показу табів і кахона — лише для вас">
+            <label className="song-meta-badge" title="Сітка показу — лише для вас: скільки комірок у такті; до неї прилипають задуми">
               <span className="song-meta-badge__label">Сітка:</span>
               <select
                 className="bg-transparent font-semibold outline-none cursor-pointer"
@@ -151,6 +155,19 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
                 ))}
               </select>
             </label>
+            {strip && (
+              // Розмір кроку — на цьому пристрої, для всіх пісень (`stepSize`, `SONG-123`): та сама сітка дрібніша чи ширша.
+              <label className="song-meta-badge" title="Ширина комірки сітки на екрані — на цьому пристрої">
+                <span className="song-meta-badge__label">Крок:</span>
+                <select className="bg-transparent font-semibold outline-none cursor-pointer" value={stepPx} onChange={(e) => writeStepPx(Number(e.target.value))}>
+                  {STEP_SIZES.map((px) => (
+                    <option key={px} value={px}>
+                      {STEP_SIZE_NAMES[px]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         )}
         {me && (

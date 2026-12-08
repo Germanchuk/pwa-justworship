@@ -376,26 +376,54 @@ export function resizePlan(song: Song, id: string, start: PlanAt, end: PlanAt, l
   setPlanSpan(song, id, span.start, span.end);
 }
 
+/** Куди ляже перенесений задум (`moveTarget`); `swap` — з яким задумом він міняється місцями. */
+export type MoveTarget = { start: PlanAt; end: PlanAt; swap?: string };
+
 /**
- * Куди ляже задум `id`, перенесений на `start` (`SONG-121`): тривалість та
- * сама (крізь рядки); не заходить на сусідні задуми доріжки й за кінець
- * пісні — стає впритул (`SONG-105`).
+ * Куди ляже задум `id`, відпущений з початком на `start`, коли курсор — на
+ * `at` (`SONG-121`). Тягнуть його уявно — справжнє місце визначається тут:
+ *
+ *  - курсор над іншим задумом доріжки тієї самої тривалості — вони міняються
+ *    місцями; іншої тривалості — нічого (`null`, задум лишається, де був);
+ *  - курсор на вільному місці доріжки — задум туди, тієї самої тривалості,
+ *    впритул до сусідів і кінця пісні, якщо вміщається (`SONG-105`); не
+ *    вміщається — нічого.
  */
-export function moveTarget(song: Song, id: string, start: PlanAt, lines: readonly LineAt[] = layout(song)): { start: PlanAt; end: PlanAt } | null {
+export function moveTarget(song: Song, id: string, start: PlanAt, at: PlanAt = start, lines: readonly LineAt[] = layout(song)): MoveTarget | null {
   const plan = plansMap(song.doc).get(id);
   const view = plan && viewOf(song, ctxOf(song, lines), plan);
-  const room = planRoom(song, id, lines);
-  if (!view || !room) return null;
-  const length = songTick(song, view.end, lines) - songTick(song, view.start, lines);
-  const x = Math.max(room.lo, Math.min(songTick(song, start, lines), room.hi - length));
-  const from = x === songTick(song, start, lines) ? start : placeAt(song, x, lines);
-  return { start: from, end: advance(song, from, length, lines) };
+  if (!plan || !view) return null;
+  const tickOf = (p: PlanAt) => songTick(song, p, lines);
+  const lengthOf = (v: PlanView) => tickOf(v.end) - tickOf(v.start);
+  const length = lengthOf(view);
+  const x = tickOf(at);
+  const others = resolvePlans(song, plan.layer, lines).filter((v) => v.plan.id !== id);
+  const under = others.find((v) => tickOf(v.start) <= x && x < tickOf(v.end));
+  if (under) return lengthOf(under) === length ? { start: under.start, end: under.end, swap: under.plan.id } : null;
+  const room = { lo: 0, hi: songEnd(song, lines) };
+  for (const v of others) {
+    const [s, e] = [tickOf(v.start), tickOf(v.end)];
+    if (e <= x) room.lo = Math.max(room.lo, e);
+    else room.hi = Math.min(room.hi, s);
+  }
+  if (room.hi - room.lo < length) return null;
+  const want = tickOf(start);
+  const from = Math.max(room.lo, Math.min(want, room.hi - length));
+  const to = from === want ? start : placeAt(song, from, lines);
+  return { start: to, end: advance(song, to, length, lines) };
 }
 
-/** Перенести задум (`SONG-121`, `moveTarget`). Викликати в транзакції. */
-export function movePlan(song: Song, id: string, start: PlanAt, lines: readonly LineAt[] = layout(song)) {
-  const to = moveTarget(song, id, start, lines);
-  if (to) setPlanSpan(song, id, to.start, to.end);
+/** Перенести задум (`SONG-121`, `moveTarget`): на вільне місце чи місцями з іншим. Викликати в транзакції. */
+export function movePlan(song: Song, id: string, start: PlanAt, at: PlanAt = start, lines: readonly LineAt[] = layout(song)) {
+  const to = moveTarget(song, id, start, at, lines);
+  if (!to) return;
+  if (to.swap) {
+    const plan = plansMap(song.doc).get(id);
+    const mine = plan && viewOf(song, ctxOf(song, lines), plan);
+    if (!mine) return;
+    setPlanSpan(song, to.swap, mine.start, mine.end);
+  }
+  setPlanSpan(song, id, to.start, to.end);
 }
 
 /** Межі нового задуму від `at` (`SONG-107`): один такт, з переходом у наступний відрізок, якщо до кінця менше. */

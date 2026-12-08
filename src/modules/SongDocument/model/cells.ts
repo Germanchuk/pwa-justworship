@@ -84,10 +84,22 @@ export const gridOf = (kind: CellKind) => (kind === "blocks" ? BLOCKS_GRID : TIC
 /** Сітка слотів, записаних до 2026-10-22 (без `grid`): крок — вісімка. */
 const OLD_GRID = 8;
 
-/** Масштаби показу — комірок у цілій ноті: 1/16, 1/32, 1/64, 1/128 і тріолі 1/8, 1/16, 1/32. */
-export const ZOOMS = [16, 32, 64, 128, 12, 24, 48] as const;
+/** Масштаби показу — комірок у цілій ноті: від 1/1 до 1/128 і тріолі 1/8, 1/16, 1/32. */
+export const ZOOMS = [1, 2, 4, 8, 16, 32, 64, 128, 12, 24, 48] as const;
 export const DEFAULT_ZOOM = 16;
-export const ZOOM_NAMES: Record<number, string> = { 16: "1/16", 32: "1/32", 64: "1/64", 128: "1/128", 12: "1/8 тріолі", 24: "1/16 тріолі", 48: "1/32 тріолі" };
+export const ZOOM_NAMES: Record<number, string> = {
+  1: "1/1",
+  2: "1/2",
+  4: "1/4",
+  8: "1/8",
+  16: "1/16",
+  32: "1/32",
+  64: "1/64",
+  128: "1/128",
+  12: "1/8 тріолі",
+  24: "1/16 тріолі",
+  48: "1/32 тріолі",
+};
 
 const meter = (timeSignature: string) => {
   const [n, d] = timeSignature.split("/").map(Number);

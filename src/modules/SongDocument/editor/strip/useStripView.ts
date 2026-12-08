@@ -1,5 +1,5 @@
 /**
- * Що смуга показує людині: її доріжки (і доріжки динаміки), масштаб, капо й
+ * Що смуга показує людині: її доріжки (і доріжки динаміки), сітку й розмір кроку, капо й
  * примітки її очима. Спільне для телефона лежачи й ПК — щоб обидва формати
  * були одним виглядом.
  */
@@ -9,6 +9,7 @@ import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPl
 import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { planLayers, readCapo, readHiddenLanes, readZoom, resolveNotes, Song, type DynamicsLayer } from "../../model";
 import { dynLaneId } from "./planGeometry";
+import { useStepPx } from "./stepSize";
 import { shownLanes } from "../../bridge/projection";
 import { useDocVersion } from "../useLinesDoc";
 import { useSongSession } from "../useSongSession";
@@ -21,12 +22,13 @@ export function useStripView(song: Song) {
   const viewers = useNotesViewers();
 
   const zoom = me ? readZoom(song.doc, me) : undefined;
+  const stepPx = useStepPx();
   const hidden = me ? readHiddenLanes(song.doc, me) : [];
   const lanes = shownLanes(song, { words: !hidden.includes("words"), chords: !hidden.includes("chords"), hidden, zoom });
   const capo = me ? readCapo(song.doc, me) : { fret: 0, off: false };
   const notes = resolveNotes(song, viewers, (_, lane) => lanes.includes(lane));
   const dynamics = useDynamicsLanes(song, me).filter((layer) => !hidden.includes(dynLaneId(layer)));
-  return { me, lanes, dynamics, zoom, capo: capoApplies && !capo.off ? capo.fret : 0, notes, viewers };
+  return { me, lanes, dynamics, zoom, stepPx, capo: capoApplies && !capo.off ? capo.fret : 0, notes, viewers };
 }
 
 /**

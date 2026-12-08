@@ -36,7 +36,7 @@ import { linePlan, nextLine, Span } from "../../playback/timeline";
 import { followNeedle, frameClock } from "../playback/follow";
 import { getPlayMark, onPlayMark, setPlayMark } from "../playback/mark";
 import { TempoMenu } from "../playback/Transport";
-import { BAR_PX, STEP_PX } from "../elements/stepGeometry";
+import { BAR_PX } from "../elements/stepGeometry";
 import { STRIP_GUTTER } from "./Strip";
 
 export const STRIP_BUTTON =
@@ -160,13 +160,14 @@ export function StripTransport({
         const cells = Number(ruler.dataset.cells);
         const cellTicks = Number(ruler.dataset.cellTicks);
         const bar = Number(ruler.dataset.barTicks);
+        const stepPx = Number(ruler.dataset.stepPx); // розмір кроку (`stepSize`) — той, яким намальовано таймлайн
         const b = Math.floor(needle.tick / bar);
         const within = needle.tick - b * bar;
         const x =
           ruler.offsetLeft +
-          b * (BAR_PX + cells * STEP_PX) +
+          b * (BAR_PX + cells * stepPx) +
           BAR_PX +
-          (within / cellTicks) * STEP_PX;
+          (within / cellTicks) * stepPx;
         n.style.display = "block";
         n.style.left = `${x}px`;
         // Смуга вбік — у своєму контейнері, плавно.

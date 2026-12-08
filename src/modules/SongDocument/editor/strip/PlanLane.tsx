@@ -2,8 +2,11 @@
  * Доріжка динаміки в смузі (`SONG-111`): задуми — блоки в часі рядка, під
  * тактами решти доріжок (та сама геометрія, що в таймлайну й кроків). Колір
  * блоку — крок динаміки (без кроку — лише коментар), текст — на початку
- * задуму. Задум, що тягнеться крізь рядки, малюється шматком у кожному, і
- * через межу рядків іде суцільно.
+ * задуму. Задум, що тягнеться крізь рядки, — один блок через їхні колонки
+ * (Герман 2026-12-08), а не шматок у кожному.
+ *
+ * Ряд рядка (`PlanRow`) — лише тло доріжки: клік по ньому — новий задум, і за
+ * ним правка знаходить місце під курсором. Блоки (`PlanBlock`) лежать над рядами.
  *
  * Правка — у горизонтальному редакторі, на ПК мишею й лежачи пальцем
  * (`SONG-106`…`SONG-110`, `SONG-120`, `usePlanEdit`): клік по порожньому —
@@ -20,131 +23,156 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { DYNAMICS_STEPS, eighthsPerBar, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type Song } from "../../model";
+import { DYNAMICS_STEPS, eighthsPerBar, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanView, type Song } from "../../model";
 import { blockLook } from "../dynamics/look";
 import { STRIKE_SWATCH_STYLE, StrikeGlyph } from "../StrikeGlyph";
-import { GHOST_ID, layerKey, PLAN_ROW_PX, planGeometry, type PlanActions, type PlanPiece } from "./planGeometry";
+import { GHOST_ID, layerKey, PLAN_ROW_PX, planGeometry, type PlanActions, type PlanSpan } from "./planGeometry";
 
 export type RowProps = {
-  song: Song;
   layer: DynamicsLayer;
   ln: number;
   line: Line;
   timeSignature: string;
   zoom: number | undefined;
-  pieces: readonly PlanPiece[];
+  /** Розмір кроку (`stepSize`). */
+  stepPx: number;
   edit: PlanActions | undefined;
-  /** Задум цього ряду, чиє поле коментаря відкрите. */
-  editing: string | null;
-  /** Виділений задум, якщо він у цьому ряду (`SONG-122`). */
-  selected: string | null;
 };
 
-/** Задуми доріжки динаміки `layer` у рядку `ln` (смуга перемальовує ряд, лише коли змінилось видне в ньому — `piecesKey`). */
-export function PlanRow({ song, layer, ln, line, timeSignature, zoom, pieces, edit, editing: editingId, selected: selectedId }: RowProps) {
-  const g = planGeometry(line, timeSignature, zoom);
+/** Тло доріжки динаміки `layer` у рядку `ln`: клік по порожньому — новий задум; за ним правка міряє місце під курсором. */
+export function PlanRow({ layer, ln, line, timeSignature, zoom, stepPx, edit }: RowProps) {
   return (
     <div
       data-plan-row=""
       data-ln={ln}
       data-layer={layerKey(layer)}
-      // Позиціонований лише з блоками: рядків — сотні, а кожен позиціонований елемент Safari обходить щокадру прокрутки.
-      className={pieces.length ? "relative" : undefined}
-      style={{ width: g.width, height: PLAN_ROW_PX + 4, cursor: edit ? "copy" : undefined }}
+      style={{ width: planGeometry(line, timeSignature, zoom, stepPx).width, height: PLAN_ROW_PX + 4, cursor: edit ? "copy" : undefined }}
       onPointerDown={(e) => e.target === e.currentTarget && edit?.create(e, ln, layer)}
+    />
+  );
+}
+
+export type BlockProps = {
+  song: Song;
+  view: PlanView;
+  /** Задум переносять — він «піднятий» і їде над сусідами. */
+  moving: boolean;
+  /** Перенесений задум — над цим, і вони поміняються місцями, якщо відпустити (`SONG-121`). */
+  swapping: boolean;
+  span: PlanSpan;
+  /** Ряд сітки смуги — доріжка динаміки. */
+  row: number;
+  /** Ширина поля доріжок зліва (`STRIP_GUTTER`): текст задуму, що почався лівіше екрана, стоїть одразу за ним. */
+  gutter: number;
+  edit: PlanActions | undefined;
+  /** Поле коментаря цього задуму відкрите. */
+  editing: boolean;
+  /** Задум виділений (`SONG-122`). */
+  selected: boolean;
+};
+
+/**
+ * Місце блоку на сітці. В одному рядку — від `xs` завширшки до `xe`; крізь
+ * рядки — колонки `a…b-1` і ще `xe` у колонку `b` (від'ємний відступ
+ * розтягує). `contain` і `min-w-0` — блок, як і текст рядків, колонок не
+ * розширює (`NO_GROW` у `Strip`).
+ */
+const spanStyle = ({ a, b, xs, xe }: PlanSpan, row: number): CSSProperties => ({
+  ...(a === b ? { gridColumn: a + 2, justifySelf: "start", width: Math.max(6, xe - xs) } : { gridColumn: `${a + 2} / ${b + 2}`, marginRight: -xe }),
+  gridRow: row,
+  marginLeft: xs,
+  alignSelf: "start",
+  marginTop: 2,
+  height: PLAN_ROW_PX - 3,
+  contain: "inline-size",
+});
+
+/** Обвідка виділеного задуму — зсередини, тінню: не зсуває текст, як зсунула б рамка, і задум упритул її не перекриє. */
+const SELECTED_RING = "inset 0 0 0 2px #44403c";
+/** Задум, з яким перенесений поміняється місцями: пунктир зсередини, як місце, куди ляже. */
+const SWAP_MARK: CSSProperties = { outline: "2px dashed #44403c", outlineOffset: -5 };
+
+/** Задум на доріжці динаміки — один блок від початку до кінця, крізь рядки. */
+export function PlanBlock({ song, view, moving, swapping, span, row, gutter, edit, editing, selected }: BlockProps) {
+  const { plan } = view;
+  const place = spanStyle(span, row);
+  if (plan.id === GHOST_ID)
+    // Де ляже новий задум (`SONG-107`): пунктирний контур; клік по ньому — поставити.
+    return (
+      <div
+        data-plan-ghost=""
+        data-layer={layerKey(plan.layer)}
+        aria-label="Додати задум тут"
+        className="relative flex min-w-0 cursor-pointer items-center justify-center rounded border-2 border-dashed border-stone-500 bg-white/50 text-stone-500 hover:bg-white/80"
+        style={place}
+        onPointerDown={(e) => edit?.add(e)}
+      >
+        <PlusIcon className="size-5" />
+      </div>
+    );
+  return (
+    <div
+      data-plan-id={plan.id}
+      data-layer={layerKey(plan.layer)}
+      data-selected={selected ? "" : undefined}
+      title={plan.body || undefined}
+      className={`group relative flex min-w-0 items-start rounded border text-xs text-stone-800 ${moving ? "shadow-lg" : ""}`}
+      style={{ ...place, ...blockLook(plan.color), ...(selected && { boxShadow: SELECTED_RING }), ...(swapping && SWAP_MARK) }}
     >
-      {pieces.map(({ view, from, to, first, last, moving }) => {
-        const { plan } = view;
-        // На межі такту чи рядка — від самої риски: задуми впритул і продовження в наступному рядку — суцільні.
-        const left = g.xOf(from);
-        const look = blockLook(plan.color);
-        const style: CSSProperties = {
-          left,
-          width: Math.max(6, g.xOf(to) - left),
-          top: 2,
-          height: PLAN_ROW_PX - 3,
-          ...look,
-        };
-        if (plan.id === GHOST_ID)
-          // Де ляже новий задум (`SONG-107`): пунктирний контур; клік по ньому — поставити.
-          return (
-            <div
-              key={GHOST_ID}
-              data-plan-ghost=""
-              aria-label="Додати задум тут"
-              className="absolute flex cursor-pointer items-center justify-center border-2 border-dashed border-stone-500 bg-white/50 text-stone-500 hover:bg-white/80"
-              style={{ left, width: style.width, top: 2, height: PLAN_ROW_PX - 3, borderRadius: `${first ? 4 : 0}px ${last ? 4 : 0}px ${last ? 4 : 0}px ${first ? 4 : 0}px` }}
-              onPointerDown={(e) => edit?.add(e)}
-            >
-              {first && <PlusIcon className="size-5" />}
-            </div>
-          );
-        const editing = first && edit !== undefined && editingId === plan.id;
-        const selected = edit !== undefined && selectedId === plan.id;
-        return (
-          <div
-            key={plan.id}
-            data-plan-id={plan.id}
-            data-selected={selected ? "" : undefined}
-            title={plan.body || undefined}
-            className={`group absolute flex items-start border text-xs text-stone-800 ${moving ? "shadow-lg" : ""}`}
-            style={{
-              ...style,
-              borderRadius: `${first ? 4 : 0}px ${last ? 4 : 0}px ${last ? 4 : 0}px ${first ? 4 : 0}px`,
-              // Виділений — обведений зсередини: задум упритул обвідку не перекриє, а z-index блоку підняв би його над шаром тексту.
-              ...(selected && { outline: "2px solid #44403c", outlineOffset: -2 }),
-            }}
-          >
-            {editing ? (
-              // Поле — сам блок: того ж розміру (і коли блок міняється) і прозоре, текст на тому ж місці, що й на блоці (`SONG-109`).
-              <div className="absolute inset-0 z-[6]">
-                {/* Коментар багаторядковий: Enter — новий рядок; закрити — Esc, Ctrl/⌘ + Enter чи клік поза полем. */}
-                <textarea
-                  autoFocus
-                  aria-label="Коментар"
-                  placeholder="Що граю тут…"
-                  className="block size-full resize-none border-0 bg-transparent text-base leading-tight text-stone-800 outline-none placeholder:text-stone-500/70"
-                  // Текст — рівно там, де шар тексту смуги (`Strip`), щоб при відкритті не зсувався: шар стоїть від верху ряду
-                  // з відступом 6px, а поле — в блоці (top 2 + рамка 1) — тож 3px згори й 5px зліва; ширина тексту — як у шару
-                  // (`min(блок, 240px)` мінус 12px відступів), решту ширини поля забирає правий відступ.
-                  style={{ padding: "3px max(5px, calc(100% - 233px)) 0 5px", fontFamily: "Pangolin, cursive" }}
-                  value={plan.body}
-                  onChange={(e) => song.doc.transact(() => updatePlan(song.doc, plan.id, { body: e.target.value }))}
-                  onBlur={() => edit.close(view)}
-                  // Курсор — у кінець: відкрили, щоб дописати.
-                  onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
-                  onKeyDown={(e) => (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) && e.currentTarget.blur()}
-                />
-                <div className="absolute left-0 top-full mt-1">
-                  <Swatches color={plan.color} onPick={(color) => edit.setColor(view, color)} onRemove={() => edit.remove(view)} />
-                </div>
-              </div>
-            ) : (
-              // Клік — виділити, по виділеному — коментар і колір (`SONG-122`); протяг (пальцем — затримати й повести) — перенести задум (`SONG-121`).
-              <span
-                className="min-w-0 flex-1 self-stretch px-1.5 py-1 select-none"
-                style={{ cursor: edit ? "grab" : undefined }}
-                onPointerDown={(e) => edit?.move(e, view)}
-                onClick={() => edit?.open(plan.id)}
-              >
-                {/* Текст коментаря — окремим шаром смуги на весь задум, що пливе за людиною (`Strip`). */}
-              </span>
-            )}
-            {edit && first && !editing && (
-              <button
-                type="button"
-                aria-label="Видалити задум"
-                className="mr-0.5 mt-1 hidden shrink-0 rounded hover:bg-white/70 group-hover:block"
-                onClick={() => edit.remove(view)}
-              >
-                <XMarkIcon className="size-3.5" />
-              </button>
-            )}
-            {edit && selected && first && <Edge side="start" onPointerDown={(e) => edit.grab(e, view, "start")} />}
-            {edit && selected && last && <Edge side="end" onPointerDown={(e) => edit.grab(e, view, "end")} />}
+      {editing && edit ? (
+        // Поле — сам блок: того ж розміру (і коли блок міняється) і прозоре, текст на тому ж місці, що й на блоці (`SONG-109`).
+        <div className="absolute inset-0 z-[6]">
+          {/* Коментар багаторядковий: Enter — новий рядок; закрити — Esc, Ctrl/⌘ + Enter чи клік поза полем. */}
+          <textarea
+            autoFocus
+            aria-label="Коментар"
+            placeholder="Що граю тут…"
+            className="block size-full resize-none border-0 bg-transparent text-base leading-tight text-stone-800 outline-none placeholder:text-stone-500/70"
+            // Текст — рівно там, де текст на блоці (нижче), щоб при відкритті не зсувався: 3px згори й 5px зліва; ширина
+            // тексту — `min(блок, 238px)` мінус 10px відступів, решту ширини поля забирає правий відступ.
+            style={{ padding: "3px max(5px, calc(100% - 233px)) 0 5px", fontFamily: "Pangolin, cursive" }}
+            value={plan.body}
+            onChange={(e) => song.doc.transact(() => updatePlan(song.doc, plan.id, { body: e.target.value }))}
+            onBlur={() => edit.close(view)}
+            // Курсор — у кінець: відкрили, щоб дописати.
+            onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+            onKeyDown={(e) => (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) && e.currentTarget.blur()}
+          />
+          <div className="absolute left-0 top-full mt-1">
+            <Swatches color={plan.color} onPick={(color) => edit.setColor(view, color)} onRemove={() => edit.remove(view)} />
           </div>
-        );
-      })}
+        </div>
+      ) : (
+        // Клік — виділити, по виділеному — коментар і колір (`SONG-122`); протяг (пальцем — затримати й повести) — перенести задум (`SONG-121`).
+        <span
+          className="min-w-0 flex-1 self-stretch select-none"
+          style={{ cursor: edit ? "grab" : undefined }}
+          onPointerDown={(e) => edit?.move(e, view)}
+          onClick={() => edit?.open(plan.id)}
+        >
+          {plan.body && (
+            // Текст пливе за людиною вздовж задуму, поки задум на екрані, як напис структурної примітки (`SONG-111`).
+            <span
+              className="sticky line-clamp-3 w-max whitespace-pre-wrap break-words text-base leading-tight text-stone-800"
+              style={{ left: gutter, maxWidth: "min(100%, 238px)", padding: "3px 5px 0", fontFamily: "Pangolin, cursive" }}
+            >
+              {plan.body}
+            </span>
+          )}
+        </span>
+      )}
+      {edit && !editing && (
+        <button
+          type="button"
+          aria-label="Видалити задум"
+          className="mr-0.5 mt-1 hidden shrink-0 rounded hover:bg-white/70 group-hover:block"
+          onClick={() => edit.remove(view)}
+        >
+          <XMarkIcon className="size-3.5" />
+        </button>
+      )}
+      {edit && selected && <Edge side="start" onPointerDown={(e) => edit.grab(e, view, "start")} />}
+      {edit && selected && <Edge side="end" onPointerDown={(e) => edit.grab(e, view, "end")} />}
     </div>
   );
 }
