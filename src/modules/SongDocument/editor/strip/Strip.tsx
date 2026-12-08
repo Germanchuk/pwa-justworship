@@ -64,7 +64,7 @@ import { setPlayMark, usePlayMark } from "../playback/mark";
 import { NoteCardBox } from "../notes/NoteCard";
 import type { StepsSel } from "./useStripSteps";
 import { LineLengthButton, PlanRow, type RowProps } from "./PlanLane";
-import { layerKey, piecesKey, planGeometry, planPieces, type PlanEdit } from "./planGeometry";
+import { ghostView, layerKey, piecesKey, planGeometry, planPieces, type PlanEdit } from "./planGeometry";
 import { sameProps } from "./sameProps";
 
 /**
@@ -148,8 +148,14 @@ export function Strip({ song, me, lanes, dynamics, zoom, capo, notes, steps = nu
   // Задуми динаміки — по доріжках; на доріжці в один момент — один задум (`SONG-105`).
   // Той, що зараз тягнуть чи переносять, — уже на місці показу до запису.
   const preview = plans?.preview;
+  const ghost = plans?.ghost;
   const planData = Object.fromEntries(
-    dynamics.map((layer) => [layerKey(layer), resolvePlans(song, layer).map((v): ShownPlan => (preview?.id === v.plan.id ? { ...v, ...preview } : v))]),
+    dynamics.map((layer) => {
+      const views = resolvePlans(song, layer).map((v): ShownPlan => (preview?.id === v.plan.id ? { ...v, ...preview } : v));
+      // Показане місце нового задуму — серед задумів своєї доріжки (`SONG-107`).
+      if (ghost && ghost.layer === layer) views.push(ghostView(ghost));
+      return [layerKey(layer), views];
+    }),
   );
   // Де задум видно: перший і останній рядки з часом у його межах (порожні й примітки — без колонки). Раз на задум.
   const segments = cols.filter((c) => !c.empty).map((c) => c.ln);
@@ -460,6 +466,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
   const dynamicsRow = 3 + head.length * 2;
   const cardsRowOf = new Map([...head.map((id, r) => [id, 3 + r * 2] as const), ...rest.map((id, r) => [id, dynamicsRow + dynamics.length + r * 2] as const)]);
   const editing = ctx.plans?.editing ?? null;
+  const selected = ctx.plans?.selected ?? null;
 
   dynamics.forEach((layer, r) => {
     const row = dynamicsRow + r;
@@ -497,6 +504,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
           piecesKey={piecesKey(pieces)}
           edit={ctx.plans?.actions}
           editing={editing && pieces.some((p) => p.first && p.view.plan.id === editing) ? editing : null}
+          selected={selected && pieces.some((p) => p.view.plan.id === selected) ? selected : null}
         />,
       );
     });
@@ -518,8 +526,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
       items.push(
         <div key={`dl${v.plan.id}`} aria-hidden className="pointer-events-none relative z-0 min-w-0" style={{ ...span, gridRow: row, marginLeft: xs }}>
           <div
-            className="sticky line-clamp-4 w-max whitespace-pre-line break-words text-xs leading-tight text-stone-800"
-            style={{ left: STRIP_GUTTER, maxWidth: "min(100%, 240px)", padding: "6px 6px 0" }}
+            className="sticky line-clamp-3 w-max whitespace-pre-wrap break-words text-base leading-tight text-stone-800"
+            style={{ left: STRIP_GUTTER, maxWidth: "min(100%, 240px)", padding: "6px 6px 0", fontFamily: "Pangolin, cursive" }}
           >
             {v.plan.body}
           </div>

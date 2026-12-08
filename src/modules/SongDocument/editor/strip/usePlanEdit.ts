@@ -3,19 +3,21 @@
  * `SONG-120`) — на ПК мишею, лежачи пальцем (новий задум пальцем — лише тап:
  * протяг по доріжці гортає смугу):
  *
- *  - клік по порожньому місцю доріжки — новий задум на такт від долі під
- *    курсором (через кінець рядка — у наступний), одразу з полем коментаря;
- *    задум без кольору й тексту зникає, щойно з поля вийшли;
- *  - протяг краю — межа задуму, по долях, і в інший рядок теж: поки тягнуть —
- *    показ, у пісню пишеться, коли відпустили;
- *  - клік по тексту — коментар і колір (кроки динаміки під полем); хрестик —
- *    видалити.
+ *  - клік по порожньому місцю доріжки показує, де ляже новий задум: такт від
+ *    долі під курсором (через кінець рядка — у наступний); клік по цьому місцю
+ *    ставить задум, одразу з полем коментаря; задум без кольору й тексту
+ *    зникає, щойно з поля вийшли;
+ *  - клік по блоку виділяє задум — на краях з'являються ручки (`SONG-122`);
+ *    клік по виділеному — коментар і колір (кроки динаміки під полем);
+ *    клік по порожньому знімає виділення; хрестик — видалити;
+ *  - протяг ручки — межа задуму, по долях, і в інший рядок теж: поки тягнуть —
+ *    показ, у пісню пишеться, коли відпустили.
  *
  * Дозволів немає, як і в приміток (`NOTE-24`): будь-хто править будь-чий задум
  * на будь-якій доріжці.
  */
 import { useEffect, useRef, useState } from "react";
-import { beatTicks, before, clampSpan, layout, movePlan, moveTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, songTick, updatePlan, type PlanAt, type Song } from "../../model";
+import { beatTicks, before, clampSpan, layout, movePlan, moveTarget, newPlanTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, songTick, updatePlan, type PlanAt, type Song } from "../../model";
 import { layerKey, planGeometry, type PlanActions, type PlanEdit } from "./planGeometry";
 import { LONG_PRESS_MS } from "./useStripSteps";
 
@@ -41,8 +43,35 @@ function freezeScroll(from: HTMLElement): () => void {
 
 const samePlace = (a: PlanAt, b: PlanAt) => a.ln === b.ln && a.tick === b.tick;
 
+/**
+ * Мишею — одразу; пальцем — лише тап: відпустили там само, і браузер не забрав
+ * дотик під прокрутку (`pointercancel`) — протяг по доріжці гортає смугу.
+ */
+function onTap(e: React.PointerEvent, fn: () => void) {
+  if (e.pointerType === "mouse") return fn();
+  const { clientX: x, clientY: y } = e;
+  const done = () => {
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", done);
+  };
+  const up = (ev: PointerEvent) => {
+    done();
+    if (Math.hypot(ev.clientX - x, ev.clientY - y) < TAP_SLOP) fn();
+  };
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", done);
+}
+
 export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | null; zoom: number | undefined; on: boolean }): PlanEdit | undefined {
   const [editing, setEditing] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [ghost, setGhost] = useState<PlanEdit["ghost"]>(null);
+  // Вийшли з правки — ні виділення, ні показаного місця до наступного входу.
+  useEffect(() => {
+    if (on) return;
+    setSelected(null);
+    setGhost(null);
+  }, [on]);
   const [preview, setPreviewState] = useState<PlanEdit["preview"]>(null);
   /**
    * Показ до запису — лише коли межі справді зсунулись: миша рухається частіше,
@@ -61,6 +90,7 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
   const latest = useRef<PlanActions | null>(null);
   const [actions] = useState<PlanActions>(() => ({
     create: (...a) => latest.current?.create(...a),
+    add: (...a) => latest.current?.add(...a),
     grab: (...a) => latest.current?.grab(...a),
     move: (...a) => latest.current?.move(...a),
     open: (...a) => latest.current?.open(...a),
@@ -85,42 +115,55 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
   /** Задум без кольору й тексту — порожній: зникає, щойно з нього вийшли (`SONG-107`). */
   const dropIfEmpty = (id: string) => {
     const plan = plansMap(song.doc).get(id);
-    if (plan && plan.color === null && !plan.body.trim()) song.doc.transact(() => removePlan(song.doc, id));
+    if (plan && plan.color === null && !plan.body.trim()) remove(id);
+  };
+  const remove = (id: string) => {
+    song.doc.transact(() => removePlan(song.doc, id));
+    setSelected((cur) => (cur === id ? null : cur));
+  };
+
+  /** Закрити відкрите поле коментаря (фокус воно тоді не втратить: клік по смузі фокус не забирає). */
+  const closeEditing = () => {
+    if (!editing) return;
+    dropIfEmpty(editing);
+    setEditing(null);
   };
 
   latest.current = {
     create(e, ln, layer) {
       if (e.button !== 0) return;
-      // Інакше клік забере фокус у щойно відкритого поля нового задуму, і той, порожній, одразу зникне.
-      // Пальцем це ж не дає браузеру слати мишачі події після дотику; гортати не заважає.
+      // Фокус лишається, де був (поле закриваємо самі); пальцем це ж не дає браузеру слати мишачі події після дотику.
       e.preventDefault();
       const row = e.currentTarget;
-      const { clientX: x, clientY: y } = e;
-      const place = () => {
-        // Поле попереднього задуму фокус тоді не втратить — закрити його тут.
-        if (editing) dropIfEmpty(editing);
+      const x = e.clientX;
+      // Перший клік — лише місце, куди ляже задум (`SONG-107`); ставить його клік по цьому місцю (`add`).
+      onTap(e, () => {
+        closeEditing();
+        setSelected(null);
         const beat = beatTicks(ts());
         const at = placeIn(row, x);
         const length = planGeometry(layout(song)[ln].line, ts(), zoom).length;
         // Клік у самому кінці рядка — задум усе одно починається в ньому.
         const start = { ln, tick: at.tick >= length ? Math.max(0, length - beat) : at.tick };
-        // Один момент доріжки — один задум (`SONG-105`): у зайнятому місці не ставиться, до наступного — впритул.
+        // Один момент доріжки — один задум (`SONG-105`): у зайнятому місці — нічого, до наступного — впритул.
+        const target = newPlanTarget(song, layer, start);
+        setGhost(target && { layer, ...target });
+      });
+    },
+    add(e) {
+      if (e.button !== 0 || !ghost) return;
+      // Інакше клік забере фокус у щойно відкритого поля нового задуму, і той, порожній, одразу зникне.
+      e.preventDefault();
+      e.stopPropagation();
+      const { layer, start } = ghost;
+      onTap(e, () => {
+        setGhost(null);
         let id: string | null = null;
+        // Місце могли зайняти, поки показували, — тоді нічого.
         song.doc.transact(() => (id = placePlan(song, layer, start, me)));
+        setSelected(id);
         if (id) setEditing(id);
-      };
-      if (e.pointerType === "mouse") return place();
-      // Пальцем — лише тап: відпустили там само, і браузер не забрав дотик під прокрутку (`pointercancel`).
-      const done = () => {
-        window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", done);
-      };
-      const up = (ev: PointerEvent) => {
-        done();
-        if (Math.hypot(ev.clientX - x, ev.clientY - y) < TAP_SLOP) place();
-      };
-      window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", done);
+      });
     },
     grab(e, view, edge) {
       if (e.button !== 0) return;
@@ -164,6 +207,8 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
     },
     move(e, view) {
       if (e.button !== 0) return;
+      // Узялись за задум (клік чи протяг) — показане місце нового більше не потрібне.
+      setGhost(null);
       const row = e.currentTarget.closest<HTMLElement>("[data-plan-row]");
       if (!row) return;
       const { id } = view.plan;
@@ -259,13 +304,17 @@ export function usePlanEdit({ song, me, zoom, on }: { song: Song; me: string | n
       window.addEventListener("touchend", touchEnd);
       window.addEventListener("touchcancel", touchCancel);
     },
-    open: (id) => void (Date.now() - movedAt.current > 400 && setEditing(id)),
+    open(id) {
+      if (Date.now() - movedAt.current <= 400) return;
+      if (selected === id) setEditing(id);
+      else setSelected(id);
+    },
     close(view) {
       setEditing((cur) => (cur === view.plan.id ? null : cur));
       dropIfEmpty(view.plan.id);
     },
-    remove: (view) => song.doc.transact(() => removePlan(song.doc, view.plan.id)),
+    remove: (view) => remove(view.plan.id),
     setColor: (view, color) => song.doc.transact(() => updatePlan(song.doc, view.plan.id, { color })),
   };
-  return { me, editing, preview, actions };
+  return { me, selected, editing, preview, ghost, actions };
 }

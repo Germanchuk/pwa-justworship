@@ -6,8 +6,16 @@ import type { PointerEvent } from "react";
 import { barSizes, lineLength, lineTicks, scaleOf, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanAt, type PlanView } from "../../model";
 import { BAR_PX, STEP_PX } from "../elements/stepGeometry";
 
-/** Висота ряду задумів: блок — на чотири рядки тексту коментаря. */
+/** Висота ряду задумів: блок — на три рядки тексту коментаря. */
 export const PLAN_ROW_PX = 70;
+
+/** id показаного місця нового задуму серед задумів смуги — не задум документа. */
+export const GHOST_ID = "ghost";
+/** Показане місце нового задуму (`PlanEdit.ghost`) — як задум, щоб смуга малювала його тими ж шматками крізь рядки. */
+export function ghostView(ghost: NonNullable<PlanEdit["ghost"]>): PlanView {
+  const edge = { line: { client: 0, clock: 0 }, tick: 0 };
+  return { plan: { id: GHOST_ID, layer: ghost.layer, color: null, body: "", author: "", t: 0, start: edge, end: edge }, start: ghost.start, end: ghost.end };
+}
 
 /** Шар у DOM (`data-layer`): загальна доріжка — «*», учасника — його нік. */
 export const layerKey = (layer: DynamicsLayer) => layer ?? "*";
@@ -75,18 +83,26 @@ export const piecesKey = (pieces: readonly PlanPiece[]) =>
 /** Правка задумів у горизонтальному редакторі — що смузі потрібно від `usePlanEdit`. */
 export type PlanEdit = {
   me: string;
+  /** Виділений задум — з ручками на краях (`SONG-122`). */
+  selected: string | null;
   editing: string | null;
   /** Задум, межі якого зараз тягнуть чи який переносять (`moving`), — показ до запису. */
   preview: { id: string; start: PlanAt; end: PlanAt; moving?: boolean } | null;
+  /** Де ляже новий задум — показ після першого кліку по порожньому (`SONG-107`). */
+  ghost: { layer: DynamicsLayer; start: PlanAt; end: PlanAt } | null;
   /** Сталі між перемальовуваннями. */
   actions: PlanActions;
 };
 
 export type PlanActions = {
+  /** Клік по порожньому місцю доріжки — показати, де ляже новий задум (`ghost`). */
   create: (e: PointerEvent<HTMLElement>, ln: number, layer: DynamicsLayer) => void;
+  /** Клік по показаному місцю — поставити там задум. */
+  add: (e: PointerEvent<HTMLElement>) => void;
   grab: (e: PointerEvent<HTMLElement>, view: PlanView, edge: "start" | "end") => void;
   /** Перенести задум цілим (`SONG-121`): мишею — протяг, пальцем — затримати й повести. */
   move: (e: PointerEvent<HTMLElement>, view: PlanView) => void;
+  /** Клік по блоку: невиділений — виділити, виділений — коментар і колір (`SONG-122`, `SONG-109`). */
   open: (id: string) => void;
   close: (view: PlanView) => void;
   remove: (view: PlanView) => void;

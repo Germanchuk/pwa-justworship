@@ -342,16 +342,22 @@ export function planRoom(song: Song, id: string, lines: readonly LineAt[] = layo
 }
 
 /**
- * Новий задум від `at` (`SONG-107`): один такт, але не далі за початок
- * наступного задуму доріжки (`SONG-105`). Місце зайняте — нічого, `null`.
- * Викликати в транзакції.
+ * Де ляже новий задум від `at` (`SONG-107`): один такт, але не далі за початок
+ * наступного задуму доріжки (`SONG-105`). Місце зайняте — `null`. Для
+ * показу місця до запису й для самого запису (`placePlan`).
  */
-export function placePlan(song: Song, layer: DynamicsLayer, at: PlanAt, author: string, lines: readonly LineAt[] = layout(song)): string | null {
+export function newPlanTarget(song: Song, layer: DynamicsLayer, at: PlanAt, lines: readonly LineAt[] = layout(song)): { start: PlanAt; end: PlanAt } | null {
   const room = roomAt(song, layer, at, lines);
   if (!room) return null;
   const end = Math.min(songTick(song, newPlanSpan(song, at, lines), lines), room.hi);
   if (end <= songTick(song, at, lines)) return null;
-  return addPlan(song, layer, at, placeAt(song, end, lines), author);
+  return { start: at, end: placeAt(song, end, lines) };
+}
+
+/** Новий задум від `at` (`newPlanTarget`). Місце зайняте — нічого, `null`. Викликати в транзакції. */
+export function placePlan(song: Song, layer: DynamicsLayer, at: PlanAt, author: string, lines: readonly LineAt[] = layout(song)): string | null {
+  const target = newPlanTarget(song, layer, at, lines);
+  return target && addPlan(song, layer, target.start, target.end, author);
 }
 
 /** Межі задуму `id` в межах вільного місця довкола нього (`SONG-105`) — для показу протягу й запису. */
