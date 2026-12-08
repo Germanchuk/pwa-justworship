@@ -41,7 +41,7 @@ import { RemovalWarning } from "./RemovalWarning";
 import { useDocVersion, useLinesDoc } from "./useLinesDoc";
 import { useSongSession } from "./useSongSession";
 import { StripSong } from "./strip/StripSong";
-import { useSongFormat } from "./useSongFormat";
+import { chooseSongEditor, useSongFormat } from "./useSongFormat";
 // Вигляд записничка — спільний зі статичним показом (зібрання), що ще на
 // старому редакторі. Газетних колонок, як там, тут немає: одна колонка на всю
 // ширину, щоб влазили додані доріжки (рішення Германа 2026-10-28, поки що).
@@ -51,6 +51,8 @@ import "#modules/SingleSong/components/SlateLyricsPlayground/SlateLyricsPlaygrou
 export function SongEditor({ songId }: { songId: string | number }) {
   const { song, synced } = useLinesDoc(songId);
   const format = useSongFormat();
+  // Вибраний руками редактор — лише для цієї пісні (`SONG-124`): вийшли чи перейшли на іншу — знову за екраном.
+  useEffect(() => () => chooseSongEditor(null), []);
   const status = useConnectionStatus();
   if (status === "error") {
     return (

@@ -14,6 +14,7 @@ import {buttonVariants} from "@/components/ui/button";
 import {cn} from "@/lib/utils";
 import {AudienceItems, useAudience} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {setDynamicsPanel, useDynamicsPanel} from "#modules/SongDocument/editor/dynamics/panel";
+import {chooseSongEditor, useSongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
 import {createDocument} from "../../services";
 import {useCanEditContent} from "../../mode";
 import {getActiveSongEditor} from "../SlateLyricsPlayground/songEditorRegistry";
@@ -29,6 +30,7 @@ import {MENU_TILE} from "./tile";
  * випадними списками збоку: на вузькому екрані тим нема куди стати, і вони
  * закривались від найменшого руху.
  *
+ *   Відкрити горизонтальний / вертикальний редактор   ← інший із двох, хоч би як стоїть екран (`SONG-124`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
  *   Скопіювати пісню
  *   Завантажити .docx
@@ -40,6 +42,7 @@ export const SongActions = () => {
   const copySong = useCopySong();
   const canDelete = useCanEditContent();
   const dynamics = useDynamicsPanel();
+  const editor = useSongEditorKind();
   const audience = useAudience();
   const deleteDialog = useRef<HTMLDialogElement>(null);
   /** Яке підменю розгорнуте: «Показ» чи ще й «Від іншого користувача» в ньому. */
@@ -56,6 +59,10 @@ export const SongActions = () => {
           <EllipsisHorizontalIcon className="size-7" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="left" align="start" className="min-w-52">
+          <DropdownMenuItem onSelect={() => chooseSongEditor(editor === "vertical" ? "horizontal" : "vertical")}>
+            {editor === "vertical" ? "Відкрити горизонтальний редактор" : "Відкрити вертикальний редактор"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem checked={dynamics} onCheckedChange={(on) => setDynamicsPanel(!!on)}>
             Динаміка
           </DropdownMenuCheckboxItem>
