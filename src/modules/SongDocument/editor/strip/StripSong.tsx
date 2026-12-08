@@ -70,7 +70,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
   const sel = useStripSteps(scroller, { song, zoom: view.zoom, notes: view.notes, on: canAnnotate && !!me, edit: phone && canEdit, pianoEdit: canEdit });
   usePianoEdit(scroller, { song, zoom: view.zoom, on: canEdit });
   // Задуми динаміки — в обох режимах, як примітки на кроках (`SONG-106`, `SONG-120`).
-  const plans = usePlanEdit({ song, me, zoom: view.zoom, stepPx: view.stepPx, on: canAnnotate });
+  const plans = usePlanEdit({ song, me, zoom: view.zoom, on: canAnnotate });
   const notesUi = !!me && (!!sel.steps || sel.picked.length > 0);
 
   // Сторінка під цим виглядом не гортається: гортається сама смуга.
