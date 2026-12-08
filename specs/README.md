@@ -1,126 +1,75 @@
-# Спеки just worship
+# Специфікація just worship
 
-Це **джерело правди про поведінку продукту**. Тут описано, що бачить і що
-може зробити користувач — не те, як це влаштовано в коді.
+Джерело правди про поведінку продукту. Як вона написана, пояснює
+[SPEC-ARCHITECTURE.md](SPEC-ARCHITECTURE.md) — прочитай його першим. Цей файл —
+карта: по рядку на кожен шар. Веде агент — у тій самій роботі, що змінила дерево.
 
-Виняток — [00-product.md](00-product.md): це не спека поведінки, а бізнес-рівень
-(ціль, для кого, межі продукту, де ми відносно завершеного продукту). Правила
-цього README на нього не поширюються.
+Посилання ведуть на `requirements.md` шару. Решта його файлів
+(`business-value.md`, `corner-cases.md`, `pitfalls.md`, `technical-details.md`,
+`adrs.md`) лежить поруч, якщо в них є що писати.
 
-**Веде Claude** (від 2026-08-13). Задум продукту вигадує Herman — Claude його
-записує й тримає спеку в актуальному стані: коли фіча додає, змінює або
-скасовує поведінку, правило вписується **в тій самій роботі**, а не колись
-потім. Питати дозволу на кожну правку не треба; Herman лишається власником
-задуму й будь-яке формулювання може відхилити.
+## Кореневі файли
 
-**Характер спеки — функціональний.** Правило описує, що бачить і що може
-зробити користувач, і за яким правилом поводиться застосунок. Не описує, як
-це влаштовано всередині.
+- [SPEC-ARCHITECTURE.md](SPEC-ARCHITECTURE.md) — архітектура специфікації,
+  правила цієї мови. Редагує лише Herman.
+- [GLOSSARY.md](GLOSSARY.md) — що означають слова продукту й англійські назви тек.
+- [business-value.md](business-value.md) — продукт: ціль, ядро, для кого, межі,
+  блоки, фокус, журнал продуктових рішень.
 
----
+Кореневого технічного опису (`technical-details.md`) ще немає.
 
-## Як цим користуватись
+## Сутності
 
-**Herman:** коли змінюється задум продукту — спершу правиш спеку, потім
-просиш реалізувати. Спека виграє в суперечці з кодом: якщо код поводиться
-інакше, це баг коду, а не помилка спеки (виняток — розділ «Відхилення»,
-який фіксує вже відомі й свідомо прийняті розбіжності).
+- [app](entities/app/requirements.md) — застосунок як оболонка
+  - [layout](entities/app/layout/requirements.md) — будова екрана, нижній бар
+  - [navigation](entities/app/navigation/requirements.md) — шлях, адреса як контекст, «назад»
+  - [design-system](entities/app/design-system/requirements.md) — рукописний зошит для служіння
+  - [feedback](entities/app/feedback/requirements.md) — повідомлення й збої
+  - [platform](entities/app/platform/requirements.md) — встановлення, сон екрана, офлайн, версії
+- [user](entities/user/requirements.md) — користувач і його нікнейм
+  - [registration](entities/user/features/registration/requirements.md) — реєстрація
+  - [login](entities/user/features/login/requirements.md) — вхід
+  - [session](entities/user/features/session/requirements.md) — сесія та вихід
+- [church](entities/church/requirements.md) — церква, поки заготовка
+- [band](entities/band/requirements.md) — гурт: доступ і сторінка гурту
+  - [create](entities/band/features/create/requirements.md) — створення гурту
+  - [delete](entities/band/features/delete/requirements.md) — видалення гурту
+  - [member](entities/band/member/requirements.md) — учасник гурту: ролі й склад
+  - [song](entities/band/song/requirements.md) — пісня: шапка, формат за екраном, екран пісні, спільне й особисте
+    - [line](entities/band/song/line/requirements.md) — рядок
+      - [editing](entities/band/song/line/features/editing/requirements.md) — Enter, склеювання, видалення
+      - [dynamics](entities/band/song/line/features/dynamics/requirements.md) — динаміка
+    - [lane](entities/band/song/lane/requirements.md) — доріжка, клітинкові доріжки
+      - [chord-bars](entities/band/song/lane/features/chord-bars/requirements.md) — такти в рядку акордів
+    - [mark](entities/band/song/mark/requirements.md) — позначка
+      - [view-as](entities/band/song/mark/features/view-as/requirements.md) — показ від іншого користувача
+      - [addressees](entities/band/song/mark/features/addressees/requirements.md) — хто бачить позначку
+    - [library](entities/band/song/features/library/requirements.md) — екран «Пісні гурту»
+    - [add](entities/band/song/features/add/requirements.md) — додавання пісні
+    - [copy](entities/band/song/features/copy/requirements.md) — копіювання з іншого свого гурту
+    - [delete](entities/band/song/features/delete/requirements.md) — видалення пісні
+    - [modes](entities/band/song/features/modes/requirements.md) — читання й редагування
+    - [collaboration](entities/band/song/features/collaboration/requirements.md) — спільна робота
+    - [key-and-capo](entities/band/song/features/key-and-capo/requirements.md) — тональність і капо
+    - [display-filters](entities/band/song/features/display-filters/requirements.md) — фільтри показу
+    - [strip](entities/band/song/features/strip/requirements.md) — смуга: телефон лежачи й ПК
+    - [copy-paste](entities/band/song/features/copy-paste/requirements.md) — копіювання й вставка
+    - [drone](entities/band/song/features/drone/requirements.md) — дрон і метроном
+    - [lane-playback](entities/band/song/features/lane-playback/requirements.md) — програвання доріжок
+    - [vocal-recording](entities/band/song/features/vocal-recording/requirements.md) — запис вокалу
+    - [export](entities/band/song/features/export/requirements.md) — експорт у .docx
+  - [list](entities/band/list/requirements.md) — список служіння
+    - [item](entities/band/list/item/requirements.md) — пункт списку
+    - [gathering](entities/band/list/features/gathering/requirements.md) — режим зібрання
 
-**Claude:** перед роботою над фічею читай відповідний файл. Якщо задача
-суперечить спеці — скажи про це до того, як писати код. Якщо в спеці немає
-відповіді — не вигадуй її мовчки, спитай. Коли робота змінила поведінку —
-впиши правило сам, тим самим заходом, і скажи Herman, що саме додав.
+## Міжсутнісні фічі
 
----
+- [home](cross-entity-features/home/requirements.md) — головний екран: мої гурти й найближчі служіння
+- [search](cross-entity-features/search/requirements.md) — пошук по всіх гуртах
+- [sound-host](cross-entity-features/sound-host/requirements.md) — хост звуку: склад гурту й звук пісні
 
-## Конвенції
+## Зміни
 
-**Мова.** Українська. Терміни продукту — як їх бачить користувач у застосунку
-(«гурт», «примітка», «капо»), а не як названі в коді.
-
-**Ідентифікатори правил.** Кожне правило має стабільний код: `ACC-3`,
-`NOTE-12`. На них можна посилатись у розмові. Коди **не перевикористовуються**:
-якщо правило прибрано — номер лишається вільним, наступне отримує новий.
-
-**Чого тут навмисно немає.** Назв файлів, компонентів, бібліотек, схем БД,
-ендпоінтів. Усе це змінюється частіше за задум продукту й псує спеку.
-Виняток — розділ «Відхилення», де без технічної причини суть неясна.
-
-**Розділ «Не реалізовано / відхилення».** Є в кожному файлі. Правило в
-основній частині описує **бажану** поведінку; якщо код її ще не дає — це
-зафіксовано окремо. Так спека лишається цілісним описом продукту й водночас
-чесним списком боргу.
-
-**Статус файлу** в шапці:
-- `відповідає коду` — розбіжностей не знайдено;
-- `частково реалізовано` — є відомі прогалини, дивись останній розділ.
-
----
-
-## Індекс
-
-| Файл | Про що |
-|---|---|
-| [00-product.md](00-product.md) | **Не спека.** Бізнес-ціль і поверхневий опис завершеного продукту |
-| [01-accounts-and-access.md](01-accounts-and-access.md) | Реєстрація, вхід, сесія, хто до чого має доступ |
-| [02-bands.md](02-bands.md) | Головний екран, гурт, склад гурту, навігація |
-| [03-song-library.md](03-song-library.md) | Пісні гурту: додавання, імпорт, копія, видалення |
-| [04-song-document.md](04-song-document.md) | З чого складається пісня: мета-дані, секції, рядки |
-| [05-song-modes.md](05-song-modes.md) | Три режими роботи з піснею |
-| [06-collaboration.md](06-collaboration.md) | Спільне редагування, звʼязок, скасування дій |
-| [07-notes-and-comments.md](07-notes-and-comments.md) | Примітки, виділення, публічні коментарі |
-| [08-keys-and-capo.md](08-keys-and-capo.md) | Тональність, транспонування, капо |
-| [09-playback.md](09-playback.md) | Програвання акордів |
-| [10-display-filters.md](10-display-filters.md) | Приховати слова / акорди |
-| [11-service-lists.md](11-service-lists.md) | Списки служінь |
-| [12-export.md](12-export.md) | Експорт у .docx |
-| [13-app-shell.md](13-app-shell.md) | Оболонка застосунку, офлайн, оформлення |
-| [14-autoscroll.md](14-autoscroll.md) | Спільний автоскрол пісні, фокусний рядок, слідування |
-
----
-
-## Глосарій
-
-**Церква** — верхній контейнер, обʼєднує кілька гуртів. Наразі майже без
-поведінки в застосунку.
-
-**Гурт** — команда, що веде служіння. Володіє своїми піснями й списками
-служінь. Користувач може бути в кількох гуртах одночасно.
-
-**Учасник гурту** — користувач, доданий до гурту. Має рівно одну роль:
-**лідер** (той, хто створив гурт; він один), **учасник** або **гість**. Прав
-ролі поки майже не розмежовують — виняток: видалити гурт може лише лідер
-(`BAND-27`–`BAND-32`).
-
-**Пісня** — документ із назвою, темпом, розміром, тональністю та вмістом
-(секції з рядками слів і акордів).
-
-**Секція** — блок пісні (куплет, приспів, бридж). Межа секції — порожній
-рядок між текстом.
-
-**Рядок слів** і **рядок акордів** — два типи змістовних рядків усередині
-секції. Рядок акордів пишеться над рядком слів.
-
-**Заголовок секції** — перший змістовний рядок секції (байдуже, слова це чи
-акорди). Видимий завжди, навіть коли ввімкнені фільтри показу.
-
-**Примітка** — персональний коментар, привʼязаний до виділеного тексту
-пісні. Бачить лише той, кому вона адресована.
-
-**Виділення** — примітка без тексту: просто кольорова позначка.
-
-**Публічний коментар** — примітка, видима всім учасникам.
-
-**Втрачена примітка** — примітка, чий текст-якір видалили; вона не зникає, а
-переїжджає в окремий блок над піснею.
-
-**Капо** — персональне транспонування показу акордів. Не змінює пісню для
-інших і не впливає на програвання.
-
-**Хост звуку** — призначений у складі гурту акаунт, чий пристрій грає
-програвання для всього гурту (планшет, підключений до звукового обладнання).
-
-**Список служіння** — впорядкований набір пісень на конкретну дату.
-
-**Режим** — читання / редагування (окремого режиму приміток з 2026-10-21 немає). Персональний вибір кожного,
-на інших не впливає.
+- [autoscroll](changes/autoscroll/proposal.md) — автоскрол на моделі рядків
+- [line-model-catch-up](changes/line-model-catch-up/proposal.md) — імпорт, експорт, зібрання й підсвітка тактів після переходу на рядки
+- [inherited-gaps](changes/inherited-gaps/proposal.md) — успадковані розбіжності старої спеки (перехідна)
