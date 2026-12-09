@@ -31,7 +31,7 @@ import { MODES } from "#modules/SingleSong/components/SongControls/ModeSwitch/Mo
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { readMeta, Song, songLanes } from "../../model";
-import { AutoscrollButton, AutoscrollFollow } from "../../autoscroll/Autoscroll";
+import { AutoscrollButton, AutoscrollFollow, CountInToggle } from "../../autoscroll/Autoscroll";
 import { SongHeader } from "../header/SongHeader";
 import { Strip } from "./Strip";
 import { STRIP_BUTTON, StripTransport } from "./StripTransport";
@@ -108,6 +108,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
           <PlaybackControls />
           {/* Автоскрол гурту — біля дрона, лише в читанні (`SCROLL-4`, `SCROLL-5`). */}
           {reading && <AutoscrollButton song={song} where="strip" scroller={scroller} />}
+          {reading && <CountInToggle song={song} />}
         </div>
         <div className="flex min-w-0 items-center justify-end gap-1.5">
           <SongActions />

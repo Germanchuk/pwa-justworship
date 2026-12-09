@@ -54,7 +54,7 @@
     - [display-filters](entities/band/song/features/display-filters/requirements.md) — фільтри показу
     - [strip](entities/band/song/features/strip/requirements.md) — смуга: телефон лежачи й ПК
     - [copy-paste](entities/band/song/features/copy-paste/requirements.md) — копіювання й вставка
-    - [drone](entities/band/song/features/drone/requirements.md) — дрон і метроном
+    - [drone](entities/band/song/features/drone/requirements.md) — дрон; метроном — під автоскрол
     - [lane-playback](entities/band/song/features/lane-playback/requirements.md) — програвання доріжок
     - [vocal-recording](entities/band/song/features/vocal-recording/requirements.md) — запис вокалу
     - [export](entities/band/song/features/export/requirements.md) — експорт у .docx

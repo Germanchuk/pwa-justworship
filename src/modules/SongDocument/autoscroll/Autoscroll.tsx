@@ -6,6 +6,10 @@
  *
  *   кнопка:  [⌄⌄] / [»]  біля дрона, лише в читанні; іде — залита, тап — стоп;
  *            на такт відліку на ній долі, що лишились: 4 3 2 1
+ *   відлік:  [⏱] поруч — вмикає й вимикає такт відліку перед рухом, мій на
+ *            пристрої; поки автоскрол іде, його не видно
+ *   клік:    метроном — лише під автоскрол, у його такт (`click.ts`): клацає
+ *            хост звуку, а без нього — пристрій, з якого стартували
  *   рух:     плавний, кадр за кадром (Герман 2026-12-09): вертикально пісня
  *            тече вгору так, що рядок автоскролу тримається біля центру; у
  *            смузі мить (тонка синя риска) тримається на чверті видимої
@@ -19,8 +23,9 @@
  * слідують усі на пісні в читанні. Без «удвічі швидше» й без «скрол того, хто
  * стартував, рухає гурт» — вони лишаються в зміні.
  */
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { ChevronsDown, ChevronsRight } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import * as Tone from "tone";
+import { ChevronsDown, ChevronsRight, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useBandOnline } from "#modules/Band/room/useBandRoom";
@@ -28,10 +33,14 @@ import { useSongMode } from "#modules/SingleSong/mode";
 import { useSongId } from "#modules/SingleSong/redux/selectors";
 import { MENU_TILE } from "#modules/SingleSong/components/SongControls/tile";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
+import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
+import { routeFor } from "#modules/Band/audio/hostView";
+import { useAudioHostStatus } from "#modules/Band/audio/useBandAudio";
 import { readMeta, type Song } from "../model";
 import { STRIP_GUTTER } from "../editor/strip/Strip";
 import { frameClock } from "../editor/playback/follow";
 import { autoscrollChannel, DEVICE_ID, useAutoscrollRun } from "./channel";
+import { clickAlong } from "./click";
 import { barMs, momentAt, phaseAt, phaseKey, timedLines, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
 
 /** Де пісня: рядки згори вниз (вертикальний редактор) чи смуга вбік (горизонтальний). */
@@ -40,6 +49,12 @@ type Box = RefObject<HTMLElement | null>;
 
 const ROWS = "[data-song-editor] .song-row[data-line]";
 const BLUE = "rgb(59 130 246)";
+
+/**
+ * Перша доля — трохи після тапу: аудіо встигає прокинутись (`Tone.start`), і
+ * перший клік не спізнюється на тлі руху, що вже пішов.
+ */
+const START_LEAD_MS = 150;
 
 /** Як часто перераховувати позицію: рядок триває секунди, а долю відліку треба блимнути вчасно. */
 const TICK_MS = 50;
@@ -242,6 +257,13 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
     return () => window.clearTimeout(timer);
   }, [run, ended, mine, songId]);
 
+  // Клік тут — лише в того, з чийого пристрою стартували, і лише в читанні:
+  // вийшов у правку чи з пісні — мій звук стихає (`PLAY-5`), хост клацає далі.
+  useEffect(() => {
+    if (!run || !reading || !mine || run.click !== "device") return;
+    return clickAlong(run, () => timedLines(song));
+  }, [run, reading, mine, song]);
+
   const marker = useRef<HTMLDivElement>(null);
   useGlide(where, song, run, reading, scroller, marker);
 
@@ -268,6 +290,7 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
   const run = useAutoscrollRun(songId ?? null);
   const phase = usePhase(song, run);
   const online = useBandOnline();
+  const hostStatus = useAudioHostStatus();
   const Icon = where === "rows" ? ChevronsDown : ChevronsRight;
 
   const toggle = () => {
@@ -276,13 +299,23 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     const line = lineHere(where, scroller?.current ?? null);
     if (line === null) return;
     const { bpm, timeSignature } = readMeta(song.doc);
-    autoscrollChannel().start(songId, {
+    // Клік іде туди ж, куди йшов би пед (`routeFor`): мій пед звучить тут —
+    // клацаю я; хост озброєний — він; інакше — я (`SCROLL-36`).
+    const click = routeFor({ localState: DronePlayer.getInstance().getState(), status: hostStatus }) === "host" ? "host" : "device";
+    // Аудіо на iOS оживає лише з дотику (`PLAY-15`) — цей тап і є дотиком.
+    if (click === "device") Tone.start().catch((error) => console.warn("autoscroll click: audio", error));
+    const draft: AutoscrollRun = {
       line,
-      startedAt: Date.now(),
+      startedAt: Date.now() + START_LEAD_MS,
       bpm: bpm > 0 ? bpm : DEFAULT_BPM,
       timeSignature: /^\d+\/\d+$/.test(timeSignature) ? timeSignature : "4/4",
       device: DEVICE_ID,
-    });
+      click,
+    };
+    // Без відліку — такт відліку вже «минув»: рух і клік ідуть з першої долі.
+    // Так і клієнти без цього перемикача бачать ту саму позицію.
+    if (!readCountIn()) draft.startedAt -= barMs(draft);
+    autoscrollChannel().start(songId, draft);
   };
 
   return (
@@ -297,6 +330,60 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
       title={!online ? "Автоскрол — немає звʼязку з сервером" : run ? "Зупинити автоскрол для всіх" : "Запустити автоскрол звідси для всього гурту"}
     >
       {phase?.kind === "count-in" ? <span className="text-xl font-bold tabular-nums">{phase.left}</span> : <Icon className="size-6" strokeWidth={2.25} />}
+    </Button>
+  );
+}
+
+/**
+ * Такт відліку перед рухом (`SCROLL-7`) — вмикач на цьому пристрої: діє на
+ * старти звідси. Типово ввімкнений.
+ */
+const COUNT_IN_KEY = "autoscroll-count-in";
+const countInListeners = new Set<() => void>();
+
+function readCountIn(): boolean {
+  try {
+    return localStorage.getItem(COUNT_IN_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function writeCountIn(on: boolean) {
+  try {
+    localStorage.setItem(COUNT_IN_KEY, on ? "on" : "off");
+  } catch {
+    // Без сховища перемикач живе до перезавантаження — і так годиться.
+  }
+  countInListeners.forEach((fn) => fn());
+}
+
+const subscribeCountIn = (fn: () => void) => {
+  countInListeners.add(fn);
+  return () => void countInListeners.delete(fn);
+};
+
+/**
+ * Перемикач відліку — поруч із кнопкою автоскролу (`SCROLL-37`): увімкнений —
+ * залитий контур, вимкнений — блідий. Поки автоскрол іде, його не видно:
+ * відлік уже був або його не було.
+ */
+export function CountInToggle({ song, className }: { song: Song | null; className?: string }) {
+  const songId = useSongId();
+  const run = useAutoscrollRun(songId ?? null);
+  const on = useSyncExternalStore(subscribeCountIn, readCountIn);
+  if (run || !song) return null;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn(MENU_TILE, on ? "border-primary text-primary" : "text-stone-400", className)}
+      onClick={() => writeCountIn(!on)}
+      aria-pressed={on}
+      aria-label="Відлік перед автоскролом"
+      title={on ? "Відлік у такт перед автоскролом — увімкнено" : "Автоскрол рушає одразу, без відліку"}
+    >
+      <Timer className="size-6" strokeWidth={2.25} />
     </Button>
   );
 }

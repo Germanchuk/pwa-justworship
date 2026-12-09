@@ -5,6 +5,7 @@ import type {Descendant} from "slate";
 
 import {extractHeader, type SongHeader} from "#modules/SingleSong/services/songChords/extractHeader";
 import {COLLAB_URL} from "#utils/serviceUrls";
+import {songOf, type Song} from "#modules/SongDocument/model";
 
 export interface SongDocHandle {
   songId: string | number;
@@ -52,6 +53,39 @@ export function openSongDoc(songId: string | number): SongDocHandle {
     destroy() {
       provider.destroy();
       ydoc.destroy();
+    },
+  };
+}
+
+export interface LinesDocHandle {
+  song: Song;
+  synced: Promise<void>;
+  destroy(): void;
+}
+
+/**
+ * Пісня в моделі рядків (кімната `lines:<id>`) — без редактора. Хост звуку
+ * читає з неї рядки, щоб клік автоскролу стих на кінці пісні (`SCROLL-38`).
+ */
+export function openLinesDoc(songId: string | number): LinesDocHandle {
+  const song = songOf(new Y.Doc());
+  let resolveSynced: () => void;
+  const synced = new Promise<void>((resolve) => {
+    resolveSynced = resolve;
+  });
+  const provider = new HocuspocusProvider({
+    url: COLLAB_URL,
+    name: `lines:${songId}`,
+    document: song.doc,
+    token: localStorage.getItem("authToken") ?? "",
+    onSynced: () => resolveSynced(),
+  });
+  return {
+    song,
+    synced,
+    destroy() {
+      provider.destroy();
+      song.doc.destroy();
     },
   };
 }

@@ -32,6 +32,9 @@ class AutoscrollChannel {
 
   get = (songId: string | number | null): AutoscrollRun | null => (songId == null ? null : (this.runs.get(String(songId)) ?? null));
 
+  /** Усі автоскроли гурту: id пісні → запис (хост звуку клацає за ними, `SCROLL-36`). */
+  all = (): ReadonlyMap<string, AutoscrollRun> => this.runs;
+
   start(songId: string | number, run: AutoscrollRun) {
     this.map?.set(String(songId), run);
   }

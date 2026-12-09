@@ -1,8 +1,11 @@
 import * as Tone from "tone";
 
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
+import { autoscrollChannel } from "#modules/SongDocument/autoscroll/channel";
+import { clickAlong } from "#modules/SongDocument/autoscroll/click";
+import { timedLines, type AutoscrollRun } from "#modules/SongDocument/autoscroll/run";
 import BandAudioChannel from "./bandAudioChannel";
-import { openSongDoc, type SongDocHandle } from "./openSongDoc";
+import { openLinesDoc, openSongDoc, type LinesDocHandle, type SongDocHandle } from "./openSongDoc";
 import type { AudioHostPlaybackState, PlaybackCommand, PlaybackTarget } from "./types";
 
 export interface AudioHostEngineState {
@@ -22,8 +25,12 @@ type EngineListener = (state: AudioHostEngineState) => void;
  * поки відкрита сторінка «режим хоста».
  *
  * Пісня приїжджає живим collab-документом (`openSongDoc`), і з нього береться
- * лише шапка: тональність для дрона, темп для метронома. Звук зібрання
- * відкладено разом зі старим плеєром (ADR-0003, `archive/chord-player`).
+ * лише шапка: тональність для дрона. Звук зібрання відкладено разом зі старим
+ * плеєром (ADR-0003, `archive/chord-player`).
+ *
+ * Метроном — окремо від дрона: хост клацає в такт автоскролу, що позначений
+ * «клацає хост» (`SCROLL-36`), — без команд, просто стежить за записами
+ * автоскролу в кімнаті гурту. Таких кілька (різні пісні) — клацає найсвіжіший.
  */
 class AudioHostEngine {
   static instance: AudioHostEngine;
@@ -42,6 +49,9 @@ class AudioHostEngine {
   private playing: PlaybackTarget | null = null;
   private playingName: string | null = null;
   private loading = false;
+
+  /** Автоскрол, за яким клацає хост, і його пісня (кінець пісні — кінець кліку). */
+  private click: { key: string; lines: LinesDocHandle; stop: (() => void) | null } | null = null;
 
   private listeners = new Set<EngineListener>();
   private unsubscribers: Array<() => void> = [];
@@ -85,6 +95,7 @@ class AudioHostEngine {
         void this.execute(command);
       }),
       this.player.onStateChange(() => this.publish()),
+      autoscrollChannel().subscribe(this.followAutoscroll),
     );
     this.publish();
   }
@@ -93,6 +104,7 @@ class AudioHostEngine {
   async arm() {
     await Tone.start();
     this.armed = true;
+    this.followAutoscroll();
     this.publish();
   }
 
@@ -101,12 +113,43 @@ class AudioHostEngine {
     this.player.stop();
   }
 
+  /**
+   * Клацати за найсвіжішим автоскролом «для хоста»; немає такого — тиша.
+   * Той самий запис — нічого не чіпати: канал будить на кожну зміну мапи.
+   */
+  private followAutoscroll = () => {
+    let next: [string, AutoscrollRun] | null = null;
+    if (this.running && this.armed) {
+      for (const [songId, run] of autoscrollChannel().all()) {
+        if (run.click === "host" && (!next || run.startedAt > next[1].startedAt)) next = [songId, run];
+      }
+    }
+    const key = next ? `${next[0]}@${next[1].startedAt}` : null;
+    if (key === (this.click?.key ?? null)) return;
+    this.stopClick();
+    if (!next || !key) return;
+    const [songId, run] = next;
+    const lines = openLinesDoc(songId);
+    const click: NonNullable<AudioHostEngine["click"]> = { key, lines, stop: null };
+    this.click = click;
+    void lines.synced.then(() => {
+      if (this.click === click) click.stop = clickAlong(run, () => timedLines(lines.song));
+    });
+  };
+
+  private stopClick() {
+    this.click?.stop?.();
+    this.click?.lines.destroy();
+    this.click = null;
+  }
+
   stop() {
     if (!this.running) return;
     this.running = false;
     this.player.stop();
     this.unsubscribers.forEach((unsubscribe) => unsubscribe());
     this.unsubscribers = [];
+    this.stopClick();
     this.closeSong();
     this.playing = null;
     this.playingName = null;

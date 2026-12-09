@@ -2,14 +2,15 @@ import * as Tone from "tone";
 
 import {bindMetronome, getMetronomeVolumeDb, unbindMetronome} from "./metronomeTrim";
 
-export interface Metronome {
-  stop(): void;
+export interface Click {
+  /** Удар у момент `time` аудіоконтексту. */
+  at(time: number): void;
+  dispose(): void;
 }
 
 /**
  * Клік на кожен імпульс — у ПРАВОМУ каналі, поруч із педом у лівому (ADR-0003).
- * Про імпульс див. модель часу в `songDefaults`: BPM рахує саме його, тож
- * інтервал завжди `"4n"` — імпульс лягає 1:1 на чверть транспорту.
+ * Про імпульс див. модель часу в `songDefaults`: BPM рахує саме його.
  *
  * Усі кліки однакові — без сильної долі (рішення Германа 2026-08-13). Акценти
  * пробували двома способами, обидва звучали чужорідно: інша висота читається
@@ -48,14 +49,12 @@ function noiseBurst(decay: number): Tone.ToneAudioBuffer {
   return Tone.ToneAudioBuffer.fromArray(data);
 }
 
-/** Запускає транспорт у темпі `bpm` і клацає, доки не зупинять. */
-export function startMetronome(bpm: number): Metronome {
-  const transport = Tone.getTransport();
-  transport.stop();
-  transport.cancel();
-  transport.position = 0;
-  transport.bpm.value = bpm;
-
+/**
+ * Звук кліку: удар ставлять на точний час аудіоконтексту (`at`). Коли клацати,
+ * вирішує не він, а автоскрол (`autoscroll/click.ts`): клік іде в такт пісні,
+ * що тече на екрані, а не сам по собі.
+ */
+export function createClick(): Click {
   const panner = new Tone.Panner(1).toDestination();
   const volume = new Tone.Volume(getMetronomeVolumeDb()).connect(panner);
   const layers = [WOOD, SNAP].map((layer) => {
@@ -66,17 +65,12 @@ export function startMetronome(bpm: number): Metronome {
   // Живий клік віддаємо ручці пульта: поки він існує, зміна трима чутна одразу.
   bindMetronome(volume);
 
-  const loop = new Tone.Loop((time) => {
-    for (const {player} of layers) player.start(time);
-  }, "4n").start(0);
-  transport.start();
-
   return {
-    stop() {
-      transport.stop();
-      transport.cancel();
+    at(time) {
+      for (const {player} of layers) player.start(time);
+    },
+    dispose() {
       unbindMetronome(volume);
-      loop.dispose();
       for (const {player, filter} of layers) {
         player.dispose();
         filter.dispose();

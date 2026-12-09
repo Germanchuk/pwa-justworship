@@ -5,7 +5,7 @@ import {useCanPlay} from "../../mode";
 import {ViewingAsTile} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {ModeSwitch} from "./ModeSwitch/ModeSwitch";
 import {PlaybackControls} from "./PlaybackControls";
-import {AutoscrollButton} from "#modules/SongDocument/autoscroll/Autoscroll";
+import {AutoscrollButton, CountInToggle} from "#modules/SongDocument/autoscroll/Autoscroll";
 import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
 import {SongActions} from "./SongActions";
 import {SongMenuSlot} from "./menuSlot";
@@ -24,8 +24,9 @@ import {useSongMenuOpen} from "./menuOpen";
  *             [✏️]   ← той самий перемикач, розгорнутий
  *
  *             [⋯]    ← дії з піснею (меню з підменю)
- *             [⏻]    ← кнопки режиму: дрон у читанні, у редагуванні нічого
- *             [⌄⌄]   ← під дроном — автоскрол гурту (лише в читанні)
+ *             [⏻]    ← кнопки режиму: пед у читанні, у редагуванні нічого
+ *             [⌄⌄]   ← під педом — автоскрол гурту з кліком (лише в читанні)
+ *             [⏱]    ← відлік перед автоскролом: так / ні (поки не йде)
  *
  *             [В]    ← дивлюсь очима інших — видно й при закритому меню
  *             [🖍]   ← слот: палітра / меню позначки (`SongMenuSlot`)
@@ -61,8 +62,9 @@ export const SongControls = () => {
 };
 
 /**
- * Кнопки поточного режиму — плитки під «⋯»: у читанні дрон (`PLAY-2`) і під
- * ним автоскрол гурту (`SCROLL-4`), у редагуванні нічого.
+ * Кнопки поточного режиму — плитки під «⋯»: у читанні пед (`PLAY-2`), під
+ * ним автоскрол гурту (`SCROLL-4`) і вмикач відліку (`SCROLL-37`), у
+ * редагуванні нічого.
  */
 const ModeActions = () => {
   const song = useActiveSong();
@@ -72,6 +74,7 @@ const ModeActions = () => {
     <>
       <PlaybackControls />
       <AutoscrollButton song={song} where="rows" />
+      <CountInToggle song={song} />
     </>
   );
 };

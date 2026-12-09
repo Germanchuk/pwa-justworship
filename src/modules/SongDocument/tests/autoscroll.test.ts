@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { change, makePair } from "./harness";
 import { linesOf, setLineLength } from "../model";
 import { momentAt, parseRun, phaseAt, timedLines, type AutoscrollRun } from "../autoscroll/run";
+import { beatsBetween } from "../autoscroll/click";
 
 /** Рядки: два такти, порожній, структурна примітка, такт, рядок без заданої довжини (новий — один такт). */
 function song() {
@@ -73,5 +74,45 @@ describe("автоскрол: позиція", () => {
     expect(parseRun({ ...run(), timeSignature: "четверті" })).toBeNull();
     expect(parseRun({ ...run(), device: 7 })).toBeNull();
     expect(parseRun("autoscroll")).toBeNull();
+  });
+
+  it("де клацати — з запису; невідоме значення й запис старого клієнта — ніде", () => {
+    expect(parseRun(run({ click: "host" }))).toEqual(run({ click: "host" }));
+    expect(parseRun(run({ click: "device" }))?.click).toBe("device");
+    expect(parseRun({ ...run(), click: "зал" })).toEqual(run());
+    expect(parseRun(run())?.click).toBeUndefined();
+  });
+});
+
+describe("автоскрол: метроном", () => {
+  const s = (ms: number[]) => ms.map((t) => t / 1000);
+  const beats = (r: AutoscrollRun, from: number, to: number) => {
+    const out = beatsBetween(r, from * 1000, to * 1000, timedLines(song()));
+    return { beats: s(out.beats), ended: out.ended };
+  };
+
+  it("з відліком: долі відліку звучать, далі — кожна доля руху", () => {
+    expect(beats(run(), 0, 6)).toEqual({ beats: [0, 1, 2, 3, 4, 5], ended: false });
+  });
+
+  it("клік — та сама сітка, що й позиція: перша доля руху там, де рушає рядок", () => {
+    const r = run();
+    const [first] = beats(r, 3.5, 5).beats;
+    expect(first).toBe(4);
+    expect(at(r, first)).toEqual({ kind: "moving", ln: 0 });
+  });
+
+  it("без відліку (старт на такт раніше): першою звучить перша доля руху", () => {
+    const r = run({ startedAt: -4000 });
+    expect(beats(r, 0, 2)).toEqual({ beats: [0, 1], ended: false });
+    expect(at(r, 0)).toEqual({ kind: "moving", ln: 0 });
+  });
+
+  it("на кінці пісні клік стихає: доля на кінці останнього рядка вже не звучить", () => {
+    expect(beats(run(), 18, 30)).toEqual({ beats: [18, 19], ended: true });
+  });
+
+  it("6/8: клацає кожна вісімка", () => {
+    expect(beats(run({ bpm: 120, timeSignature: "6/8" }), 0, 2)).toEqual({ beats: [0, 0.5, 1, 1.5], ended: false });
   });
 });

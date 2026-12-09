@@ -21,6 +21,12 @@ export type AutoscrollRun = {
   timeSignature: string;
   /** Пристрій, з якого стартували, — йому тінь іншого кольору (`SCROLL-29`). */
   device: string;
+  /**
+   * Де клацає метроном (`SCROLL-36`): `host` — хост звуку, `device` — пристрій,
+   * з якого стартували. Немає — ніде: так виглядає запис клієнта до 2.5.0, у
+   * якого клік ще живе в дроні.
+   */
+  click?: "host" | "device";
 };
 
 /** Рядок, що займає час, і його довжина в тіках (`SONG-93`). Порожні рядки й структурні примітки часу не займають. */
@@ -43,6 +49,9 @@ const beatsPerBar = (run: AutoscrollRun) => Number(run.timeSignature.split("/")[
 
 /** Скільки триває такт, мс. */
 export const barMs = (run: AutoscrollRun) => barTicks(run.timeSignature) * tickMs(run);
+
+/** Скільки триває доля, мс: та сама, що в такті відліку й у BPM (`PLAY-35`). */
+export const beatMs = (run: AutoscrollRun) => barMs(run) / beatsPerBar(run);
 
 /**
  * Точна мить автоскролу — для плавного руху: `at` — номер у `lines`, `tick` —
@@ -83,7 +92,7 @@ export const phaseKey = (p: Phase | null) => (!p ? "" : p.kind === "count-in" ? 
 
 /** Той самий запис — щоб не віддавати новий обʼєкт на кожну зміну мапи. */
 export const sameRun = (a: AutoscrollRun, b: AutoscrollRun) =>
-  a.line === b.line && a.startedAt === b.startedAt && a.bpm === b.bpm && a.timeSignature === b.timeSignature && a.device === b.device;
+  a.line === b.line && a.startedAt === b.startedAt && a.bpm === b.bpm && a.timeSignature === b.timeSignature && a.device === b.device && a.click === b.click;
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -93,5 +102,6 @@ export function parseRun(value: unknown): AutoscrollRun | null {
   const v = value as Record<string, unknown>;
   if (!isNumber(v.line) || !isNumber(v.startedAt) || !isNumber(v.bpm) || v.bpm <= 0) return null;
   if (typeof v.timeSignature !== "string" || !/^\d+\/\d+$/.test(v.timeSignature) || typeof v.device !== "string") return null;
-  return { line: v.line, startedAt: v.startedAt, bpm: v.bpm, timeSignature: v.timeSignature, device: v.device };
+  const click = v.click === "host" || v.click === "device" ? v.click : undefined;
+  return { line: v.line, startedAt: v.startedAt, bpm: v.bpm, timeSignature: v.timeSignature, device: v.device, ...(click && { click }) };
 }
