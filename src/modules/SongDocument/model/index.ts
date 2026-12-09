@@ -7,6 +7,7 @@ export * from "./write";
 export * from "./meta";
 export * from "./personal";
 export * from "./dynamics";
+export * from "./planLanes";
 export * from "./rules/slash";
 export * from "./rules/enter";
 export * from "./rules/merge";

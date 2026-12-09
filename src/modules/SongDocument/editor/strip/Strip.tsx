@@ -35,6 +35,7 @@ import {
   CellKind,
   DynamicsLayer,
   eighthsPerBar,
+  isAddedPlanLane,
   isTimeRange,
   LaneKind,
   laneText,
@@ -51,6 +52,7 @@ import {
   type PlanView,
   PIANO_ROWS,
   PIANO_TOP,
+  planLaneName,
   rowsOf,
   scaleOf,
   Song,
@@ -490,7 +492,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     );
   });
 
-  // Доріжки динаміки — по ряду: загальна, далі учасників (`SONG-111`).
+  // Доріжки задумів — по ряду, в особистому порядку (`SONG-111`, `SONG-129`).
   // Порядок рядів під структурними примітками: акорди, слова (завжди першими, коли видимі),
   // далі доріжки динаміки, далі решта доріжок пісні в особистому порядку (Герман 2026-12-06).
   const head = ["chords", "words"].filter((id) => lanes.includes(id));
@@ -518,7 +520,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
 
   dynamics.forEach((layer, r) => {
     const row = dynamicsRow + r;
-    const name = layer === null ? "Загальна динаміка" : `Динаміка: ${layer}`;
+    const label = planLaneName(song.doc, layer);
+    const name = layer === null ? "Загальна динаміка" : isAddedPlanLane(song.doc, layer) ? `Задуми: ${label}` : `Динаміка: ${label}`;
     items.push(
       // Підпис — словом, вертикально згори вниз: «Загальна» чи нік повністю; не влазить — «…», повністю — підказкою (Герман 2026-12-09).
       <div key={`gd${layerKey(layer)}`} title={name} className="flex justify-center pt-1" style={{ gridColumn: 1, gridRow: row, ...sticky({ boxShadow: `${GUTTER_EDGE}, ${RULE}` }) }}>
@@ -527,7 +530,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
           className={cn("overflow-hidden text-ellipsis whitespace-nowrap font-sans text-[10px] font-semibold leading-none", layer === me ? "text-stone-800" : "text-stone-500")}
           style={{ writingMode: "vertical-rl", maxHeight: PLAN_ROW_PX - 1 }}
         >
-          {layer ?? "Загальна"}
+          {label}
         </span>
       </div>,
     );

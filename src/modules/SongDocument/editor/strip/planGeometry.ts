@@ -3,7 +3,7 @@
  * (`usePlanEdit`): геометрія рядка, місце задуму на сітці, ключ шару в DOM.
  */
 import type { PointerEvent } from "react";
-import { barSizes, cellAt, lineLength, lineTicks, scaleOf, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanAt, type PlanView } from "../../model";
+import { barSizes, cellAt, layerKey, lineLength, lineTicks, scaleOf, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanAt, type PlanView } from "../../model";
 import { BAR_PX } from "../elements/stepGeometry";
 
 /** Висота ряду задумів: блок — на три рядки тексту коментаря. */
@@ -17,8 +17,8 @@ export function ghostView(ghost: NonNullable<PlanEdit["ghost"]>): PlanView {
   return { plan: { id: GHOST_ID, layer: ghost.layer, color: null, body: "", author: "", t: 0, start: edge, end: edge }, start: ghost.start, end: ghost.end };
 }
 
-/** Шар у DOM (`data-layer`): загальна доріжка — «*», учасника — його нік. */
-export const layerKey = (layer: DynamicsLayer) => layer ?? "*";
+/** Шар у DOM (`data-layer`): загальна доріжка — «*», учасника — його нік, додана — її id. */
+export { layerKey };
 /** id доріжки динаміки серед схованих (`hiddenLanes`, `DISP-5`). */
 export const dynLaneId = (layer: DynamicsLayer) => `dyn:${layerKey(layer)}`;
 

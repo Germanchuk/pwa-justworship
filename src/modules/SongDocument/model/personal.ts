@@ -6,6 +6,7 @@
  *   hiddenLanes: нік → id доріжок (`lanes.ts`), яких людина не бачить
  *   zoom:        нік → масштаб показу ударів, комірок у цілій ноті (`cells.ts`, `ZOOMS`)
  *   tempo:       нік → темп програвання доріжок у відсотках (ADR-0009)
+ *   planOrder:   нік → ключі доріжок задумів (`layerKey`) у порядку людини (`SONG-129`)
  * Особиста динаміка — на самому рядку (`dynamics.ts`).
  */
 import * as Y from "yjs";
@@ -16,6 +17,7 @@ const capoOffMap = (doc: Y.Doc) => doc.getMap<boolean>("capoOff");
 const hiddenMap = (doc: Y.Doc) => doc.getMap<string[]>("hiddenLanes");
 const zoomMap = (doc: Y.Doc) => doc.getMap<number>("zoom");
 const tempoMap = (doc: Y.Doc) => doc.getMap<number>("tempo");
+const planOrderMap = (doc: Y.Doc) => doc.getMap<string[]>("planOrder");
 
 export type Capo = { fret: number; off: boolean };
 
@@ -58,4 +60,15 @@ export const readTempo = (doc: Y.Doc, nick: string): number => tempoMap(doc).get
 export function writeTempo(doc: Y.Doc, nick: string, percent: number) {
   if (percent === 100) tempoMap(doc).delete(nick);
   else tempoMap(doc).set(nick, percent);
+}
+
+/** Порядок доріжок задумів цієї людини (`SONG-129`); порожній — порядок за замовчуванням (`dynamicsLanes`). */
+export const readPlanOrder = (doc: Y.Doc, nick: string): string[] => {
+  const order = planOrderMap(doc).get(nick);
+  return Array.isArray(order) ? order : [];
+};
+
+export function writePlanOrder(doc: Y.Doc, nick: string, keys: string[]) {
+  if (keys.length) planOrderMap(doc).set(nick, [...keys]);
+  else planOrderMap(doc).delete(nick);
 }

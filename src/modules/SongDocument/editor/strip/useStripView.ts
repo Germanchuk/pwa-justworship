@@ -7,7 +7,7 @@ import { useCapoApplies } from "#modules/SingleSong/mode";
 import { useNotesViewers } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { planLayers, readCapo, readHiddenLanes, readZoom, resolveNotes, Song, type DynamicsLayer } from "../../model";
+import { dynamicsLanes, readCapo, readHiddenLanes, readZoom, resolveNotes, Song, type DynamicsLayer } from "../../model";
 import { dynLaneId } from "./planGeometry";
 import { useStepPx } from "./stepSize";
 import { shownLanes } from "../../bridge/projection";
@@ -31,15 +31,8 @@ export function useStripView(song: Song) {
   return { me, lanes, dynamics, zoom, stepPx, capo: capoApplies && !capo.off ? capo.fret : 0, notes, viewers };
 }
 
-/**
- * Доріжки динаміки пісні (`SONG-100`): загальна, моя, далі решта — поточні
- * учасники гурту й ті, хто вже щось лишив у пісні, навіть якщо вийшов з гурту.
- */
+/** Доріжки задумів пісні в порядку людини (`SONG-100`, `SONG-128`, `SONG-129`): учасники гурту — з гурту. */
 export function useDynamicsLanes(song: Song, me: string | null): DynamicsLayer[] {
-  const members = useBandMembers();
-  const names = new Set<string>();
-  members.forEach((m) => m.username && names.add(m.username));
-  planLayers(song.doc).forEach((layer) => layer && names.add(layer));
-  const others = [...names].filter((n) => n !== me).sort((a, b) => a.localeCompare(b, "uk"));
-  return [null, ...(me ? [me] : []), ...others];
+  const members = useBandMembers().flatMap((m) => (m.username ? [m.username] : []));
+  return dynamicsLanes(song.doc, me, members);
 }

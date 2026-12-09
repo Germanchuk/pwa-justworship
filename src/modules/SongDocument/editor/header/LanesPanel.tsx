@@ -1,8 +1,9 @@
 /**
  * Доріжки пісні (ADR-0008): порядок усіх — перетягуванням (і слів з акордами);
- * доданим — назва, прибрати й повернути. Спільне для всіх — правиться лише в
- * режимі правки; кожна дія — один крок undo (`change`). Сховати доріжку собі —
- * перемикачі в шапці.
+ * доданим — назва, прибрати й повернути. Тут же — додані доріжки задумів
+ * (`SONG-128`): «Вокалісти» тощо — додати, назва, прибрати й повернути.
+ * Спільне для всіх — правиться лише в режимі правки; кожна дія — один крок
+ * undo (`change`). Сховати доріжку собі й порядок доріжок задумів — у «Показі».
  */
 import { useState } from "react";
 import { Bars2Icon, XMarkIcon } from "@heroicons/react/24/outline";
@@ -11,21 +12,26 @@ import { MetaModal } from "#modules/SingleSong/components/SlateLyricsPlayground/
 import { IS_PROD } from "@/utils/serviceUrls";
 import {
   addLane,
+  addPlanLane,
   allLanes,
   CELL_KINDS,
   isBuiltinKind,
   KIND_NAMES,
   linesOf,
   moveLane,
+  readPlanLanes,
   removeLane,
+  removePlanLane,
   renameLane,
+  renamePlanLane,
   restoreLane,
+  restorePlanLane,
   Song,
 } from "../../model";
 
-type Props = { song: Song; change: (fn: () => void) => void; onClose: () => void };
+type Props = { song: Song; me: string | null; change: (fn: () => void) => void; onClose: () => void };
 
-export function LanesPanel({ song, change, onClose }: Props) {
+export function LanesPanel({ song, me, change, onClose }: Props) {
   const { doc } = song;
   const all = allLanes(doc);
   const lanes = all.filter((l) => !l.removed);
@@ -101,6 +107,8 @@ export function LanesPanel({ song, change, onClose }: Props) {
         </>
       )}
 
+      <PlanLanes song={song} me={me} change={change} />
+
       {removed.length > 0 && (
         <>
           <div className="mt-3 text-xs text-stone-500">Прибрані — вміст збережено</div>
@@ -124,6 +132,77 @@ export function LanesPanel({ song, change, onClose }: Props) {
         </button>
       </div>
     </MetaModal>
+  );
+}
+
+/**
+ * Додані доріжки задумів (`SONG-128`): для групи людей — «Вокалісти», «Ритм-секція».
+ * id генерований, назва — лише підпис. Порядок — особистий, у «Показі» (`SONG-129`).
+ */
+function PlanLanes({ song, me, change }: Omit<Props, "onClose">) {
+  const { doc } = song;
+  const [draft, setDraft] = useState("");
+  const all = readPlanLanes(doc);
+  const shown = all.filter((l) => !l.removed);
+  const removed = all.filter((l) => l.removed);
+  const add = () => {
+    const name = draft.trim();
+    if (!name) return;
+    change(() => addPlanLane(doc, name, me ?? ""));
+    setDraft("");
+  };
+
+  return (
+    <>
+      <div className="mt-4 text-xs text-stone-500">Доріжки задумів — для кількох людей одразу (загальна й учасників є завжди)</div>
+      {shown.length > 0 && (
+        <ul className="mt-1 divide-y rounded border">
+          {shown.map((lane) => (
+            <li key={lane.id} className="flex items-center gap-2 bg-white px-2 py-1.5">
+              <LaneName name={lane.name} onRename={(name) => change(() => renamePlanLane(doc, lane.id, name))} />
+              <button
+                type="button"
+                className="text-stone-400 hover:text-red-600"
+                aria-label={`Прибрати доріжку задумів «${lane.name}»`}
+                onClick={() => change(() => removePlanLane(doc, lane.id))}
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="mt-1.5 flex gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <input
+          className="min-w-0 flex-1 rounded border px-2 py-1 text-sm outline-none focus:border-stone-500"
+          value={draft}
+          placeholder="Назва, напр. «Вокалісти»"
+          aria-label="Назва нової доріжки задумів"
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" disabled={!draft.trim()} className="rounded border px-2 py-1 text-sm hover:bg-stone-50 disabled:opacity-40">
+          + Додати
+        </button>
+      </form>
+      {removed.length > 0 && (
+        <ul className="mt-1 text-sm">
+          {removed.map((lane) => (
+            <li key={lane.id} className="flex items-center justify-between py-0.5">
+              <span className="text-stone-500">{lane.name} <span className="text-xs">(прибрана, задуми збережено)</span></span>
+              <button type="button" className="text-xs underline" onClick={() => change(() => restorePlanLane(doc, lane.id))}>
+                повернути
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
