@@ -4,10 +4,6 @@ import { Editor } from "slate";
 import type { Line, Song, TextLine } from "../model";
 import type { LaneDisplay } from "./projection";
 
-/** Походження правок цього учасника (для undo й щоб не відлунювати власний друк). */
-export const TYPING = Symbol("друк");
-export const COMMAND = Symbol("команда");
-
 export type ViewState = {
   song: Song;
   /** Редактор Slate, який бачить і править користувач. */
@@ -20,6 +16,7 @@ export type ViewState = {
   sources: Line[];
   /** Видиме править сам місток — це не дія користувача. */
   syncing: boolean;
+  /** Історія правок цього учасника — спільна для всіх видів пісні (`model/history.ts`). */
   undoManager: Y.UndoManager;
 };
 

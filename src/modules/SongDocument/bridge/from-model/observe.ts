@@ -3,8 +3,8 @@
  * подією Yjs і тут доходить у видиме: спершу склад рядків, потім текст.
  */
 import * as Y from "yjs";
-import { textLines } from "../../model";
-import { quietly, TYPING, ViewState } from "../state";
+import { textLines, TYPING } from "../../model";
+import { quietly, ViewState } from "../state";
 import { alignLines } from "./align";
 import { applyTextDelta } from "./deltas";
 

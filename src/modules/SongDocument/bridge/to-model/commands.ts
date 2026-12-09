@@ -4,13 +4,13 @@
  * Поводиться як звичайний текст: попереджень немає, страховка — undo (ADR-0013).
  */
 import { Node, Range, Transforms } from "slate";
-import { backspaceAtLineStart, deleteAtLineEnd, deleteRange, insertPlainText, insertText, Pos, slashAllowed, splitLine } from "../../model";
+import { backspaceAtLineStart, deleteAtLineEnd, deleteRange, insertPlainText, insertText, Pos, slashAllowed, splitLine, undoable } from "../../model";
 import type { History } from "../history";
 import { toModel, toView } from "../positions";
-import { COMMAND, quietly, ViewState } from "../state";
+import { quietly, ViewState } from "../state";
 
 export function installCommands(s: ViewState, history: History) {
-  const { song, view, undoManager } = s;
+  const { song, view } = s;
 
   /** Правило моделі з курсором видимого; окремий крок undo; курсор — куди скаже правило. */
   const command = (run: (anchor: Pos, focus: Pos) => Pos | null) => {
@@ -18,12 +18,10 @@ export function installCommands(s: ViewState, history: History) {
     if (!sel) return;
     const [anchor, focus] = [toModel(s, sel.anchor), toModel(s, sel.focus)];
     history.before();
-    undoManager.stopCapturing();
     let caret: Pos | null = null;
-    song.doc.transact(() => {
+    undoable(song, () => {
       caret = run(anchor, focus);
-    }, COMMAND);
-    undoManager.stopCapturing();
+    });
     const at = caret && toView(s, caret);
     if (at) quietly(s, () => Transforms.select(view, at));
     history.after();

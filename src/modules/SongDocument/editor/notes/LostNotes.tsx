@@ -10,7 +10,7 @@ import { useState } from "react";
 import { ChevronDown, Copy, Strikethrough, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
-import { notesOf, type NoteView, type Song } from "../../model";
+import { notesOf, undoable, type NoteView, type Song } from "../../model";
 
 const ownPrivate = ({ note }: NoteView) => note.visibleFor.length === 1 && note.visibleFor[0] === note.author;
 
@@ -55,7 +55,7 @@ export function LostNotes({ song, notes }: { song: Song; notes: NoteView[] }) {
               </button>
               <button
                 type="button"
-                onClick={() => song.doc.transact(() => notesOf(holder, lane).delete(note.id))}
+                onClick={() => undoable(song, () => notesOf(holder, lane).delete(note.id))}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 title="Видалити"
               >

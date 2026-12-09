@@ -118,7 +118,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
       </header>
       {metaOpen && (
         <div className="absolute left-1.5 top-12 z-10 max-h-[70dvh] w-[min(28rem,calc(100%-0.75rem))] overflow-auto rounded-xl border border-stone-200 bg-[#f8f5eb] p-2 shadow-lg">
-          <SongHeader song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} change={(fn) => song.doc.transact(fn)} dynamicsLanes={dynamicsLanes} />
+          <SongHeader song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} dynamicsLanes={dynamicsLanes} />
           {canEdit && <p className="mt-1 px-1.5 text-xs text-stone-500">{HINT[format]}</p>}
         </div>
       )}

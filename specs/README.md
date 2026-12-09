@@ -49,7 +49,7 @@
     - [copy](entities/band/song/features/copy/requirements.md) — копіювання з іншого свого гурту
     - [delete](entities/band/song/features/delete/requirements.md) — видалення пісні
     - [modes](entities/band/song/features/modes/requirements.md) — читання й редагування
-    - [collaboration](entities/band/song/features/collaboration/requirements.md) — спільна робота
+    - [collaboration](entities/band/song/features/collaboration/requirements.md) — спільна робота, скасування (Ctrl+Z)
     - [key-and-capo](entities/band/song/features/key-and-capo/requirements.md) — тональність і капо
     - [display-filters](entities/band/song/features/display-filters/requirements.md) — фільтри показу
     - [strip](entities/band/song/features/strip/requirements.md) — смуга: телефон лежачи й ПК

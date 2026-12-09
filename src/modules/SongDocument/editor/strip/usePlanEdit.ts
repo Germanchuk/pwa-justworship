@@ -20,7 +20,7 @@
  * на будь-якій доріжці.
  */
 import { useEffect, useRef, useState } from "react";
-import { advance, before, clampSpan, layout, movePlan, moveTarget, newPlanTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, scaleOf, songTick, updatePlan, type PlanAt, type Song } from "../../model";
+import { advance, before, clampSpan, layout, movePlan, moveTarget, newPlanTarget, placeAt, placePlan, plansMap, readMeta, removePlan, resizePlan, scaleOf, songTick, undoable, updatePlan, type PlanAt, type Song } from "../../model";
 import { layerKey, planGeometry, type PlanActions, type PlanEdit } from "./planGeometry";
 import { LONG_PRESS_MS } from "./useStripSteps";
 
@@ -127,13 +127,18 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
     const tick = Math.round(g.tickAt(x - row.getBoundingClientRect().left) / g.snap) * g.snap;
     return { ln, tick: Math.min(Math.max(0, tick), g.length) };
   };
-  /** Задум без кольору й тексту — порожній: зникає, щойно з нього вийшли (`SONG-107`). */
+  /**
+   * Задум без кольору й тексту — порожній: зникає, щойно з нього вийшли (`SONG-107`).
+   * Не крок undo: ставили й покинули — в історії нічого, а undo тексту, який
+   * стерли до порожнього, повертає задум із ним.
+   */
   const dropIfEmpty = (id: string) => {
     const plan = plansMap(song.doc).get(id);
-    if (plan && plan.color === null && !plan.body.trim()) remove(id);
+    if (plan && plan.color === null && !plan.body.trim()) remove(id, false);
   };
-  const remove = (id: string) => {
-    song.doc.transact(() => removePlan(song.doc, id));
+  const remove = (id: string, own = true) => {
+    if (own) undoable(song, () => removePlan(song.doc, id));
+    else song.doc.transact(() => removePlan(song.doc, id));
     setSelected((cur) => (cur === id ? null : cur));
   };
 
@@ -174,7 +179,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
         setGhost(null);
         let id: string | null = null;
         // Місце могли зайняти, поки показували, — тоді нічого.
-        song.doc.transact(() => (id = placePlan(song, layer, start, me)));
+        undoable(song, () => (id = placePlan(song, layer, start, me)));
         setSelected(id);
         if (id) setEditing(id);
       });
@@ -210,7 +215,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
         setPreview(null);
       };
       const up = () => {
-        if (span.start !== view.start || span.end !== view.end) song.doc.transact(() => resizePlan(song, view.plan.id, span.start, span.end));
+        if (span.start !== view.start || span.end !== view.end) undoable(song, () => resizePlan(song, view.plan.id, span.start, span.end));
         stop();
       };
       drag.current?.();
@@ -252,7 +257,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
         stop();
         if (commit && drop) {
           const { start, at } = drop;
-          song.doc.transact(() => movePlan(song, id, start, at));
+          undoable(song, () => movePlan(song, id, start, at));
         }
       };
       let stop = () => {};
@@ -333,7 +338,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
       dropIfEmpty(view.plan.id);
     },
     remove: (view) => remove(view.plan.id),
-    setColor: (view, color) => song.doc.transact(() => updatePlan(song.doc, view.plan.id, { color })),
+    setColor: (view, color) => undoable(song, () => updatePlan(song.doc, view.plan.id, { color })),
   };
   return { me, selected, editing, preview, ghost, actions };
 }

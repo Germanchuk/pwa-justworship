@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { MENU_GROUP, MENU_GROUP_ITEM } from "#modules/SingleSong/components/SongControls/tile";
 import { COMMENT_PALETTE, STRIKE_COLOR } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { setPendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
-import { addNote, moveNoteTo, othersSeeing, removeNote, updateNote, type NoteView, type Song } from "../../model";
+import { addNote, moveNoteTo, othersSeeing, removeNote, undoable, updateNote, type NoteView, type Song } from "../../model";
 import { AudienceMenu, ColorMenu, newId, NOTES_UI, pickedCss, Swatch } from "../notes/NotesTools";
 import { editable } from "./clip";
 import type { StepsSel } from "./useStripSteps";
@@ -48,12 +48,12 @@ export function StripNotes({ song, me, viewers, notes, steps, picked, select, pi
     if (!steps) return;
     const id = newId();
     // Адресати — ті, чиїми очима дивлюсь (`NOTE-21`); автор — я.
-    song.doc.transact(() => addNote(song, steps.ln, steps.lane, steps.from, steps.to, { id, author: me, visibleFor: [...viewers], color, body: "" }));
+    undoable(song, () => addNote(song, steps.ln, steps.lane, steps.from, steps.to, { id, author: me, visibleFor: [...viewers], color, body: "" }));
     pick([id]);
   };
   const finishResize = () => {
     const n = notes.find((v) => v.note.id === resizing);
-    if (n && steps) song.doc.transact(() => moveNoteTo(song, n.holder, n.lane, n.note.id, steps.ln, steps.lane, steps.from, steps.to));
+    if (n && steps) undoable(song, () => moveNoteTo(song, n.holder, n.lane, n.note.id, steps.ln, steps.lane, steps.from, steps.to));
     setResizing(null);
     pick(resizing ? [resizing] : []);
   };
@@ -98,7 +98,7 @@ export function StripNotes({ song, me, viewers, notes, steps, picked, select, pi
       {views.map((n) => {
         const rest = othersSeeing(n.note, viewers);
         const deleteTitle = rest > 0 ? `Видалити у вибраних (лишиться ще в ${rest})` : "Видалити повністю";
-        const change = (patch: Parameters<typeof updateNote>[3]) => song.doc.transact(() => updateNote(n.holder, n.lane, n.note.id, patch));
+        const change = (patch: Parameters<typeof updateNote>[3]) => undoable(song, () => updateNote(n.holder, n.lane, n.note.id, patch));
         const noted = !!n.note.body;
         const noteTitle = noted ? "Прибрати нотатку, лишити виділення" : "Додати нотатку";
         return (
@@ -144,7 +144,7 @@ export function StripNotes({ song, me, viewers, notes, steps, picked, select, pi
               aria-label={deleteTitle}
               title={deleteTitle}
               onClick={() => {
-                song.doc.transact(() => removeNote(n.holder, n.lane, n.note, viewers));
+                undoable(song, () => removeNote(n.holder, n.lane, n.note, viewers));
                 pick([]);
               }}
             >

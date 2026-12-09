@@ -13,7 +13,7 @@
  */
 import * as Tone from "tone";
 import * as Y from "yjs";
-import { readMeta, Song, writeSung, type Line } from "../model";
+import { readMeta, Song, undoable, writeSung, type Line } from "../model";
 import { lanePlayer } from "./player";
 import { pitchTrack, placeNotes, sungNotes, zoomCellTicks, type PlacedNote, type PlayedSpan, type Sung } from "./pitch";
 import type { Span } from "./timeline";
@@ -161,7 +161,7 @@ class VocalRecorder {
     const d = this.draft;
     if (!b || !d) return;
     const { timeSignature } = readMeta(b.song.doc);
-    b.song.doc.transact(() => {
+    undoable(b.song, () => {
       this.spans.forEach((s) => {
         const slot = s.ref.get(b.lane);
         if (slot instanceof Y.Map && slot.has("cells")) writeSung(slot, s.from, s.to, d.notes.filter((n) => n.line === s.line), timeSignature);

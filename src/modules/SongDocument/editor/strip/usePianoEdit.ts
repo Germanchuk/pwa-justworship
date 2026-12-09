@@ -7,8 +7,8 @@
  *    відпускаючи, одразу ведуть;
  *  - протяг ноти переносить її в часі й по висоті — по комірках сітки людини,
  *    і в сусідній рядок пісні теж; протяг правого краю — довжина;
- *  - правий клік стирає ноту, з протягом — усі, по яких провів; пальцем —
- *    тап по ноті;
+ *  - правий клік стирає ноту, з протягом — усі, по яких провів (один крок
+ *    undo); пальцем — тап по ноті;
  *  - Ctrl/⌘ + протяг мишею, довгий натиск пальцем — виділення кроків під
  *    примітки (`useStripSteps`), а не правка.
  *
@@ -20,7 +20,7 @@
  */
 import { useEffect, useRef, type RefObject } from "react";
 import * as Y from "yjs";
-import { cellAt, cellSpan, layout, movePianoNote, noteLength, noteValue, pianoMidi, pianoNote, putPianoNote, readMeta, scaleOf, TICKS, type Scale, type Song } from "../../model";
+import { cellAt, cellSpan, layout, movePianoNote, noteLength, noteValue, pianoMidi, pianoNote, putPianoNote, readMeta, scaleOf, TICKS, undoable, undoGroup, type Scale, type Song } from "../../model";
 import { previewNote } from "../../playback/preview";
 import { boundaryAtX, INK, noteRect, PIANO_ROW_PX, stepAtPoint } from "../elements/stepGeometry";
 import { LONG_PRESS_MS } from "./useStripSteps";
@@ -91,15 +91,25 @@ export function usePianoEdit(container: RefObject<HTMLElement | null>, { song, z
       const slot = layout(latest.current.song)[box.ln]?.line.get(box.lane);
       return slot instanceof Y.Map && slot.get("cells") instanceof Y.Map ? (slot as Y.Map<unknown>) : null;
     };
-    const change = (fn: () => void) => latest.current.song.doc.transact(fn);
+    const change = (fn: () => void) => undoable(latest.current.song, fn);
+    let g: Gesture | null = null;
+    /** Права кнопка затиснута: стираємо все, по чому ведуть, — один крок undo. */
+    let erasing: number | null = null;
+    let endErase: (() => void) | null = null;
+    const stopErasing = () => {
+      erasing = null;
+      endErase?.();
+      endErase = null;
+    };
+    const startErasing = (id: number) => {
+      stopErasing(); // група вже відкрита — спершу закрити, щоб не загубити звичайне злиття кроків
+      erasing = id;
+      endErase = undoGroup(latest.current.song);
+    };
     const erase = (box: Box, key: string) => {
       const cells = slotOf(box)?.get("cells") as Y.Map<string> | undefined;
-      if (cells?.has(key)) change(() => cells.delete(key));
+      if (cells?.has(key)) undoable(latest.current.song, () => cells.delete(key), { merge: erasing !== null });
     };
-
-    let g: Gesture | null = null;
-    /** Права кнопка затиснута: стираємо все, по чому ведуть. */
-    let erasing: number | null = null;
 
     // Тінь ноти — поверх нот смуги, поки її ведуть.
     const ghost = document.createElement("div");
@@ -138,7 +148,7 @@ export function usePianoEdit(container: RefObject<HTMLElement | null>, { song, z
         el.setPointerCapture(e.pointerId);
       }
       if (mouse && e.button === 2) {
-        erasing = e.pointerId;
+        startErasing(e.pointerId);
         if (key) erase(box, key);
         return;
       }
@@ -208,7 +218,7 @@ export function usePianoEdit(container: RefObject<HTMLElement | null>, { song, z
     };
 
     const onUp = (e: PointerEvent) => {
-      if (erasing === e.pointerId) return void (erasing = null);
+      if (erasing === e.pointerId) return stopErasing();
       if (!g || e.pointerId !== g.id) return;
       const { mode, key, start, spot, value } = g;
       const tap = g.touch && !g.drag;
@@ -234,7 +244,7 @@ export function usePianoEdit(container: RefObject<HTMLElement | null>, { song, z
     };
 
     const onCancel = (e: PointerEvent) => {
-      if (erasing === e.pointerId) erasing = null;
+      if (erasing === e.pointerId) stopErasing();
       if (g && e.pointerId === g.id) finish();
     };
     // Правий клік у піаніно — стерти, а не меню браузера.
@@ -247,6 +257,7 @@ export function usePianoEdit(container: RefObject<HTMLElement | null>, { song, z
     el.addEventListener("contextmenu", onMenu);
     return () => {
       finish();
+      stopErasing();
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);

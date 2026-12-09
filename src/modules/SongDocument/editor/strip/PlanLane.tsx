@@ -23,7 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { DYNAMICS_STEPS, eighthsPerBar, hiddenPastEnd, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanView, type Song } from "../../model";
+import { DYNAMICS_STEPS, eighthsPerBar, hiddenPastEnd, lengthLabel, lineLength, SILENCE, undoable, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanView, type Song } from "../../model";
 import { blockLook } from "../dynamics/look";
 import { STRIKE_SWATCH_STYLE, StrikeGlyph } from "../StrikeGlyph";
 import { GHOST_ID, layerKey, PLAN_ROW_PX, planGeometry, type PlanActions, type PlanSpan } from "./planGeometry";
@@ -132,7 +132,7 @@ export function PlanBlock({ song, view, moving, swapping, span, row, gutter, edi
             // тексту — `min(блок, 238px)` мінус 10px відступів, решту ширини поля забирає правий відступ.
             style={{ padding: "3px max(5px, calc(100% - 233px)) 0 5px", fontFamily: "Pangolin, cursive" }}
             value={plan.body}
-            onChange={(e) => song.doc.transact(() => updatePlan(song.doc, plan.id, { body: e.target.value }))}
+            onChange={(e) => undoable(song, () => updatePlan(song.doc, plan.id, { body: e.target.value }), { merge: true })}
             onBlur={() => edit.close(view)}
             // Курсор — у кінець: відкрили, щоб дописати.
             onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}

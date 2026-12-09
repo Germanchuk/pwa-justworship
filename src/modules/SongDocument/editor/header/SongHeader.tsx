@@ -1,6 +1,7 @@
 /**
  * Шапка пісні: назва, темп, розмір, тональність — спільне (правиться лише в
- * режимі правки); капо й видимі доріжки — особисте кожного.
+ * режимі правки, кожна правка — крок undo); капо й видимі доріжки — особисте
+ * кожного (поза історією правок).
  */
 import { useState, type ReactNode } from "react";
 import { AdjustmentsHorizontalIcon, EyeIcon } from "@heroicons/react/24/outline";
@@ -23,6 +24,7 @@ import {
   readZoom,
   Song,
   songLanes,
+  undoable,
   writeCapo,
   writeHiddenLanes,
   writePlanOrder,
@@ -41,8 +43,6 @@ type Props = {
   me: string | null;
   canEdit: boolean;
   capoApplies: boolean;
-  /** Зміна доріжок пісні — один крок undo (`LaneView.change`). */
-  change: (fn: () => void) => void;
   /** Телефон стоячи: лише слова й акорди — ні доданих доріжок, ні сітки, ні панелі доріжок. */
   simple?: boolean;
   /** Смуга (ПК, лежачи): доріжки динаміки, які можна сховати собі (`SONG-101`). */
@@ -70,9 +70,11 @@ const tempoScale = (timeSignature: string) =>
     ? { max: 240, unitLabel: "вісімок/хв (BPM)" }
     : { max: 160, unitLabel: "уд/хв (BPM)" };
 
-export function SongHeader({ song, me, canEdit, capoApplies, change, simple = false, dynamicsLanes }: Props) {
+export function SongHeader({ song, me, canEdit, capoApplies, simple = false, dynamicsLanes }: Props) {
   const { doc } = song;
   const meta = readMeta(doc);
+  /** Правка шапки — крок undo. */
+  const writeShared = (patch: Parameters<typeof writeMeta>[1]) => undoable(song, () => writeMeta(doc, patch));
   const capo = me ? readCapo(doc, me) : { fret: 0, off: false };
   const hidden = me ? readHiddenLanes(doc, me) : [];
   const [open, setOpen] = useState<"bpm" | "ts" | "key" | "capo" | "lanes" | "show" | null>(null);
@@ -97,7 +99,8 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
           className="song-name w-full text-2xl font-bold text-[#1e3a8a] outline-none mb-1 pl-4 bg-transparent"
           value={meta.name}
           placeholder="Назва пісні"
-          onChange={(e) => writeMeta(doc, { name: e.target.value })}
+          // Друк назви — пачками, як друк у тексті.
+          onChange={(e) => undoable(song, () => writeMeta(doc, { name: e.target.value }), { merge: true })}
         />
       ) : (
         <h1 className="song-name text-2xl font-bold text-[#1e3a8a] mb-1 min-h-[1.5em] pl-4">{meta.name}</h1>
@@ -208,14 +211,14 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
         open={open === "bpm"}
         current={meta.bpm}
         {...tempoScale(meta.timeSignature)}
-        onSave={(bpm) => writeMeta(doc, { bpm })}
+        onSave={(bpm) => writeShared({ bpm })}
         onClose={close}
       />
-      {open === "ts" && <TimeSignatureModal current={meta.timeSignature} onPick={(timeSignature) => writeMeta(doc, { timeSignature })} onClose={close} />}
+      {open === "ts" && <TimeSignatureModal current={meta.timeSignature} onPick={(timeSignature) => writeShared({ timeSignature })} onClose={close} />}
       {open === "key" && (
         <KeyPickerModal
           current={meta.key}
-          onPick={(key, mode) => (mode === "relabel" ? writeMeta(doc, { key }) : transposeSong(song, meta.key, key))}
+          onPick={(key, mode) => (mode === "relabel" ? writeShared({ key }) : undoable(song, () => transposeSong(song, meta.key, key)))}
           onClose={close}
         />
       )}
@@ -227,7 +230,7 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
           writeOrder={(keys) => writePlanOrder(doc, me, keys)}
           me={me} hidden={hidden} write={(next) => writeHiddenLanes(doc, me, next)} onClose={close} />
       )}
-      {open === "lanes" && <LanesPanel song={song} me={me} change={change} onClose={close} />}
+      {open === "lanes" && <LanesPanel song={song} me={me} onClose={close} />}
       {open === "capo" && me && <CapoModal current={capo.fret} onSave={(fret) => writeCapo(doc, me, { fret, off: false })} onClose={close} />}
     </div>
   );

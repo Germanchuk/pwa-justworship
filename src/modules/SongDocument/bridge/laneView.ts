@@ -15,19 +15,20 @@
  *                       подією Yjs: склад рядків (`align.ts`), точний текст
  *                       (`deltas.ts`);
  *  - `to-model/paint.ts` — мазок динаміки збоку рядка (поза Slate);
- *  - `history.ts`     — undo/redo з курсором «до» і «після»;
+ *  - `history.ts`     — курсор «до» і «після» в історії правок пісні
+ *                       (сама історія — `model/history.ts`, одна на пісню);
  *  - `clipboard.ts`   — що копіюється в буфер як простий текст.
  */
 import * as Y from "yjs";
 import { createEditor, Editor, Point, Range } from "slate";
-import type { LaneType, Pos, Song } from "../model";
+import { historyOf, type LaneType, type Pos, type Song } from "../model";
 import { installCopy, selectedText } from "./clipboard";
 import { alignLines, rebuild } from "./from-model/align";
 import { observeModel } from "./from-model/observe";
 import { setupHistory } from "./history";
 import { indexOf, toModel, toView } from "./positions";
 import { isShown, LaneDisplay } from "./projection";
-import { COMMAND, quietly, TYPING, ViewState } from "./state";
+import { quietly, ViewState } from "./state";
 import { installCommands } from "./to-model/commands";
 import { installPaint, Paint } from "./to-model/paint";
 import { interceptTyping } from "./to-model/typing";
@@ -48,8 +49,6 @@ export type LaneView = {
   modelPieces: (r: Range) => { anchor: Pos; focus: Pos }[];
   /** Пофарбувати рядки динамікою (`null` — стерти) — один крок undo. */
   paint: Paint;
-  /** Зміна поза Slate (шапка, доріжки пісні) — одна транзакція, один крок undo. */
-  change: (fn: () => void) => void;
   /** Текст виділеного, як його кладе в буфер копіювання. */
   copyText: () => string | null;
   undoManager: Y.UndoManager;
@@ -64,9 +63,7 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
     lines: [],
     sources: [],
     syncing: false,
-    // Список доріжок — теж у undo: додав чи переставив доріжку — скасував.
-    // Задуми динаміки — у своїй мапі (`plans`): мазок — теж крок undo.
-    undoManager: new Y.UndoManager([song.text, song.doc.getMap("lanes"), song.doc.getMap("plans")], { trackedOrigins: new Set([TYPING, COMMAND]) }),
+    undoManager: historyOf(song),
   };
   const history = setupHistory(s);
   interceptTyping(s, history);
@@ -91,18 +88,11 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
         .filter((piece): piece is Range => !!piece && Range.isExpanded(piece))
         .map((piece) => ({ anchor: toModel(s, piece.anchor), focus: toModel(s, piece.focus) })),
     paint,
-    change: (fn) => {
-      history.before();
-      s.undoManager.stopCapturing();
-      s.song.doc.transact(fn, COMMAND);
-      s.undoManager.stopCapturing();
-      history.after();
-    },
     copyText: () => selectedText(s.view),
     undoManager: s.undoManager,
     destroy: () => {
       unobserve();
-      s.undoManager.destroy();
+      history.detach();
     },
   };
 }

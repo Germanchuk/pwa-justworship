@@ -43,7 +43,7 @@ import {
 } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { setPendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
 import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { addNote, ALL, isTimeRange, laneOfText, moveNoteTo, textOfLane, othersSeeing, removeNote, updateNote, type NoteView, type Pos, type Song } from "../../model";
+import { addNote, ALL, isTimeRange, laneOfText, moveNoteTo, textOfLane, othersSeeing, removeNote, undoable, updateNote, type NoteView, type Pos, type Song } from "../../model";
 import type { LaneView } from "../../bridge/laneView";
 
 /** Позначає інтерфейс приміток: тап по ньому не скидає ні виділення, ні обрану позначку. */
@@ -172,7 +172,7 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
     if (line < 0) return;
     const id = newId();
     // Адресати — ті, чиїми очима дивлюсь, одним записом (`NOTE-21`); автор — я.
-    song.doc.transact(() => addNote(song, line, lane, from, to, { id, author: me, visibleFor: [...viewers], color, body: "" }));
+    undoable(song, () => addNote(song, line, lane, from, to, { id, author: me, visibleFor: [...viewers], color, body: "" }));
     pick([id]);
   };
 
@@ -199,7 +199,7 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
     const now = range ? pieces() : [];
     if (n && now.length === 1) {
       const { line, lane, from, to } = span(song, now[0]);
-      song.doc.transact(() => moveNoteTo(song, n.holder, n.lane, n.note.id, line, lane, from, to));
+      undoable(song, () => moveNoteTo(song, n.holder, n.lane, n.note.id, line, lane, from, to));
     }
     pick(resizing ? [resizing] : []);
     setResizing(null);
@@ -241,7 +241,7 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
         const rest = othersSeeing(n.note, viewers);
         const deleteTitle = rest > 0 ? `Видалити у вибраних (лишиться ще в ${rest})` : "Видалити повністю";
         const noteTitle = noted ? "Прибрати нотатку, лишити виділення" : "Додати нотатку";
-        const change = (patch: Parameters<typeof updateNote>[3]) => song.doc.transact(() => updateNote(n.holder, n.lane, n.note.id, patch));
+        const change = (patch: Parameters<typeof updateNote>[3]) => undoable(song, () => updateNote(n.holder, n.lane, n.note.id, patch));
         return (
           <div key={n.note.id} className={cn(MENU_GROUP, "flex-col")}>
             <ColorMenu color={n.note.color} onPick={(color) => change({ color })} />
@@ -275,7 +275,7 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
               aria-label={deleteTitle}
               title={deleteTitle}
               onClick={() => {
-                song.doc.transact(() => removeNote(n.holder, n.lane, n.note, viewers));
+                undoable(song, () => removeNote(n.holder, n.lane, n.note, viewers));
                 pick([]);
               }}
             >

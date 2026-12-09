@@ -1,6 +1,7 @@
 /**
  * Те, що пісня робить на сторінці в будь-якому форматі (редактор чи смуга):
- * лагодить слоти доріжок, віддає себе меню поза піснею й дрону.
+ * лагодить слоти доріжок, віддає себе меню поза піснею й дрону, слухає
+ * клавіші undo/redo.
  */
 import { useEffect } from "react";
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
@@ -9,9 +10,11 @@ import { readMeta, Song } from "../model";
 import { setActiveSong } from "./activeSong";
 import { setDynamicsPanel } from "./dynamics/panel";
 import { useHealSlots } from "./useHealSlots";
+import { useUndoKeys } from "./useUndoKeys";
 
 export function useSongSession(song: Song) {
   useHealSlots(song);
+  useUndoKeys(song);
 
   // Пісня — для меню поза редактором; панель динаміки нової пісні — закрита.
   useEffect(() => {

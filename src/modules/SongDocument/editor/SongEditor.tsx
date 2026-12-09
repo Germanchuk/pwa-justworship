@@ -23,6 +23,7 @@ import {
   resolvePlans,
   rowOfText,
   Song,
+  undoable,
   updateNote,
 } from "../model";
 import { textOfLane } from "../model/notes/marks";
@@ -168,14 +169,15 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     dynamics: { shared: resolvePlans(song, null), mine: me ? resolvePlans(song, me) : [] },
     cursorLine,
     viewers,
-    onNoteBody: (n, body) => song.doc.transact(() => updateNote(n.holder, n.lane, n.note.id, { body })),
+    // Текст нотатки — пачками, як друк (`NoteCard` пише з затримкою).
+    onNoteBody: (n, body) => undoable(song, () => updateNote(n.holder, n.lane, n.note.id, { body }), { merge: true }),
     onNoteBlur: (n) => setDrafts((d) => d.filter((id) => id !== n.note.id)),
   };
 
   return (
     <Ctx.Provider value={ctx}>
       <div data-song-editor className="relative">
-        <SongHeader song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} change={lanes.change} simple={simple} />
+        <SongHeader song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} />
         <LostNotes song={song} notes={notes} />
         <Slate
           editor={view}

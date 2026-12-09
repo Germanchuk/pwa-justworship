@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type R
 import * as Y from "yjs";
 import { ClipboardPaste, Move } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CellAt, cellKey, CellKind, cellSpan, layout, readMeta, readZoom, scaleOf, Song, type CellsClip } from "../../model";
+import { CellAt, cellKey, CellKind, cellSpan, layout, readMeta, readZoom, scaleOf, Song, undoable, type CellsClip } from "../../model";
 import { stepAtPoint, stepX } from "../elements/stepGeometry";
 import { EDITABLE, pasteSteps } from "./clip";
 import { STRIP_GUTTER } from "./Strip";
@@ -189,7 +189,7 @@ export function StripCellEditor({ song, me, scroller, paused = false, clip = nul
     const p = pickedRef.current;
     const cells = p && cellsOf(p);
     if (!p || !cells) return;
-    song.doc.transact(() => (fret === null ? cells.delete(keyOf(p)) : cells.set(keyOf(p), fret)));
+    undoable(song, () => (fret === null ? cells.delete(keyOf(p)) : cells.set(keyOf(p), fret)));
   };
   const canPaste = !!picked && !!clip && clip.kind === picked.kind;
   const paste = () => {

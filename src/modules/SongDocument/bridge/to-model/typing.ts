@@ -3,11 +3,11 @@
  * сама правка тексту — без перемальовування рядка. Будь-яка інша операція
  * Slate, що прийшла в обхід правил, відкочується: видиме збирається з моделі.
  */
-import { eraseIn, insertIn } from "../../model";
+import { eraseIn, insertIn, TYPING } from "../../model";
 import { rebuild } from "../from-model/align";
 import type { History } from "../history";
 import { toModel } from "../positions";
-import { TYPING, ViewState } from "../state";
+import type { ViewState } from "../state";
 
 export function interceptTyping(s: ViewState, history: History) {
   const { song, view } = s;

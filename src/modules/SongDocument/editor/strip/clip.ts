@@ -5,7 +5,7 @@
  * протягом виділеного пальцем.
  */
 import * as Y from "yjs";
-import { allLanes, copySpan, eraseSpan, isTextKind, layout, lineTicks, pasteSpan, readMeta, type CellKind, type CellsClip, type Song } from "../../model";
+import { allLanes, copySpan, eraseSpan, isTextKind, layout, lineTicks, pasteSpan, readMeta, undoable, type CellKind, type CellsClip, type Song } from "../../model";
 import type { StepsSel } from "./useStripSteps";
 
 /** Доріжки, які вже правляться лежачи. */
@@ -29,7 +29,7 @@ export function pasteSteps(song: Song, ln: number, lane: string, at: number, cli
   const slot = slotOf(song, ln, lane);
   if (!slot || allLanes(song.doc).find((l) => l.id === lane)?.kind !== clip.kind) return;
   const { timeSignature } = readMeta(song.doc);
-  song.doc.transact(() => pasteSpan(slot, at, clip, lineTicks(layout(song)[ln].line, timeSignature), timeSignature));
+  undoable(song, () => pasteSpan(slot, at, clip, lineTicks(layout(song)[ln].line, timeSignature), timeSignature));
 }
 
 /** Перенести виділене `sel` так, щоб воно починалося з `at` рядка `ln` (та сама доріжка). */
@@ -37,7 +37,7 @@ export function moveSteps(song: Song, sel: StepsSel, ln: number, at: number) {
   const clip = copySteps(song, sel);
   const from = slotOf(song, sel.ln, sel.lane);
   if (!clip || !from) return;
-  song.doc.transact(() => {
+  undoable(song, () => {
     eraseSpan(clip.kind, from, sel.from, sel.to, readMeta(song.doc).timeSignature); // звідки беремо — порожньо
     pasteSteps(song, ln, sel.lane, at, clip);
   });

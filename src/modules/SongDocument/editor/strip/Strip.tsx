@@ -59,6 +59,7 @@ import {
   rowsOf,
   scaleOf,
   Song,
+  undoable,
   updateNote,
 } from "../../model";
 import { INK, PIANO_ROW_PX, ROW_PX, rowPxOf, stepGeometry, STEPS_FONT_PX, stepsVersion } from "../elements/stepGeometry";
@@ -331,7 +332,7 @@ const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: numb
       </button>
       {lengthEdit && (
         <span className="absolute top-px" style={{ left: 2 }}>
-          <LineLengthButton line={line} timeSignature={timeSignature} onChange={(eighths) => song.doc.transact(() => setLineLength(line, eighths))} />
+          <LineLengthButton line={line} timeSignature={timeSignature} onChange={(eighths) => undoable(song, () => setLineLength(line, eighths))} />
         </span>
       )}
     </div>
@@ -424,7 +425,7 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, 
 function writeLineText(song: Song, target: Line, text: string) {
   const ln = textLines(song).findIndex((t) => t.line === target);
   if (ln < 0 || text.startsWith("/") || textLines(song)[ln].text === text) return;
-  song.doc.transact(() => replaceIn(song, ln, text));
+  undoable(song, () => replaceIn(song, ln, text));
 }
 
 /**
@@ -992,7 +993,7 @@ function LaneCards({ song, cards, edit, style }: { song: Song; cards: NoteView[]
             view={n}
             canAnnotate={!!edit}
             viewers={edit?.viewers ?? []}
-            onBody={(body) => song.doc.transact(() => updateNote(n.holder, n.lane, n.note.id, { body }))}
+            onBody={(body) => undoable(song, () => updateNote(n.holder, n.lane, n.note.id, { body }), { merge: true })}
             onBlur={() => edit?.dropDraft(n.note.id)}
           />
         </div>

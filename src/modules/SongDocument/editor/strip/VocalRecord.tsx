@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
 import { Check, ChevronLeft, ChevronRight, Loader2, Mic, RotateCcw, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { addLane, DEFAULT_ZOOM, linesOf, readHiddenLanes, readTempo, songLanes, Song } from "../../model";
+import { addLane, DEFAULT_ZOOM, linesOf, readHiddenLanes, readTempo, songLanes, Song, undoable } from "../../model";
 import { vocalRecorder } from "../../playback/recorder";
 import type { Span } from "../../playback/timeline";
 import { STRIP_BUTTON } from "./StripTransport";
@@ -28,7 +28,7 @@ export function RecordButton({ song, me, zoom, from, side }: Props) {
 
   const record = (lane?: string) => {
     let id = lane ?? pianos[0]?.id;
-    if (!id) song.doc.transact(() => (id = addLane(song, "piano", linesOf(song), "Вокал")));
+    if (!id) undoable(song, () => (id = addLane(song, "piano", linesOf(song), "Вокал")));
     const start = from();
     if (!id || !start) return;
     void vocalRecorder.start({ song, lane: id, from: start, hidden, percent: () => (me ? readTempo(song.doc, me) : 100), zoom: zoom ?? DEFAULT_ZOOM });

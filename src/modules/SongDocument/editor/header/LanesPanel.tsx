@@ -3,7 +3,7 @@
  * доданим — назва, прибрати й повернути. Тут же — додані доріжки задумів
  * (`SONG-128`): «Вокалісти» тощо — додати, назва, прибрати й повернути.
  * Спільне для всіх — правиться лише в режимі правки; кожна дія — один крок
- * undo (`change`). Сховати доріжку собі й порядок доріжок задумів — у «Показі».
+ * undo (`undoable`). Сховати доріжку собі й порядок доріжок задумів — у «Показі».
  */
 import { useState } from "react";
 import { Bars2Icon, XMarkIcon } from "@heroicons/react/24/outline";
@@ -27,12 +27,14 @@ import {
   restoreLane,
   restorePlanLane,
   Song,
+  undoable,
 } from "../../model";
 
-type Props = { song: Song; me: string | null; change: (fn: () => void) => void; onClose: () => void };
+type Props = { song: Song; me: string | null; onClose: () => void };
 
-export function LanesPanel({ song, me, change, onClose }: Props) {
+export function LanesPanel({ song, me, onClose }: Props) {
   const { doc } = song;
+  const change = (fn: () => void) => undoable(song, fn);
   const all = allLanes(doc);
   const lanes = all.filter((l) => !l.removed);
   const removed = all.filter((l) => l.removed);
@@ -107,7 +109,7 @@ export function LanesPanel({ song, me, change, onClose }: Props) {
         </>
       )}
 
-      <PlanLanes song={song} me={me} change={change} />
+      <PlanLanes song={song} me={me} />
 
       {removed.length > 0 && (
         <>
@@ -139,8 +141,9 @@ export function LanesPanel({ song, me, change, onClose }: Props) {
  * Додані доріжки задумів (`SONG-128`): для групи людей — «Вокалісти», «Ритм-секція».
  * id генерований, назва — лише підпис. Порядок — особистий, у «Показі» (`SONG-129`).
  */
-function PlanLanes({ song, me, change }: Omit<Props, "onClose">) {
+function PlanLanes({ song, me }: Omit<Props, "onClose">) {
   const { doc } = song;
+  const change = (fn: () => void) => undoable(song, fn);
   const [draft, setDraft] = useState("");
   const all = readPlanLanes(doc);
   const shown = all.filter((l) => !l.removed);

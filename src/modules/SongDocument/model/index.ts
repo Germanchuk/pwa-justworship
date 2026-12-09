@@ -18,3 +18,4 @@ export type { Audience, NoteRange, NoteRecord, TextAt } from "./notes/marks";
 export { noteCounts, resolveNotes } from "./notes/show";
 export type { NoteView } from "./notes/show";
 export * from "./upgrade";
+export * from "./history";
