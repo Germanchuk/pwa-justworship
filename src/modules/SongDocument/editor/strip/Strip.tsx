@@ -59,12 +59,12 @@ import {
 import { INK, BAR_PX, PIANO_ROW_PX, ROW_PX, rowPxOf, stepGeometry, STEPS_FONT_PX, stepsVersion } from "../elements/stepGeometry";
 import { StepRows, type LineDraft } from "../elements/StepRows";
 import { vocalRecorder, type Draft } from "../../playback/recorder";
-import { LANE_ICON, SECTION_ICON, SHARED_DYNAMICS_ICON, TIMELINE_ICON } from "../laneIcons";
+import { LANE_ICON, SECTION_ICON, TIMELINE_ICON } from "../laneIcons";
 import { setPlayMark, usePlayMark } from "../playback/mark";
 import { NoteCardBox } from "../notes/NoteCard";
 import type { StepsSel } from "./useStripSteps";
 import { LineLengthButton, PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
-import { ghostView, layerKey, planGeometry, planKey, type PlanEdit, type PlanSpan } from "./planGeometry";
+import { ghostView, layerKey, PLAN_ROW_PX, planGeometry, planKey, type PlanEdit, type PlanSpan } from "./planGeometry";
 import { sameProps } from "./sameProps";
 
 /**
@@ -131,7 +131,7 @@ type Props = {
   dynamics: DynamicsLayer[];
   /** Правка задумів динаміки (лише ПК, `usePlanEdit`); без неї — лише показ. */
   plans?: PlanEdit;
-  /** Кнопка довжини рядка в кінці його такту на таймлайні (ПК, режим правки, `SONG-116`). */
+  /** Квадратик довжини рядка на таймлайні на початку рядка (режим правки, `SONG-116`). */
   lengthEdit?: boolean;
 };
 
@@ -260,7 +260,10 @@ const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:
  * із відбитком (`sameProps`).
  */
 
-/** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. У правці на ПК у кінці рядка — його довжина (`SONG-116`). */
+/** Відступ номера першого такту в правці: квадратик довжини (14 px) з повітрям. */
+const LENGTH_PAD = 21;
+
+/** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. У правці на початку рядка — квадратик його довжини (`SONG-116`). */
 const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: number; line: Line; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number; marked: boolean; closes: boolean; lengthEdit: boolean }) {
   const { song, col, ln, line, start, length, timeSignature, zoom, stepPx, marked, closes, lengthEdit } = p;
   const hits = scaleOf("tab", timeSignature, zoom);
@@ -284,7 +287,8 @@ const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: numb
           return (
             // Номер такту — посередині по висоті (над ним відступ, як під ним; нижня лінія — 1px).
             // Риска — перед кожним тактом, в одну вертикаль із рискою такту доріжок.
-            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: BAR_PX + size * stepPx, paddingLeft: 4, background: RULER_TICK }}>
+            // У правці номер першого такту — за квадратиком довжини.
+            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: BAR_PX + size * stepPx, paddingLeft: b === 0 && lengthEdit ? LENGTH_PAD : 4, background: RULER_TICK }}>
               {Math.floor(eighth / per) + 1}
               {eighth % per ? `.${eighth % per}` : ""}
               {b === 0 && marked && <span className="ml-0.5 text-red-500">▶</span>}
@@ -294,7 +298,7 @@ const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: numb
         {closes && <span className="shrink-0" style={{ width: BAR_PX }} />}
       </button>
       {lengthEdit && (
-        <span className="absolute top-0" style={{ right: closes ? BAR_PX + 1 : 1 }}>
+        <span className="absolute top-px" style={{ left: 2 }}>
           <LineLengthButton line={line} timeSignature={timeSignature} onChange={(eighths) => song.doc.transact(() => setLineLength(line, eighths))} />
         </span>
       )}
@@ -516,14 +520,15 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     const row = dynamicsRow + r;
     const name = layer === null ? "Загальна динаміка" : `Динаміка: ${layer}`;
     items.push(
-      <div key={`gd${layerKey(layer)}`} title={name} className="flex justify-end pr-1" style={{ gridColumn: 1, gridRow: row, ...sticky({ boxShadow: `${GUTTER_EDGE}, ${RULE}` }) }}>
-        {layer === null ? (
-          <SHARED_DYNAMICS_ICON aria-label={name} className="mt-1.5 size-3.5 shrink-0 text-stone-400" />
-        ) : (
-          <span aria-label={name} className={cn("mt-1.5 font-sans text-[9px] font-bold uppercase leading-none", layer === me ? "text-stone-700" : "text-stone-400")}>
-            {layer.slice(0, 2)}
-          </span>
-        )}
+      // Підпис — словом, вертикально згори вниз: «Загальна» чи нік повністю; не влазить — «…», повністю — підказкою (Герман 2026-12-09).
+      <div key={`gd${layerKey(layer)}`} title={name} className="flex justify-center pt-1" style={{ gridColumn: 1, gridRow: row, ...sticky({ boxShadow: `${GUTTER_EDGE}, ${RULE}` }) }}>
+        <span
+          aria-label={name}
+          className={cn("overflow-hidden text-ellipsis whitespace-nowrap font-sans text-[10px] font-semibold leading-none", layer === me ? "text-stone-800" : "text-stone-500")}
+          style={{ writingMode: "vertical-rl", maxHeight: PLAN_ROW_PX - 1 }}
+        >
+          {layer ?? "Загальна"}
+        </span>
       </div>,
     );
     cols.forEach((c, col) => {

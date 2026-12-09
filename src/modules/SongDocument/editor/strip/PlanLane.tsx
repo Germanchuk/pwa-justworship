@@ -23,7 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { DYNAMICS_STEPS, eighthsPerBar, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanView, type Song } from "../../model";
+import { DYNAMICS_STEPS, eighthsPerBar, hiddenPastEnd, lengthLabel, lineLength, SILENCE, updatePlan, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanView, type Song } from "../../model";
 import { blockLook } from "../dynamics/look";
 import { STRIKE_SWATCH_STYLE, StrikeGlyph } from "../StrikeGlyph";
 import { GHOST_ID, layerKey, PLAN_ROW_PX, planGeometry, type PlanActions, type PlanSpan } from "./planGeometry";
@@ -225,9 +225,10 @@ function Edge({ side, onPointerDown }: { side: "start" | "end"; onPointerDown: (
 }
 
 /**
- * Кнопка довжини рядка на ПК — у правці, на таймлайні в кінці рядка
- * (`SONG-116`), як у редакторі перед прямокутниками (`SONG-93`): у пісні
+ * Квадратик довжини рядка — у правці, на таймлайні на початку рядка
+ * (`SONG-116`), як у вертикальному перед прямокутниками (`SONG-93`): у пісні
  * без клітинкових доріжок інакше довжину не задати, а задуми стоять на ній.
+ * Меню — два лічильники: цілими тактами й вісімками (Герман 2026-12-09).
  */
 export function LineLengthButton({ line, timeSignature, onChange }: { line: Line; timeSignature: string; onChange: (eighths: number) => void }) {
   const length = lineLength(line, timeSignature);
@@ -239,20 +240,37 @@ export function LineLengthButton({ line, timeSignature, onChange }: { line: Line
       <DropdownMenuTrigger
         aria-label={`Довжина рядка: ${label}`}
         title={`Довжина рядка: ${label}`}
-        className="flex h-4 min-w-[16px] max-w-[22px] items-center justify-center whitespace-nowrap rounded border border-stone-300 bg-white/90 px-0.5 font-sans text-[9px] font-semibold leading-none tracking-tight text-stone-600 hover:text-stone-900"
+        className="flex h-3.5 min-w-3.5 items-center justify-center whitespace-nowrap rounded-sm border border-stone-500 bg-white px-0.5 font-sans text-[10px] font-bold leading-none tracking-tight text-stone-800 hover:border-stone-800"
       >
         {rest ? `${full}.${rest}` : `${full}`}
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start" className="min-w-44 font-sans">
+      <DropdownMenuContent side="bottom" align="start" className="min-w-52 font-sans">
         <DropdownMenuLabel>Довжина рядка: {label}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {/* Меню лишається відкритим: кілька вісімок — кілька кліків поспіль. */}
-        <DropdownMenuItem disabled={length <= 1} onSelect={(e) => (e.preventDefault(), onChange(length - 1))}>
-          − 1/8
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={(e) => (e.preventDefault(), onChange(length + 1))}>+ 1/8</DropdownMenuItem>
-        <DropdownMenuItem onSelect={(e) => (e.preventDefault(), onChange(length + per))}>+ такт</DropdownMenuItem>
+        {/* Меню лишається відкритим: кілька кроків — кілька кліків поспіль. */}
+        <LengthStepper name="Такти" value={full} unit="такт" canLess={length - per >= 1} onLess={() => onChange(length - per)} onMore={() => onChange(length + per)} />
+        <LengthStepper name="Вісімки" value={rest} unit="1/8" canLess={length > 1} onLess={() => onChange(length - 1)} onMore={() => onChange(length + 1)} />
+        {hiddenPastEnd(line, timeSignature) && (
+          <div className="px-2 py-1 text-xs text-muted-foreground">За кінцем є записане — сховане, повернеться, якщо подовжити.</div>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Лічильник у меню довжини: назва, «−», значення, «+». */
+function LengthStepper({ name, value, unit, canLess, onLess, onMore }: { name: string; value: number; unit: string; canLess: boolean; onLess: () => void; onMore: () => void }) {
+  const step = "size-8 justify-center text-base font-semibold";
+  return (
+    <div className="flex items-center gap-1 px-2 py-0.5 text-sm">
+      <span className="flex-1">{name}</span>
+      <DropdownMenuItem aria-label={`− ${unit}`} disabled={!canLess} className={step} onSelect={(e) => (e.preventDefault(), onLess())}>
+        −
+      </DropdownMenuItem>
+      <span className="w-6 text-center tabular-nums">{value}</span>
+      <DropdownMenuItem aria-label={`+ ${unit}`} className={step} onSelect={(e) => (e.preventDefault(), onMore())}>
+        +
+      </DropdownMenuItem>
+    </div>
   );
 }
