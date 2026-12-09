@@ -36,7 +36,6 @@ import { linePlan, nextLine, Span } from "../../playback/timeline";
 import { followNeedle, frameClock } from "../playback/follow";
 import { getPlayMark, onPlayMark, setPlayMark } from "../playback/mark";
 import { TempoMenu } from "../playback/Transport";
-import { BAR_PX } from "../elements/stepGeometry";
 import { STRIP_GUTTER } from "./Strip";
 
 export const STRIP_BUTTON =
@@ -165,8 +164,7 @@ export function StripTransport({
         const within = needle.tick - b * bar;
         const x =
           ruler.offsetLeft +
-          b * (BAR_PX + cells * stepPx) +
-          BAR_PX +
+          b * cells * stepPx +
           (within / cellTicks) * stepPx;
         n.style.display = "block";
         n.style.left = `${x}px`;

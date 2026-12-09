@@ -4,7 +4,6 @@
  */
 import type { PointerEvent } from "react";
 import { barSizes, cellAt, layerKey, lineLength, lineTicks, scaleOf, type DynamicsLayer, type DynamicsStepKey, type Line, type PlanAt, type PlanView } from "../../model";
-import { BAR_PX } from "../elements/stepGeometry";
 
 /** Висота ряду задумів: блок — на три рядки тексту коментаря. */
 export const PLAN_ROW_PX = 70;
@@ -24,30 +23,27 @@ export const dynLaneId = (layer: DynamicsLayer) => `dyn:${layerKey(layer)}`;
 
 /**
  * Геометрія рядка для задумів — та сама, що в таймлайну (`Strip`): такт —
- * риска `BAR_PX` і комірки сітки показу по `stepPx` (розмір кроку, `stepSize`).
+ * комірки сітки показу по `stepPx` (розмір кроку, `stepSize`); риска такту
+ * власного місця не має — лежить на початку першої комірки.
  * `snap` — тіків у комірці: до неї прилипають межі задумів.
  */
 export function planGeometry(line: Line, timeSignature: string, zoom: number | undefined, stepPx: number) {
   const hits = scaleOf("tab", timeSignature, zoom);
   const sizes = barSizes(lineLength(line, timeSignature), timeSignature, hits);
-  const barW = BAR_PX + hits.cells * stepPx;
+  const barW = hits.cells * stepPx;
   const length = lineTicks(line, timeSignature);
-  const width = sizes.reduce((w, s) => w + BAR_PX + s * stepPx, 0);
-  /**
-   * X тіку. Рівно на межі такту (і на початку рядка) — на самій рисці, а не
-   * після неї: задуми впритул лягають впритул, без проміжку на риску
-   * (Герман 2026-12-06: «чітко по таймлайну»).
-   */
+  const width = sizes.reduce((w, s) => w + s * stepPx, 0);
+  /** X тіку: межа такту — на самій рисці (Герман 2026-12-06: «чітко по таймлайну»). */
   const xOf = (tick: number) => {
     const cell = cellAt(hits, tick); // такт — `hits.ticks`, а не `cells` повних комірок: остання буває неповна (3/4 на 1/2)
     const bar = Math.floor(cell / hits.cells);
     const within = cell - bar * hits.cells;
-    return within === 0 ? bar * barW : bar * barW + BAR_PX + within * stepPx;
+    return bar * barW + within * stepPx;
   };
   /** Тік під `x`, у межах рядка. */
   const tickAt = (x: number) => {
     const bar = Math.min(Math.max(Math.floor(x / barW), 0), sizes.length - 1);
-    const within = Math.min(Math.max((x - bar * barW - BAR_PX) / stepPx, 0), sizes[bar]);
+    const within = Math.min(Math.max((x - bar * barW) / stepPx, 0), sizes[bar]);
     return Math.min(Math.max(bar * hits.ticks + Math.min(within * hits.tick, hits.ticks), 0), length);
   };
   return { width, length, snap: hits.tick, xOf, tickAt };

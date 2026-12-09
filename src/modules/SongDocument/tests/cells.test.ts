@@ -324,10 +324,10 @@ describe("запис у тіках, показ у масштабі людини"
   it("задуми в 3/4 на 1/1: такт — 288 тіків, а не повна комірка; межа такту — на рисці", () => {
     const { net } = withLane("tab");
     lengthTo(net.A, 0, 12); // два такти 3/4
-    const g = planGeometry(linesOf(net.B)[0], "3/4", 1, 24); // такт — риска 16 + одна комірка 24
-    expect(g.width).toBe(80);
-    expect([g.xOf(144), g.xOf(288), g.xOf(432)]).toEqual([25, 40, 65]);
-    expect([g.tickAt(65), g.tickAt(79)]).toEqual([432, 576]); // обернене до `xOf`; кінець такту — до 288
+    const g = planGeometry(linesOf(net.B)[0], "3/4", 1, 24); // такт — одна комірка 24 (риска власного місця не має)
+    expect(g.width).toBe(48);
+    expect([g.xOf(144), g.xOf(288), g.xOf(432)]).toEqual([9, 24, 33]);
+    expect([g.tickAt(33), g.tickAt(47)]).toEqual([432, 576]); // обернене до `xOf`; кінець такту — до 288
   });
 
   it("у 1/4 шістнадцяті — у найближчій чверті блідо; друк у 1/4 — на долю чверті", () => {

@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1",
+    date: "2026-12-10",
+    changes: [
+      "Горизонтально перша доля такту більше не ширша за решту: долі й такти рівні, а таби, кахон і піаніно стоять рівно під тактами таймлайну.",
+    ],
+  },
+  {
     version: "2.5.0",
     date: "2026-12-09",
     changes: [

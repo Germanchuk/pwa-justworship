@@ -59,7 +59,7 @@ import {
   Song,
   updateNote,
 } from "../../model";
-import { INK, BAR_PX, PIANO_ROW_PX, ROW_PX, rowPxOf, stepGeometry, STEPS_FONT_PX, stepsVersion } from "../elements/stepGeometry";
+import { INK, PIANO_ROW_PX, ROW_PX, rowPxOf, stepGeometry, STEPS_FONT_PX, stepsVersion } from "../elements/stepGeometry";
 import { StepRows, type LineDraft } from "../elements/StepRows";
 import { vocalRecorder, type Draft } from "../../playback/recorder";
 import { LANE_ICON, SECTION_ICON, TIMELINE_ICON } from "../laneIcons";
@@ -82,9 +82,9 @@ const PAPER = "#f8f5eb";
 const GUTTER_EDGE = "inset -1px 0 0 rgba(120, 95, 50, 0.22)";
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.14)";
 /**
- * Розділювач тактів таймлайну (і початок частини) — на самому початку такту,
- * на початку місця риски такту доріжок (`BAR_PX`): таймлайн починається без
- * відступу, і межі задумів збігаються з рисками (Герман 2026-12-06).
+ * Розділювач тактів таймлайну (і початок частини) — на самому початку такту:
+ * межі задумів збігаються з рисками (Герман 2026-12-06). Власного місця риска
+ * не має (2026-12-10): такт — рівно його комірки, тож долі однакові.
  */
 const RULER_TICK = "linear-gradient(#a8a29e, #a8a29e) 0 0 / 1px 100% no-repeat";
 /**
@@ -98,7 +98,7 @@ const GRID_STEP = "rgba(120, 95, 50, 0.08)";
 /** Кроки дрібніші — не малювати: зливаються в сіре тло (лишаються долі). */
 const GRID_STEP_MIN_PX = 8;
 
-/** Плитка сітки на один такт геометрії таймлайну: риска на початку, далі долі й кроки за `BAR_PX`. */
+/** Плитка сітки на один такт геометрії таймлайну: риска на початку, далі долі й кроки. */
 function gridTile(timeSignature: string, zoom: number | undefined, stepPx: number): string {
   const hits = scaleOf("tab", timeSignature, zoom);
   const beat = (stepsPerBeat(timeSignature) * (hits.grid / 16)) / hits.tick;
@@ -108,12 +108,12 @@ function gridTile(timeSignature: string, zoom: number | undefined, stepPx: numbe
   for (let j = 1; j < hits.cells; j++) {
     const ink = beatCells && j % beatCells === 0 ? GRID_BEAT : stepPx >= GRID_STEP_MIN_PX ? GRID_STEP : null;
     if (!ink) continue;
-    const x = BAR_PX + j * stepPx;
+    const x = j * stepPx;
     stops.push(`transparent ${prev}px ${x}px`, `${ink} ${x}px ${x + 1}px`);
     prev = x + 1;
   }
   stops.push(`transparent ${prev}px`);
-  return `linear-gradient(to right, ${stops.join(", ")}) 0 0 / ${BAR_PX + hits.cells * stepPx}px 100% repeat-x`;
+  return `linear-gradient(to right, ${stops.join(", ")}) 0 0 / ${hits.cells * stepPx}px 100% repeat-x`;
 }
 const TEXT_INK: Record<string, string> = { words: "#1e3a8a", chords: "#3b82f6", text: "#7c3aed" };
 
@@ -295,8 +295,8 @@ const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:
 const LENGTH_PAD = 21;
 
 /** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. У правці на початку рядка — квадратик його довжини (`SONG-116`). */
-const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: number; line: Line; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number; marked: boolean; closes: boolean; lengthEdit: boolean }) {
-  const { song, col, ln, line, start, length, timeSignature, zoom, stepPx, marked, closes, lengthEdit } = p;
+const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: number; line: Line; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number; marked: boolean; lengthEdit: boolean }) {
+  const { song, col, ln, line, start, length, timeSignature, zoom, stepPx, marked, lengthEdit } = p;
   const hits = scaleOf("tab", timeSignature, zoom);
   const per = eighthsPerBar(timeSignature);
   const sizes = barSizes(length, timeSignature, hits);
@@ -319,14 +319,13 @@ const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: numb
             // Номер такту — посередині по висоті (над ним відступ, як під ним; нижня лінія — 1px).
             // Риска — перед кожним тактом, в одну вертикаль із рискою такту доріжок.
             // У правці номер першого такту — за квадратиком довжини.
-            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: BAR_PX + size * stepPx, paddingLeft: b === 0 && lengthEdit ? LENGTH_PAD : 4, background: RULER_TICK }}>
+            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: size * stepPx, paddingLeft: b === 0 && lengthEdit ? LENGTH_PAD : 4, background: RULER_TICK }}>
               {Math.floor(eighth / per) + 1}
               {eighth % per ? `.${eighth % per}` : ""}
               {b === 0 && marked && <span className="ml-0.5 text-red-500">▶</span>}
             </span>
           );
         })}
-        {closes && <span className="shrink-0" style={{ width: BAR_PX }} />}
       </button>
       {lengthEdit && (
         <span className="absolute top-px" style={{ left: 2 }}>
@@ -538,7 +537,6 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
         zoom={zoom}
         stepPx={ctx.stepPx}
         marked={mark === c.ln}
-        closes={closes(col)}
         lengthEdit={ctx.lengthEdit}
       />,
     );

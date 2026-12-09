@@ -4,9 +4,10 @@
  * формат телефона — `landscape/Strip`). Тож доріжка в обох виглядає однаково.
  *
  * Крок на екрані — комірка сталої ширини `STEP_PX`, однакова в усіх видів,
- * для риски, ладу до 24, удару й шматка прямокутника, на будь-якому екрані
+ * для ладу до 24, удару й шматка прямокутника, на будь-якому екрані
  * (не тягнеться й не стискається; не влазить — прокрутка вбік). Риска такту
- * теж сталої ширини, тож такти доріжок стоять одне під одним.
+ * власного місця не має — лежить поверх першої комірки такту, тож такти
+ * доріжок стоять одне під одним і під тактами таймлайну.
  * Двозначний лад стискається по горизонталі, щоб уміститись у крок. Текстом
  * (буфер) — як `renderCells`.
  *
@@ -19,7 +20,7 @@ import * as Y from "yjs";
 import { memo, type ReactNode } from "react";
 import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { CellAt, cellAt, cellKey, CellKind, cellSpan, isBlackKey, Line, noteLength, NoteView, PIANO_TOP, placeCells, rowsOf, stepsPerBeat, TICKS } from "../../model";
-import { BAR_PX, cellRightX, INK, noteRect, PIANO_ROW_PX, rowPxOf, STEP_GLYPH_PX, STEP_PX, stepGeometry, stepX } from "./stepGeometry";
+import { cellRightX, INK, noteRect, PIANO_ROW_PX, rowPxOf, STEP_GLYPH_PX, STEP_PX, stepGeometry, stepX } from "./stepGeometry";
 
 const DASH = "linear-gradient(currentColor, currentColor) center / calc(100% - 2px) 1px no-repeat";
 /** Фон кольором — шаром, щоб лягати під риску й під прямокутник. */
@@ -123,14 +124,17 @@ function StepRowsView({ kind, slot, line, timeSignature, zoom, marks, selected, 
     );
   };
   const fixed = (width: number): React.CSSProperties => ({ flex: "none", width, textAlign: "center" });
-  /** Лінія доріжки: такти з кроками (назва лінії — до лінії поля). */
+  /**
+   * Лінія доріжки: такти з кроками (назва лінії — до лінії поля). Риски тактів —
+   * один шар поверх кроків на всю лінію (плитка завширшки з такт), а не
+   * елемент на кожну: над підсвіткою позначок і виділенням теж видно.
+   */
+  const width = sizes.reduce((a, b) => a + b, 0) * stepPx;
+  const bars = [end && `linear-gradient(${BAR_INK}, ${BAR_INK}) right / 2px 100% no-repeat`, barTile(steps * stepPx)].filter(Boolean).join(", ");
   const row = (key: string, fn: (step: number) => ReactNode, lineStyle: React.CSSProperties = {}) => (
-    <div key={key} className="whitespace-pre flex items-stretch" style={{ lineHeight: `${ROW_PX}px`, ...lineStyle }}>
-      {sizes.flatMap((size, b) => [
-        <span key={`bar${b}`} style={{ ...fixed(BAR_PX), background: BAR_LINE }} />,
-        ...Array.from({ length: size }, (_, s) => fn(b * steps + s)),
-      ])}
-      {end && <span key="end" style={{ ...fixed(BAR_PX), background: BAR_LINE }} />}
+    <div key={key} className="relative isolate flex items-stretch whitespace-pre" style={{ lineHeight: `${ROW_PX}px`, width, ...lineStyle }}>
+      {sizes.flatMap((size, b) => Array.from({ length: size }, (_, s) => fn(b * steps + s)))}
+      <span aria-hidden className="pointer-events-none absolute inset-0 z-[3]" style={{ background: bars }} />
     </div>
   );
   /**
@@ -245,7 +249,7 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
   const names = rowsOf("piano");
   const list = rows ?? names.map((_, i) => i);
   const yOf = new Map(list.map((row, i) => [row, i * PIANO_ROW_PX]));
-  const width = (sizes.length + (end ? 1 : 0)) * BAR_PX + sizes.reduce((a, b) => a + b, 0) * STEP_PX;
+  const width = sizes.reduce((a, b) => a + b, 0) * STEP_PX;
   const x = (step: number) => stepX(step, steps, STEP_PX);
   const total = (sizes.length - 1) * steps + sizes[sizes.length - 1];
   /** Комірки, що перетинають проміжок `from…to` (тіки рядка), — смугою від першої до останньої. */
@@ -265,7 +269,7 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
   });
   // Такти: риска перед кожним і в кінці; кожна друга доля — темніша смугою.
   sizes.forEach((size, b) => {
-    layers.push(<div key={`b${b}`} className="absolute inset-y-0" style={{ left: x(b * steps) - BAR_PX, width: 2, background: BAR_INK }} />);
+    layers.push(<div key={`b${b}`} className="absolute inset-y-0" style={{ left: x(b * steps), width: 2, background: BAR_INK }} />);
     let run: number | null = null;
     for (let s = 0; s <= size; s++) {
       const tinted = s < size && Math.floor((s * scale.tick) / beatTicks) % 2 === 1;
@@ -276,7 +280,7 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
       }
     }
   });
-  if (end) layers.push(<div key="end" className="absolute inset-y-0" style={{ left: width - BAR_PX, width: 2, background: BAR_INK }} />);
+  if (end) layers.push(<div key="end" className="absolute inset-y-0" style={{ left: width - 2, width: 2, background: BAR_INK }} />);
   // Позначки приміток — смугою на всю висоту (тап по ній — меню позначки), виділене — так само.
   marks.forEach((n) => {
     const at = band(n.at!.from, n.at!.to);
@@ -364,9 +368,9 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
 const EDGE_PX = 12;
 
 /**
- * Риска такту — суцільна лінія посередині свого місця, як розділювач тактів
- * таймлайну (у тій самій вертикалі), лише темніша й жирніша (2026-10-31).
+ * Риска такту — суцільна лінія на початку такту, в одну вертикаль із
+ * таймлайном і межами задумів, лише жирніша (2026-10-31).
  */
 const BAR_INK = "#a8a29e";
-// Риска — на початку свого місця (`BAR_PX`), там, де починається такт: в одну вертикаль із таймлайном і межами задумів.
-const BAR_LINE = `linear-gradient(${BAR_INK}, ${BAR_INK}) left / 2px 100% no-repeat`;
+/** Риски тактів лінії — плитка завширшки з такт: риска на її початку. */
+const barTile = (barW: number) => `linear-gradient(to right, ${BAR_INK} 0 2px, transparent 2px) 0 0 / ${barW}px 100% repeat-x`;

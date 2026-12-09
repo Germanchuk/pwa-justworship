@@ -31,7 +31,6 @@ import { DYNAMICS_PANEL_BOTTOM } from "../dynamics/DynamicsPalette";
 import { useDynamicsPanel } from "../dynamics/panel";
 import { followNeedle, frameClock } from "./follow";
 import { getPlayMark, onPlayMark, setPlayMark } from "./mark";
-import { BAR_PX } from "../elements/stepGeometry";
 
 const TEMPOS = [50, 60, 70, 80, 90, 100];
 const PLAYING_CSS = ".song-row[data-playing] { background: rgba(250, 204, 21, 0.1); }";
@@ -228,7 +227,7 @@ function needleX(sc: HTMLElement, tick: number): number | null {
   if (!cellTicks || !cells || !bar || !stepPx) return null;
   const b = Math.floor(tick / bar);
   const within = tick - b * bar;
-  return b * (BAR_PX + cells * stepPx) + BAR_PX + (within / cellTicks) * stepPx;
+  return b * cells * stepPx + (within / cellTicks) * stepPx;
 }
 
 /** Темп програвання у відсотках — особисте в пісні (`PLAY-55`). */
