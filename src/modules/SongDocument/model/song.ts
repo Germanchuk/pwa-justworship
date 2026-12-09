@@ -61,9 +61,6 @@ export type LineAt = { line: Line; at: number; first: number; texts: number; cho
 /** Місце в тексті пісні: рядок тексту і символ у ньому. */
 export type Pos = { line: number; offset: number };
 
-/** Чи може цей учасник правити рядок тексту (бачить його). */
-export type CanEdit = (line: number) => boolean;
-
 export const songOf = (doc: Y.Doc): Song => ({ doc, text: doc.getText("song") });
 
 /**

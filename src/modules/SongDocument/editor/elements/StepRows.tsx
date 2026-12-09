@@ -17,7 +17,7 @@
  */
 import * as Y from "yjs";
 import { memo, type ReactNode } from "react";
-import { highlightBg, isStrike, OTHERS_NEUTRAL_COLOR, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
+import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { CellAt, cellAt, cellKey, CellKind, cellSpan, isBlackKey, Line, noteLength, NoteView, PIANO_TOP, placeCells, rowsOf, stepsPerBeat, TICKS } from "../../model";
 import { BAR_PX, cellRightX, INK, noteRect, PIANO_ROW_PX, rowPxOf, STEP_GLYPH_PX, STEP_PX, stepGeometry, stepX } from "./stepGeometry";
 
@@ -89,11 +89,10 @@ function StepRowsView({ kind, slot, line, timeSignature, zoom, marks, selected, 
     const [a, b] = cellSpan(scale, at.step);
     const inSelection = !!selected && selected.from < b && selected.to > a;
     const on = marksAt(at.step);
-    const own = on.filter((n) => !n.foreign);
-    const colors = own.map((n) => n.note.color);
-    // Позначка — шаром під значенням (кілька — шарами), чужа — сірим; закреслення — рисою поверх.
-    const fills = [...colors.filter((c) => !isStrike(c)), ...(on.some((n) => n.foreign) ? [OTHERS_NEUTRAL_COLOR] : [])].map((c) => fill(highlightBg(c)));
-    const ids = own.map((n) => n.note.id).join(" ") || undefined;
+    const colors = on.map((n) => n.note.color);
+    // Позначка — шаром під значенням (кілька — шарами); закреслення — рисою поверх.
+    const fills = colors.filter((c) => !isStrike(c)).map((c) => fill(highlightBg(c)));
+    const ids = on.map((n) => n.note.id).join(" ") || undefined;
     return (
       <span
         key={`${at.step}/${at.string}`}
@@ -216,7 +215,7 @@ const sameSteps = (a: Props, b: Props) =>
   a.here?.step === b.here?.step &&
   a.here?.string === b.here?.string &&
   marksKey(a.marks) === marksKey(b.marks);
-const marksKey = (marks: NoteView[]) => marks.map((n) => `${n.note.id}:${n.note.color}:${n.at?.from}:${n.at?.to}:${n.foreign ? 1 : 0}`).join(",");
+const marksKey = (marks: NoteView[]) => marks.map((n) => `${n.note.id}:${n.note.color}:${n.at?.from}:${n.at?.to}`).join(",");
 
 export const StepRows = memo(StepRowsView, sameSteps);
 
@@ -282,12 +281,12 @@ function PianoGrid({ sizes, steps, scale, beatTicks, placed, marks, selected, he
   marks.forEach((n) => {
     const at = band(n.at!.from, n.at!.to);
     if (!at) return;
-    const color = n.foreign ? OTHERS_NEUTRAL_COLOR : n.note.color;
+    const color = n.note.color;
     layers.push(
       <div
         key={`m${n.note.id}`}
-        data-notes={n.foreign ? undefined : n.note.id}
-        data-note-fill={n.foreign ? undefined : n.note.id}
+        data-notes={n.note.id}
+        data-note-fill={n.note.id}
         className="absolute inset-y-0"
         style={{ ...at, background: isStrike(color) ? undefined : highlightBg(color), borderTop: isStrike(color) ? `2px solid ${STRIKE_INK}` : undefined }}
       />,

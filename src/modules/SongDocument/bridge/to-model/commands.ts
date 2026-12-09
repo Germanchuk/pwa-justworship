@@ -7,12 +7,10 @@ import { Node, Range, Transforms } from "slate";
 import { backspaceAtLineStart, deleteAtLineEnd, deleteRange, insertPlainText, insertText, Pos, slashAllowed, splitLine } from "../../model";
 import type { History } from "../history";
 import { toModel, toView } from "../positions";
-import { isTextShown } from "../projection";
 import { COMMAND, quietly, ViewState } from "../state";
 
 export function installCommands(s: ViewState, history: History) {
   const { song, view, undoManager } = s;
-  const canEdit = (ln: number) => isTextShown(s, ln);
 
   /** Правило моделі з курсором видимого; окремий крок undo; курсор — куди скаже правило. */
   const command = (run: (anchor: Pos, focus: Pos) => Pos | null) => {
@@ -31,7 +29,7 @@ export function installCommands(s: ViewState, history: History) {
     history.after();
   };
   /** Спершу стерти виділене (якщо є), потім правило в точці, що лишилась. */
-  const collapsed = (anchor: Pos, focus: Pos) => (Range.isExpanded(view.selection!) ? deleteRange(song, anchor, focus, canEdit) : anchor);
+  const collapsed = (anchor: Pos, focus: Pos) => (Range.isExpanded(view.selection!) ? deleteRange(song, anchor, focus) : anchor);
 
   const { deleteBackward, deleteForward } = view;
   view.insertText = (text) => {
@@ -41,22 +39,22 @@ export function installCommands(s: ViewState, history: History) {
     if (slashAllowed(song, toModel(s, sel.anchor), text)) Transforms.insertText(view, text);
   };
   view.insertBreak = () => command((a, f) => splitLine(song, collapsed(a, f)));
-  // На межі рядка — склеїти з сусіднім, якщо його видно (схований не склеюється, `SONG-63`).
+  // На межі рядка — склеїти з сусіднім. Правка бачить усі рядки тексту (`MODE-30`).
   view.deleteBackward = (unit) => {
     const sel = view.selection;
     if (sel && Range.isCollapsed(sel) && sel.anchor.offset === 0) {
-      return command((a) => (a.line > 0 && canEdit(a.line - 1) ? backspaceAtLineStart(song, a) : null));
+      return command((a) => backspaceAtLineStart(song, a));
     }
     deleteBackward(unit);
   };
   view.deleteForward = (unit) => {
     const sel = view.selection;
     if (sel && Range.isCollapsed(sel) && sel.anchor.offset === Node.string(Node.get(view, sel.anchor.path)).length) {
-      return command((a) => (canEdit(a.line + 1) ? deleteAtLineEnd(song, a) : null));
+      return command((a) => deleteAtLineEnd(song, a));
     }
     deleteForward(unit);
   };
-  view.deleteFragment = () => command((a, f) => deleteRange(song, a, f, canEdit));
+  view.deleteFragment = () => command((a, f) => deleteRange(song, a, f));
   view.insertData = (data) => {
     const text = data.getData("text/plain");
     if (text) command((a, f) => insertPlainText(song, collapsed(a, f), text));

@@ -36,7 +36,7 @@ export function LineElement({ attributes, children, element }: RenderElementProp
   // Картки приміток — над рядком тексту, до якого примітка; без тексту — лише підсвітка.
   const lane = tl < 0 ? null : laneOfText(ctx.song, tl);
   const cards = ctx.notes.filter(
-    (n) => lane && n.line === lane.line && n.lane === lane.lane && n.status === "visible" && !n.foreign && (n.note.body || ctx.drafts.includes(n.note.id)),
+    (n) => lane && n.line === lane.line && n.lane === lane.lane && n.status === "visible" && (n.note.body || ctx.drafts.includes(n.note.id)),
   );
   return (
     <div

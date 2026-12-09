@@ -88,7 +88,7 @@ export function useStripSteps(container: RefObject<HTMLElement | null>, { song, 
     const marksAt = (box: HTMLElement, step: number) => {
       const at = spanOf(box, step, step);
       return latest.current.notes
-        .filter((n) => n.line === at.ln && n.lane === at.lane && n.status === "visible" && n.at && !n.foreign && n.at.from < at.to && n.at.to > at.from)
+        .filter((n) => n.line === at.ln && n.lane === at.lane && n.status === "visible" && n.at && n.at.from < at.to && n.at.to > at.from)
         .map((n) => n.note.id);
     };
 

@@ -10,7 +10,7 @@ import { Editor, Transforms } from "slate";
 import { change } from "./harness";
 import { LaneView } from "../bridge/laneView";
 import { layout, lineKind, removeLine } from "../model";
-import { at, CHORDS, deleteSelection, doc, rows, setup, texts, WORDS } from "./testKit";
+import { at, deleteSelection, doc, rows, setup, texts } from "./testKit";
 
 const SONG = [
   //       0123456789012345678
@@ -84,22 +84,6 @@ describe("порожній рядок, /примітка, видалення к�
     Transforms.select(A.view, { anchor: { path: [1, 0], offset: 3 }, focus: { path: [3, 0], offset: 5 } });
     deleteSelection(A);
     expect(rows(net.B)).toEqual([{ chords: "Am F       C   G", words: "Ти світло серед ночі", dynamics: "calm" }]);
-  });
-});
-
-describe("сховане не стирається («що бачу, те й правлю»)", () => {
-  it("бачу лише слова: виділив від слів #0 до слів #1 і стер — схований рядок акордів цілий, рядки не склеюються", () => {
-    const { net, A } = setup(SONG, WORDS);
-    Transforms.select(A.view, { anchor: { path: [0, 0], offset: 3 }, focus: { path: [1, 0], offset: 5 } });
-    deleteSelection(A);
-    expect(doc(net.B)).toEqual(["Am F       C   G / Ти ", "F    C      G     Am / світло серед ночі"]);
-  });
-
-  it("бачу лише акорди: виділив від акордів #0 до акордів #1 і стер — слова цілі, рядки не склеюються", () => {
-    const { net, A } = setup(SONG, CHORDS);
-    Transforms.select(A.view, { anchor: { path: [0, 0], offset: 3 }, focus: { path: [1, 0], offset: 5 } });
-    deleteSelection(A);
-    expect(doc(net.B)).toEqual(["Am  / Ти святий, Господь", "C      G     Am / Твоє світло серед ночі"]);
   });
 });
 

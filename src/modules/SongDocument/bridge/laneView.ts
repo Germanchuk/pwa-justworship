@@ -3,8 +3,8 @@
  *
  * Модель (`model`) — єдине джерело правди. Видиме дерево — звичайний
  * редактор Slate, який бачить користувач: рядки тексту, які він вибрав
- * бачити. Slate не знає про сховане, тож навігація, виділення й видалення в
- * ньому рідні, а сховане не правиться.
+ * бачити (сховати можна лише в читанні — правка бачить усе, `MODE-30`).
+ * Навігація, виділення й видалення в ньому рідні.
  *
  * Частини:
  *  - `projection.ts`  — що з моделі бачить ця людина;
@@ -26,7 +26,7 @@ import { alignLines, rebuild } from "./from-model/align";
 import { observeModel } from "./from-model/observe";
 import { setupHistory } from "./history";
 import { indexOf, toModel, toView } from "./positions";
-import { isShown, isTextShown, LaneDisplay } from "./projection";
+import { isShown, LaneDisplay } from "./projection";
 import { COMMAND, quietly, TYPING, ViewState } from "./state";
 import { installCommands } from "./to-model/commands";
 import { installPaint, Paint } from "./to-model/paint";
@@ -42,8 +42,6 @@ export type LaneView = {
   modelLine: (vln: number) => number;
   /** Чи видно доріжку рядка пісні (`words` / `chords` — їхній рядок тексту). */
   isShown: (line: number, lane: LaneType) => boolean;
-  /** Чи видно (і можна правити) рядок тексту. */
-  isTextShown: (line: number) => boolean;
   toModel: (p: Point) => Pos;
   toView: (p: Pos) => Point | null;
   /** Виділення видимого → шматки по рядках тексту в моделі. */
@@ -86,7 +84,6 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
     },
     modelLine: (vln) => (s.sources[vln] ? indexOf(s, s.sources[vln]) : -1),
     isShown: (ln, lane) => isShown(song, s.display, ln, lane),
-    isTextShown: (ln) => isTextShown(s, ln),
     toModel: (p) => toModel(s, p),
     toView: (p) => toView(s, p),
     modelPieces: (r) =>

@@ -16,7 +16,7 @@ const ownPrivate = ({ note }: NoteView) => note.visibleFor.length === 1 && note.
 
 export function LostNotes({ song, notes }: { song: Song; notes: NoteView[] }) {
   const [open, setOpen] = useState(true);
-  const lost = notes.filter((n) => n.status === "lost" && !n.foreign && !ownPrivate(n));
+  const lost = notes.filter((n) => n.status === "lost" && !ownPrivate(n));
   if (!lost.length) return null;
   return (
     <div className="mb-3 rounded-md border border-amber-300/60 bg-amber-50/60 p-2 text-sm">

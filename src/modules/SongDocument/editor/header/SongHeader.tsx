@@ -83,7 +83,9 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
   const stepPx = useStepPx();
 
   // Перемикачі показу — у вікні «Показ», а не в шапці: учасників бува з десяток.
-  const showLanes = songLanes(doc).filter((l) => !simple || isBuiltinKind(l.kind));
+  // Вертикальна правка показує слова й акорди завжди (`MODE-30`) — їхніх перемикачів там немає.
+  const textFixed = canEdit && !strip;
+  const showLanes = songLanes(doc).filter((l) => (isBuiltinKind(l.kind) ? !textFixed : !simple));
   const showDynamics = dynamicsLanes ?? [];
   const hiddenCount = [...showLanes.map((l) => l.id), ...showDynamics.map(dynLaneId)].filter((id) => hidden.includes(id)).length;
 
@@ -172,7 +174,7 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
         )}
         {me && (
           <span className="display-toggles">
-            <span className="song-meta-line">
+            {(showLanes.length > 0 || showDynamics.length > 0) && <span className="song-meta-line">
               <span
                 className="song-meta-badge display-toggle"
                 title="Які доріжки показувати — лише для вас"
@@ -183,7 +185,7 @@ export function SongHeader({ song, me, canEdit, capoApplies, change, simple = fa
                 <span className="song-meta-badge__label">Показ</span>
                 {hiddenCount > 0 && <span className="song-meta-badge__value song-meta-badge__value--muted">сховано {hiddenCount}</span>}
               </span>
-            </span>
+            </span>}
             {canEdit && !simple && (
               <span className="song-meta-line">
                 <span

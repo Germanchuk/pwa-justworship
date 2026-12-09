@@ -1,6 +1,7 @@
 /**
  * Палітра й меню позначки (`NOTE-6`–`NOTE-9`, `NOTE-36`–`NOTE-44`) — одразу
- * під меню пісні, порталом у його слот. Працюють у будь-якому режимі:
+ * під меню пісні, порталом у його слот. Лише в читанні: у правці примітки —
+ * сірі якорі (`NOTE-15`), і ні палітри, ні меню там немає:
  *
  *  - виділив текст в ОДНІЙ доріжці одного рядка — палітра: тап по кольору
  *    (чи закресленню) ставить позначку й одразу обирає її (`NOTE-7`).
@@ -90,12 +91,6 @@ function useNotesSelection(lanes: LaneView) {
       const ids = (e.target as Element).closest?.("[data-notes]")?.getAttribute("data-notes");
       setPicked(ids ? ids.split(" ") : []);
     };
-    // Друк у пісні (правка) — виділення й вибір більше не ті.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!isSongText(root, e.target as Node)) return;
-      setRange(null);
-      setPicked([]);
-    };
     const onClickOutside = (e: MouseEvent) => {
       // Шлях, а не `closest`: кнопка палітри, що зникла від свого ж тапу, вже відірвана від сторінки.
       const path = e.composedPath();
@@ -109,12 +104,10 @@ function useNotesSelection(lanes: LaneView) {
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("click", onClickOutside);
     root.addEventListener("click", onClick);
-    root.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("click", onClickOutside);
       root.removeEventListener("click", onClick);
-      root.removeEventListener("keydown", onKeyDown);
     };
   }, [view, lanes]);
 
@@ -170,7 +163,7 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
 
   const one = !resizing && range ? pieces() : [];
   const palette = !resizing && one.length === 1;
-  const pickedViews = resizing ? [] : notes.filter((n) => picked.includes(n.note.id) && n.status === "visible" && !n.foreign);
+  const pickedViews = resizing ? [] : notes.filter((n) => picked.includes(n.note.id) && n.status === "visible");
   const visible = !!resizing || palette || pickedViews.length > 0;
 
   const apply = (color: string) => {

@@ -214,13 +214,12 @@ describe("меню позначки (NOTE-4, NOTE-37, NOTE-42, NOTE-43)", () => 
   });
 });
 
-describe("чужі примітки й числа у виборі очей (NOTE-15, NOTE-45)", () => {
-  it("others — ще й чужі, позначені foreign", () => {
+describe("якорі в правці й числа у виборі очей (NOTE-15, NOTE-45)", () => {
+  it("без адресатів (правка) — усі записи, чиї б не були; з адресатами — лише їхні", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "моя", ["Вова"]);
     note(net.A, 0, "words", 3, 9, "чужа", ["Оля"]);
-    const got = resolveNotes(net.A, ["Вова"], () => true, { others: true }).map((n) => [n.note.id, !!n.foreign]);
-    expect(got).toEqual([["моя", false], ["чужа", true]]);
+    expect(resolveNotes(net.A, null, () => true).map((n) => n.note.id)).toEqual(["моя", "чужа"]);
     expect(resolveNotes(net.A, ["Вова"], () => true).map((n) => n.note.id)).toEqual(["моя"]);
   });
 

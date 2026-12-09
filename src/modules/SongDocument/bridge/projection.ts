@@ -1,8 +1,9 @@
 /**
  * Проєкція: які рядки тексту моделі бачить конкретна людина. Вертикальний
  * редактор — лише текст (ADR-0013): рядок видимого дерева — один рядок
- * тексту; рядки акордів чи слів можна сховати, каркас (структурні примітки й
- * порожні рядки) видно завжди (`DISP-10`).
+ * тексту; у читанні рядки акордів чи слів можна сховати, каркас (структурні
+ * примітки й порожні рядки) видно завжди (`DISP-10`). Правка бачить усе
+ * (`MODE-30`), тож правити схований рядок неможливо в принципі.
  */
 import { Node } from "slate";
 import { isBuiltinKind, layout, songLanes, textLines, type Song, type TextLine } from "../model";
@@ -26,12 +27,6 @@ export const viewNode = (t: TextLine) => ({ type: "line", children: [{ text: t.t
 
 /** Видимі рядки тексту для поточних рядків моделі. */
 export const project = (s: ViewState) => s.lines.filter((t) => shownText(t, s.display));
-
-/** Чи видно (і можна правити) рядок тексту. Посеред команди модель змінюється — тож завжди свіжі рядки. */
-export function isTextShown(s: ViewState, tl: number) {
-  const t = textLines(s.song)[tl];
-  return !!t && shownText(t, s.display);
-}
 
 /** Чи видно доріжку рядка пісні: слова й акорди — їхній рядок тексту; додані доріжки вертикально не показуються. */
 export function isShown(song: Song, display: LaneDisplay, ln: number, lane: string) {

@@ -41,7 +41,7 @@ type Props = {
 export function StripNotes({ song, me, viewers, notes, steps, picked, select, pick, addDraft, dropDraft, edit = false, copy, className }: Props) {
   // Позначка, чию область зараз змінюють (`NOTE-43`): виділені кроки тоді — нова область.
   const [resizing, setResizing] = useState<string | null>(null);
-  const views = resizing ? [] : notes.filter((n) => picked.includes(n.note.id) && n.status === "visible" && !n.foreign);
+  const views = resizing ? [] : notes.filter((n) => picked.includes(n.note.id) && n.status === "visible");
   if (!resizing && !steps && !views.length) return null;
 
   const apply = (color: string) => {

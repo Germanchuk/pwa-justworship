@@ -50,18 +50,6 @@ describe("undo через мідлвер", () => {
     expect(A.view.selection?.anchor).toEqual({ path: [1, 0], offset: 11 });
   });
 
-  it("лише слова: Backspace на початку рядка, над яким схований рядок акордів, — нічого не склеює (`SONG-63`)", async () => {
-    const { net, A } = setup(WORDS, ALL);
-    at(A, 2, 0);
-    await tick();
-    Editor.deleteBackward(A.view);
-    await tick();
-    expect(doc(net.B).slice(1, 3)).toEqual([
-      "Am F       C   G / Ти святий, Господь",
-      "F    C      G     Am / Твоє світло серед ночі",
-    ]);
-  });
-
   it("моє undo не скасовує правок Германа", async () => {
     const { net, A, B } = setup(ALL, ALL);
     at(A, 2, 0);

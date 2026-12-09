@@ -3,14 +3,15 @@
  * дерево Slate поверх неї — рядки тексту, які людина вибрала бачити (ADR-0013).
  *
  * Режим — зі шляху (`SingleSong/mode.tsx`): читання — без contentEditable,
- * капо діє; правка — вміст і шапка. Примітки (виділення → палітра) і
- * динаміка (поки відкрита її панель) — в обох режимах. Особистий вибір
- * доріжок діє в усіх режимах (ADR-0006).
+ * капо, вибір доріжок і примітки (виділення → палітра, картки); правка —
+ * вміст і шапка, видно все, що править людина: обидві доріжки тексту
+ * (`MODE-30`) і замість приміток — сірі якорі (`NOTE-15`). Динаміка (поки
+ * відкрита її панель) — в обох режимах.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createEditor, Editor, NodeEntry, Range, Text, Transforms } from "slate";
 import { Editable, Slate, withReact } from "slate-react";
-import { useCanAnnotate, useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
+import { useCanAnnotate, useCanEditContent, useCapoApplies, useFiltersApply } from "#modules/SingleSong/mode";
 import { useConnectionStatus, useNotesViewers } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import {
@@ -18,7 +19,6 @@ import {
   readCapo,
   readHiddenLanes,
   readMeta,
-  readZoom,
   resolveNotes,
   resolvePlans,
   rowOfText,
@@ -31,7 +31,7 @@ import { Ctx, type EditorCtx } from "./context";
 import { DynamicsPalette } from "./dynamics/DynamicsPalette";
 import { useDynamicsPanel } from "./dynamics/panel";
 import { useStroke, type Brush } from "./dynamics/useStroke";
-import { FOREIGN_KEY, Leaf, NOTE_KEY } from "./elements/Leaf";
+import { Leaf, NOTE_KEY } from "./elements/Leaf";
 import { renderElement } from "./elements/renderElement";
 import { SongHeader } from "./header/SongHeader";
 import { LostNotes } from "./notes/LostNotes";
@@ -77,13 +77,15 @@ export function SongEditor({ songId }: { songId: string | number }) {
 function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const me = useCurrentUsername() ?? null;
   const canEdit = useCanEditContent();
-  const canAnnotate = useCanAnnotate();
+  // Примітки — лише в читанні: у правці вони сірі якорі без карток (`NOTE-15`).
+  const canAnnotate = useCanAnnotate() && !canEdit;
   const capoApplies = useCapoApplies();
+  const filtersApply = useFiltersApply();
   useDocVersion(song.doc); // шапка, примітки, особисте — перечитуються на кожну зміну
 
-  const hidden = me ? readHiddenLanes(song.doc, me) : [];
-  const zoom = me ? readZoom(song.doc, me) : undefined;
-  const display: LaneDisplay = { words: !hidden.includes("words"), chords: !hidden.includes("chords"), hidden, zoom };
+  // Сховати слова чи акорди можна лише в читанні: правка бачить усе, що править (`MODE-30`).
+  const hidden = me && filtersApply ? readHiddenLanes(song.doc, me) : [];
+  const display: LaneDisplay = { words: !hidden.includes("words"), chords: !hidden.includes("chords") };
   const lanes = useMemo(
     () => createLaneView(song, display, { base: () => withReact(createEditor()) }),
     // Видиме дерево створюється раз на документ; вибір доріжок міняє `setDisplay`.
@@ -98,7 +100,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   useLayoutEffect(() => {
     lanes.setDisplay(display);
     rerender((n) => n + 1);
-  }, [lanes, hidden.join(), zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lanes, display.words, display.chords]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = lanes.view;
 
   useSongSession(song);
@@ -114,9 +116,11 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const capo = me ? readCapo(song.doc, me) : { fret: 0, off: false };
   const activeCapo = capoApplies && !capo.off ? capo.fret : 0;
   // Чиїми очима — вибраних у «⋯ → Показ → Від іншого користувача» (за замовчуванням своїми).
-  // У правці — ще й чужі, сірим (`NOTE-15`): правка зачепить чужий якір.
+  // У правці — усі, чиї б не були, сірими якорями (`NOTE-15`): правка може їх зачепити.
   const viewers = useNotesViewers();
-  const notes = resolveNotes(song, viewers, lanes.isShown, { others: canEdit });
+  const marks = resolveNotes(song, canEdit ? null : viewers, lanes.isShown);
+  /** Примітки з картками, палітрою й меню — лише в читанні. */
+  const notes = canEdit ? [] : marks;
 
   // Поза правкою каретки немає — щоб після повернення не лишалось «привида».
   useEffect(() => {
@@ -124,12 +128,12 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   }, [view, canEdit]);
 
   // Позначене приміткою й «/» структурної примітки — декорації видимого дерева.
-  const ranges = notes.flatMap((n) => {
+  const ranges = marks.flatMap((n) => {
     if (n.status !== "visible" || !n.at || isTimeRange(n.note)) return [];
     const tl = textOfLane(song, n.at.line, n.lane);
     const anchor = tl >= 0 && lanes.toView({ line: tl, offset: n.at.from });
     const focus = tl >= 0 && lanes.toView({ line: tl, offset: n.at.to });
-    const mark = n.foreign ? { [FOREIGN_KEY + n.note.id]: true } : { [NOTE_KEY + n.note.id]: n.note.color };
+    const mark = canEdit ? { anchored: true } : { [NOTE_KEY + n.note.id]: n.note.color };
     return anchor && focus ? [{ anchor, focus, mark }] : [];
   });
   const rangesKey = JSON.stringify(ranges);

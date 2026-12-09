@@ -581,7 +581,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
   // Позначки приміток (свої, видимі) — по рядку й доріжці.
   const marksOf = new Map<string, NoteView[]>();
   notes.forEach((n) => {
-    if (n.status !== "visible" || !n.at || n.foreign) return;
+    if (n.status !== "visible" || !n.at) return;
     const k = `${n.line}\u0001${n.lane}`;
     const list = marksOf.get(k);
     if (list) list.push(n);
@@ -684,7 +684,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     });
     const shown = new Set(cols.filter((c) => !c.empty).map((c) => c.ln));
     const cards = notes.filter(
-      (n) => shown.has(n.line) && n.lane === id && n.status === "visible" && n.at && !n.foreign && (n.note.body || cardsEdit?.drafts.includes(n.note.id)),
+      (n) => shown.has(n.line) && n.lane === id && n.status === "visible" && n.at && (n.note.body || cardsEdit?.drafts.includes(n.note.id)),
     );
     items.push(<LaneCards key={`c${id}`} song={song} cards={cards} edit={cardsEdit} style={{ gridColumn: `2 / span ${cols.length}`, gridRow: cardsRow }} />);
   });

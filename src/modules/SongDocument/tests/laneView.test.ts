@@ -134,13 +134,6 @@ describe("Enter, Backspace, Delete — як у звичайному тексті
     expect(texts(net.B).slice(1, 3)).toEqual(["c:Am F       C   G", "w:Ти світло серед ночі"]);
   });
 
-  it("лише слова: виділення через схований рядок акордів — схований лишається, рядки не склеюються", () => {
-    const { net, A } = setup(WORDS, ALL);
-    Transforms.select(A.view, { anchor: { path: [1, 0], offset: 3 }, focus: { path: [2, 0], offset: 5 } });
-    deleteSelection(A);
-    expect(doc(net.B).slice(1, 3)).toEqual(["Am F       C   G / Ти ", "F    C      G     Am / світло серед ночі"]);
-  });
-
   it("лише акорди: друк в акорди; у порожньому рядку набрані акорди — рядок акордів", () => {
     const { net, A } = setup(CHORDS, ALL);
     at(A, 1, 0);

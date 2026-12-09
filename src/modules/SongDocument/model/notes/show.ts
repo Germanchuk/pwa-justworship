@@ -12,8 +12,6 @@ export type NoteView = {
   line: number;
   at: TextAt | null;
   status: "visible" | "hidden" | "lost";
-  /** Чужа — `audience` її не бачить; показується лише сірою підсвіткою в правці (`NOTE-15`). */
-  foreign?: true;
 };
 
 /**
@@ -34,25 +32,19 @@ function records(song: Song) {
 
 /**
  * Примітки пісні, які бачить `audience` (`marks.ts`), з поточними позначками. Схована —
- * коли схована її доріжка; втрачена — коли зникло все позначене. `others` — ще й
- * решту, позначених `foreign`.
+ * коли схована її доріжка; втрачена — коли зникло все позначене. `null` — усі
+ * записи, чиї б не були: правка показує їх сірими якорями (`NOTE-15`).
  */
-export function resolveNotes(
-  song: Song,
-  audience: Audience,
-  isShown: (line: number, lane: LaneType) => boolean,
-  { others = false } = {},
-): NoteView[] {
+export function resolveNotes(song: Song, audience: Audience | null, isShown: (line: number, lane: LaneType) => boolean): NoteView[] {
   const lines = layout(song);
   return records(song).flatMap(({ holder, owner, slot, note }): NoteView[] => {
-    const seen = canSee(note, audience);
-    if (!seen && !others) return [];
+    if (audience && !canSee(note, audience)) return [];
     const found = resolveRange(song, lines, owner, note, isTimeRange(note) ? undefined : slot);
     const lane = found?.lane ?? slot;
     const at = found && { line: found.line, from: found.from, to: found.to };
     const line = at?.line ?? Math.max(owner, 0);
     const status = !at ? "lost" : isShown(line, lane) ? "visible" : "hidden";
-    return [{ note, lane, holder, line, at, status, ...(seen ? {} : { foreign: true as const }) }];
+    return [{ note, lane, holder, line, at, status }];
   });
 }
 
