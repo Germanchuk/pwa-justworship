@@ -37,6 +37,7 @@ import { SongHeader } from "./header/SongHeader";
 import { LostNotes } from "./notes/LostNotes";
 import { NotesTools } from "./notes/NotesTools";
 import { Transport } from "./playback/Transport";
+import { AutoscrollFollow } from "../autoscroll/Autoscroll";
 import { RemovalWarning } from "./RemovalWarning";
 import { useDocVersion, useLinesDoc } from "./useLinesDoc";
 import { useSongSession } from "./useSongSession";
@@ -213,6 +214,8 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
         {painting && <DynamicsPalette brush={brush} setBrush={setBrush} />}
         {!simple && <Transport song={song} lanes={lanes} me={me} canEdit={canEdit} cursorLine={cursorLine} />}
         {canEdit && <RemovalWarning />}
+        {/* Автоскрол гурту: у читанні екран їде за ним (ADR-0012). */}
+        <AutoscrollFollow song={song} where="rows" />
       </div>
     </Ctx.Provider>
   );

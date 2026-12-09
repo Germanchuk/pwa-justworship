@@ -26,11 +26,12 @@ import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { barSpot } from "#layout/BottomBar/path";
-import { useCanAnnotate, useCanEditContent, useCapoApplies, useSetSongMode, useSongMode } from "#modules/SingleSong/mode";
+import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies, useSetSongMode, useSongMode } from "#modules/SingleSong/mode";
 import { MODES } from "#modules/SingleSong/components/SongControls/ModeSwitch/ModeSwitch";
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { readMeta, Song, songLanes } from "../../model";
+import { AutoscrollButton, AutoscrollFollow } from "../../autoscroll/Autoscroll";
 import { SongHeader } from "../header/SongHeader";
 import { Strip } from "./Strip";
 import { STRIP_BUTTON, StripTransport } from "./StripTransport";
@@ -49,9 +50,9 @@ const PAPER = "#f8f5eb";
 
 const HINT = {
   desktop:
-    "На ПК правляться задуми динаміки (клік по доріжці — новий задум, краї тягнуться, клік по тексту — коментар і колір), довжина рядка (на таймлайні) і піаніно — як у FL Studio: клік ставить ноту, протяг переносить, край — довжина, правий клік стирає. Слова, акорди й структуру — у вертикальному редакторі (⋯ → «Відкрити вертикальний редактор»).",
+    "На ПК правляться задуми динаміки (клік по доріжці — новий задум, краї тягнуться, клік по тексту — коментар і колір), довжина рядка (квадратик на початку рядка на таймлайні) і піаніно — як у FL Studio: клік ставить ноту, протяг переносить, край — довжина, правий клік стирає. Слова, акорди й структуру — у вертикальному редакторі (⋯ → «Відкрити вертикальний редактор»).",
   landscape:
-    "Лежачи правляться задуми динаміки (тап по доріжці — новий задум, краї тягнуться, тап по тексту — коментар і колір), довжина рядка (на таймлайні), таби (дошка справа) і піаніно: тап ставить ноту, тап по ноті стирає, протяг ноти переносить, край — довжина. Слова, акорди й структуру — у вертикальному редакторі (⋯ → «Відкрити вертикальний редактор»).",
+    "Лежачи правляться задуми динаміки (тап по доріжці — новий задум, краї тягнуться, тап по тексту — коментар і колір), довжина рядка (квадратик на початку рядка на таймлайні), таби (дошка справа) і піаніно: тап ставить ноту, тап по ноті стирає, протяг ноти переносить, край — довжина. Слова, акорди й структуру — у вертикальному редакторі (⋯ → «Відкрити вертикальний редактор»).",
 };
 
 export function StripSong({ song, format }: { song: Song; format: "desktop" | "landscape" }) {
@@ -60,6 +61,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
   const canEdit = useCanEditContent();
   const canAnnotate = useCanAnnotate();
   const capoApplies = useCapoApplies();
+  const reading = useCanPlay();
   const [metaOpen, setMetaOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const meta = readMeta(song.doc);
@@ -104,6 +106,8 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
         <div className="flex items-center gap-1.5">
           <StripTransport song={song} me={me} scroller={scroller} canEdit={canEdit} zoom={view.zoom} />
           <PlaybackControls />
+          {/* Автоскрол гурту — біля дрона, лише в читанні (`SCROLL-4`, `SCROLL-5`). */}
+          {reading && <AutoscrollButton song={song} where="strip" scroller={scroller} />}
         </div>
         <div className="flex min-w-0 items-center justify-end gap-1.5">
           <SongActions />
@@ -123,6 +127,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
         {/* Лежачи у правці — таби: дошка ладів справа (`StripCellEditor`). */}
         {phone && canEdit && tabsShown && <StripCellEditor song={song} me={me} scroller={scroller} paused={notesUi} clip={sel.clip} />}
         {/* Палітра й меню позначки на виділених кроках — панеллю справа. */}
+        <AutoscrollFollow song={song} where="strip" scroller={scroller} />
         {notesUi && me && (
           <div className="flex shrink-0 flex-col overflow-y-auto border-l border-stone-300 bg-[#f8f5eb] p-1.5">
             <StripNotes song={song} me={me} viewers={view.viewers} notes={view.notes} {...sel} edit={phone && canEdit} className={SMALL_ITEMS} />

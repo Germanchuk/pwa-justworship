@@ -5,6 +5,8 @@ import {useCanPlay} from "../../mode";
 import {ViewingAsTile} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {ModeSwitch} from "./ModeSwitch/ModeSwitch";
 import {PlaybackControls} from "./PlaybackControls";
+import {AutoscrollButton} from "#modules/SongDocument/autoscroll/Autoscroll";
+import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
 import {SongActions} from "./SongActions";
 import {SongMenuSlot} from "./menuSlot";
 import {useSongMenuOpen} from "./menuOpen";
@@ -23,6 +25,7 @@ import {useSongMenuOpen} from "./menuOpen";
  *
  *             [⋯]    ← дії з піснею (меню з підменю)
  *             [⏻]    ← кнопки режиму: дрон у читанні, у редагуванні нічого
+ *             [⌄⌄]   ← під дроном — автоскрол гурту (лише в читанні)
  *
  *             [В]    ← дивлюсь очима інших — видно й при закритому меню
  *             [🖍]   ← слот: палітра / меню позначки (`SongMenuSlot`)
@@ -57,5 +60,18 @@ export const SongControls = () => {
   );
 };
 
-/** Кнопки поточного режиму — плитки під «⋯»: дрон (`PLAY-2`) у читанні, у редагуванні нічого. */
-const ModeActions = () => (useCanPlay() ? <PlaybackControls /> : null);
+/**
+ * Кнопки поточного режиму — плитки під «⋯»: у читанні дрон (`PLAY-2`) і під
+ * ним автоскрол гурту (`SCROLL-4`), у редагуванні нічого.
+ */
+const ModeActions = () => {
+  const song = useActiveSong();
+  const canPlay = useCanPlay();
+  if (!canPlay) return null;
+  return (
+    <>
+      <PlaybackControls />
+      <AutoscrollButton song={song} where="rows" />
+    </>
+  );
+};
