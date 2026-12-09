@@ -47,9 +47,11 @@ import {
   LineAt,
   NoteView,
   readMeta,
+  replaceIn,
   resolvePlans,
   setLineLength,
   stepsPerBeat,
+  textLines,
   type PlanView,
   PIANO_ROWS,
   PIANO_TOP,
@@ -350,16 +352,58 @@ const PlanBlockCell = memo(function PlanBlockCell(props: BlockProps & { planKey:
   return <PlanBlock {...props} />;
 }, sameProps<BlockProps & { planKey: string }>("view", "span"));
 
-type TextCellProps = { col: number; row: number; closes: boolean; own: TextLook; others: TextLook[]; marks: NoteView[]; looksKey: string; marksKey: string };
+type TextCellProps = {
+  col: number;
+  row: number;
+  closes: boolean;
+  own: TextLook;
+  others: TextLook[];
+  marks: NoteView[];
+  looksKey: string;
+  marksKey: string;
+  song: Song;
+  /** Маркер рядка тексту, що стоїть за цим текстом, — у правці його слова чи акорди правляться тут (`SONG-130`); `null` — ні. */
+  target: Line | null;
+};
 /**
  * Текст доріжки рядка пливе за людиною вздовж свого рядка, як напис структурної
  * примітки (`SONG-98`). Усі текстові доріжки рядка — однакової ширини (невидимі
  * копії сусідніх), тож пливуть разом і акорди лишаються над своїми складами.
+ *
+ * У правці тап по словах чи акордах рядка — поле з його текстом на тому ж місці
+ * (`SONG-130`): Enter чи тап поза ним — записати, Esc — скасувати.
  */
-const TextCell = memo(function TextCell({ col, row, closes, own, others, marks }: TextCellProps) {
+const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, song, target }: TextCellProps) {
+  const [value, setValue] = useState<string | null>(null);
+  // Esc знімає поле, а браузер при цьому ще може кинути blur — тоді не записувати.
+  const cancelled = useRef(false);
+  if (value !== null && target)
+    return (
+      <div style={{ ...cellStyle(col, row, closes), ...NO_GROW, overflow: "visible", zIndex: 3 }}>
+        <input
+          autoFocus
+          value={value}
+          aria-label={own.lane === "words" ? "Слова рядка" : "Акорди рядка"}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={() => {
+            if (!cancelled.current) writeLineText(song, target, value);
+            setValue(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") {
+              cancelled.current = true;
+              e.currentTarget.blur();
+            }
+          }}
+          className="sticky rounded-sm px-1.5 outline outline-2 outline-blue-500"
+          style={{ ...textStyle(own), left: STRIP_GUTTER, width: `max(100%, ${value.length + 3}ch)`, background: PAPER }}
+        />
+      </div>
+    );
   return (
-    <div style={{ ...cellStyle(col, row, closes), ...NO_GROW }}>
-      <div data-strip-float="" className="sticky w-max whitespace-pre px-1.5" style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
+    <div style={{ ...cellStyle(col, row, closes), ...NO_GROW }} onClick={target ? () => ((cancelled.current = false), setValue(own.raw)) : undefined}>
+      <div data-strip-float="" className={cn("sticky w-max whitespace-pre px-1.5", target && "cursor-text")} style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
         {own.transposed ? own.shown : <Marked text={own.raw} marks={marks.filter((n) => !isTimeRange(n.note))} />}
         {others.map((t) => (
           <div key={t.lane} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={textStyle(t)}>
@@ -370,6 +414,31 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks }
     </div>
   );
 }, sameProps<TextCellProps>("own", "others", "marks"));
+
+/**
+ * Записати правку слів чи акордів зі смуги: рядок тексту знаходимо за маркером
+ * (поки правили, рядки могли зсунутись), пишемо лише різницю (`replaceIn`).
+ * Структурну примітку («/» на початку) тут не почати — як і в вертикальному
+ * редакторі не з непорожнього рядка (`slashAllowed`).
+ */
+function writeLineText(song: Song, target: Line, text: string) {
+  const ln = textLines(song).findIndex((t) => t.line === target);
+  if (ln < 0 || text.startsWith("/") || textLines(song)[ln].text === text) return;
+  song.doc.transact(() => replaceIn(song, ln, text));
+}
+
+/**
+ * Рядок тексту, що стоїть за словами чи акордами рядка пісні: акорди — перший
+ * рядок тексту, якщо він рядок акордів; слова — рядок слів пари чи сам рядок
+ * слів. Чого в тексті немає (рядок без акордів, давні акорди доріжкою) — `null`.
+ */
+function textTarget(song: Song, at: LineAt, lane: string): Line | null {
+  const first = textLines(song)[at.first];
+  if (!first) return null;
+  if (lane === "chords") return first.kind === "chords" ? first.line : null;
+  if (lane === "words") return at.texts === 2 ? textLines(song)[at.first + 1].line : first.kind === "words" ? first.line : null;
+  return null;
+}
 
 type StepsCellProps = {
   col: number;
@@ -743,6 +812,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
             marks={marks}
             looksKey={`${id}\u0002${all.map(textKey).join("\u0002")}`}
             marksKey={marksKey(marks)}
+            song={song}
+            target={ctx.edit && !own.transposed ? textTarget(song, c.at, id) : null}
           />,
         );
       } else items.push(<div key={`${id}:${col}`} style={{ ...cellStyle(col, row, closes(col)), background: PAPER }} />);
