@@ -1,8 +1,8 @@
 /** Спільний стан містка: модель, видиме дерево і як їхні рядки зараз зіставлені. */
 import * as Y from "yjs";
 import { Editor } from "slate";
-import type { LineAt, Song } from "../model";
-import type { LaneDisplay, Source } from "./projection";
+import type { Line, Song, TextLine } from "../model";
+import type { LaneDisplay } from "./projection";
 
 /** Походження правок цього учасника (для undo й щоб не відлунювати власний друк). */
 export const TYPING = Symbol("друк");
@@ -12,12 +12,12 @@ export type ViewState = {
   song: Song;
   /** Редактор Slate, який бачить і править користувач. */
   view: Editor;
-  /** Які доріжки людина вибрала бачити. */
+  /** Які рядки людина вибрала бачити. */
   display: LaneDisplay;
-  /** Рядки моделі на момент останньої звірки (між подіями Yjs — поточні). */
-  lines: LineAt[];
-  /** Рядки видимого дерева: який маркер і які доріжки. */
-  sources: Source[];
+  /** Рядки тексту моделі на момент останньої звірки (між подіями Yjs — поточні). */
+  lines: TextLine[];
+  /** Рядки видимого дерева — маркери рядків тексту, які людина бачить. */
+  sources: Line[];
   /** Видиме править сам місток — це не дія користувача. */
   syncing: boolean;
   undoManager: Y.UndoManager;

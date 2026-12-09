@@ -1,6 +1,6 @@
 /**
  * Редактор пісні: модель пісні (ADR-0007) у кімнаті `lines:<id>` і видиме
- * дерево Slate поверх неї — лише ті доріжки, які людина вибрала бачити.
+ * дерево Slate поверх неї — рядки тексту, які людина вибрала бачити (ADR-0013).
  *
  * Режим — зі шляху (`SingleSong/mode.tsx`): читання — без contentEditable,
  * капо діє; правка — вміст і шапка. Примітки (виділення → палітра) і
@@ -8,14 +8,12 @@
  * доріжок діє в усіх режимах (ADR-0006).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { createEditor, Editor, Node, NodeEntry, Range, Text, Transforms } from "slate";
-import { Editable, ReactEditor, Slate, withReact } from "slate-react";
+import { createEditor, Editor, NodeEntry, Range, Text, Transforms } from "slate";
+import { Editable, Slate, withReact } from "slate-react";
 import { useCanAnnotate, useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
 import { useConnectionStatus, useNotesViewers } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import {
-  allLanes,
-  isBuiltinKind,
   isTimeRange,
   readCapo,
   readHiddenLanes,
@@ -23,9 +21,11 @@ import {
   readZoom,
   resolveNotes,
   resolvePlans,
+  rowOfText,
   Song,
   updateNote,
 } from "../model";
+import { textOfLane } from "../model/notes/marks";
 import { createLaneView, type LaneDisplay } from "../bridge/laneView";
 import { Ctx, type EditorCtx } from "./context";
 import { DynamicsPalette } from "./dynamics/DynamicsPalette";
@@ -38,7 +38,6 @@ import { LostNotes } from "./notes/LostNotes";
 import { NotesTools } from "./notes/NotesTools";
 import { Transport } from "./playback/Transport";
 import { AutoscrollFollow } from "../autoscroll/Autoscroll";
-import { RemovalWarning } from "./RemovalWarning";
 import { useDocVersion, useLinesDoc } from "./useLinesDoc";
 import { useSongSession } from "./useSongSession";
 import { StripSong } from "./strip/StripSong";
@@ -71,9 +70,9 @@ export function SongEditor({ songId }: { songId: string | number }) {
 }
 
 /**
- * `simple` — телефон стоячи: лише слова й акорди (зі структурними примітками,
- * примітками й динамікою), без доданих доріжок і програвання; правка — за тими
- * самими правилами, що й зі схованими доріжками (`SONG-97`).
+ * Вертикальний редактор — лише текст: слова, акорди, структурні примітки
+ * (ADR-0013); додані доріжки — у смузі. `simple` — телефон стоячи: ще й без
+ * програвання (`SONG-97`).
  */
 function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const me = useCurrentUsername() ?? null;
@@ -82,8 +81,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const capoApplies = useCapoApplies();
   useDocVersion(song.doc); // шапка, примітки, особисте — перечитуються на кожну зміну
 
-  const personal = me ? readHiddenLanes(song.doc, me) : [];
-  const hidden = simple ? [...personal, ...allLanes(song.doc).flatMap((l) => (isBuiltinKind(l.kind) ? [] : [l.id]))] : personal;
+  const hidden = me ? readHiddenLanes(song.doc, me) : [];
   const zoom = me ? readZoom(song.doc, me) : undefined;
   const display: LaneDisplay = { words: !hidden.includes("words"), chords: !hidden.includes("chords"), hidden, zoom };
   const lanes = useMemo(
@@ -104,11 +102,6 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const view = lanes.view;
 
   useSongSession(song);
-
-  // Курсор-крок у клітинковій доріжці живе поза Slate — перемальовуватись на його рух.
-  const [, cellMoved] = useState(0);
-  useEffect(() => lanes.cells.listen(() => cellMoved((n) => n + 1)), [lanes]);
-  useEffect(() => lanes.removal.listen(() => cellMoved((n) => n + 1)), [lanes]);
 
   const [brush, setBrush] = useState<Brush>("calm");
   const stroke = useStroke(song, brush, lanes.paint, me);
@@ -131,11 +124,11 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   }, [view, canEdit]);
 
   // Позначене приміткою й «/» структурної примітки — декорації видимого дерева.
-  // Позначки на кроках клітинкових доріжок малює сама доріжка (`CellLane`).
   const ranges = notes.flatMap((n) => {
     if (n.status !== "visible" || !n.at || isTimeRange(n.note)) return [];
-    const anchor = lanes.toView({ line: n.at.line, lane: n.lane, offset: n.at.from });
-    const focus = lanes.toView({ line: n.at.line, lane: n.lane, offset: n.at.to });
+    const tl = textOfLane(song, n.at.line, n.lane);
+    const anchor = tl >= 0 && lanes.toView({ line: tl, offset: n.at.from });
+    const focus = tl >= 0 && lanes.toView({ line: tl, offset: n.at.to });
     const mark = n.foreign ? { [FOREIGN_KEY + n.note.id]: true } : { [NOTE_KEY + n.note.id]: n.note.color };
     return anchor && focus ? [{ anchor, focus, mark }] : [];
   });
@@ -143,8 +136,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const decorate = useCallback(
     ([node, path]: NodeEntry) => {
       if (!Text.isText(node)) return [];
-      const lane = (Node.parent(view, path) as unknown as { type: string }).type;
-      const slash = lane === "words" && node.text.startsWith("/") ? [{ anchor: { path, offset: 0 }, focus: { path, offset: 1 }, slash: true }] : [];
+      const slash = node.text.startsWith("/") ? [{ anchor: { path, offset: 0 }, focus: { path, offset: 1 }, slash: true }] : [];
       return [
         ...slash,
         ...ranges.flatMap((r) => {
@@ -184,7 +176,10 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
         <Slate
           editor={view}
           initialValue={view.children}
-          onChange={() => setCursorLine(view.selection ? lanes.modelLine(view.selection.anchor.path[0]) : null)}
+          onChange={() => {
+            const tl = view.selection ? lanes.modelLine(view.selection.anchor.path[0]) : -1;
+            setCursorLine(tl >= 0 ? rowOfText(song, tl) : null);
+          }}
         >
           <Editable
             className="slate-editable slate-editable--one-column outline-none pb-24"
@@ -193,11 +188,6 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
             renderLeaf={Leaf}
             decorate={decorate}
             onContextMenu={(e) => e.preventDefault()}
-            onKeyDown={(e) => {
-              if (!ReactEditor.hasEditableTarget(view, e.target)) return; // поле картки примітки
-              if (e.key === "Escape") lanes.removal.cancel();
-              if (lanes.cells.key(e)) e.preventDefault();
-            }}
           />
         </Slate>
         {canAnnotate && me && (
@@ -212,8 +202,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
           />
         )}
         {painting && <DynamicsPalette brush={brush} setBrush={setBrush} />}
-        {!simple && <Transport song={song} lanes={lanes} me={me} canEdit={canEdit} cursorLine={cursorLine} />}
-        {canEdit && <RemovalWarning />}
+        {!simple && <Transport song={song} me={me} canEdit={canEdit} cursorLine={cursorLine} />}
         {/* Автоскрол гурту: у читанні екран їде за ним (ADR-0012). */}
         <AutoscrollFollow song={song} where="rows" />
       </div>

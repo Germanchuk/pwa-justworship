@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { addNote, appendLines, chordsString, layout, readMeta, resolveNotes, songOf, writeMeta } from "../../model";
+import { addNote, appendLines, layout, readMeta, resolveNotes, songOf, writeMeta } from "../../model";
 import { transposeSong } from "./transposeSong";
 
 describe("зміна тональності гри (KEY-2, KEY-21)", () => {
@@ -13,7 +13,7 @@ describe("зміна тональності гри (KEY-2, KEY-21)", () => {
 
     transposeSong(song, "C", "D");
 
-    expect(chordsString(layout(song)[0].line)).toBe("| D . A . | Bm |");
+    expect(layout(song)[0].chords).toBe("| D . A . | Bm |");
     expect(readMeta(song.doc).key).toBe("D");
     const [note] = resolveNotes(song, ["Оля"], () => true);
     expect(note.at).toEqual({ line: 0, from: 6, to: 7 });
@@ -27,7 +27,7 @@ describe("зміна тональності гри (KEY-2, KEY-21)", () => {
 
     transposeSong(song, "C", "C#");
 
-    const text = chordsString(layout(song)[0].line);
+    const text = layout(song)[0].chords;
     const [note] = resolveNotes(song, ["Оля"], () => true);
     expect(text.slice(note.at!.from, note.at!.to)).toBe("F#   G#");
   });

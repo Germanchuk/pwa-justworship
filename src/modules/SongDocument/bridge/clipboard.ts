@@ -1,24 +1,18 @@
 /**
- * Що копіюється в буфер як простий текст: видимі доріжки виділеного, кожна —
- * окремим рядком (акорди над словами), як їх читає вставка (`rules/paste.ts`).
- * Без цього slate-react бере текст із DOM, де рядок — блок у блоці, і між
- * акордами й словами з'являється зайвий порожній рядок.
+ * Що копіюється в буфер як простий текст: виділене рядок за рядком
+ * (`SONG-70`), як його читає вставка (`rules/paste.ts`). Примітки й доріжки
+ * не копіюються.
  */
-import { Editor, Node, Path, Range } from "slate";
+import { Editor, Node, Range } from "slate";
 import type { ViewState } from "./state";
 
 type WithFragment = { setFragmentData?: (data: DataTransfer, origin?: string) => void };
 
-/**
- * Текст виділеного: доріжка за доріжкою, через перенос. Клітинкова доріжка
- * (атомний вузол) — уся, своїм текстом (`cellLines`; без нього — пропускається).
- */
-export function selectedText(view: Editor, cellLines?: (path: Path) => string[]): string | null {
+/** Текст виділеного: рядок за рядком, через перенос. */
+export function selectedText(view: Editor): string | null {
   const sel = view.selection;
   if (!sel || Range.isCollapsed(sel)) return null;
-  const isCells = (n: Node) => (n as unknown as { type: string }).type === "cells";
-  return Array.from(Editor.nodes(view, { at: sel, match: (n, path) => path.length === 2 && (!isCells(n) || !!cellLines) }), ([n, path]) => {
-    if (isCells(n)) return cellLines!(path).join("\n");
+  return Array.from(Editor.nodes(view, { at: sel, match: (_, path) => path.length === 1 }), ([, path]) => {
     const piece = Range.intersection(sel, Editor.range(view, path));
     if (!piece) return "";
     const [start, end] = Range.edges(piece);
@@ -27,13 +21,13 @@ export function selectedText(view: Editor, cellLines?: (path: Path) => string[])
 }
 
 /** Простий текст копіювання — з видимого дерева; решту (HTML, фрагмент Slate) лишає slate-react. */
-export function installCopy(s: ViewState, cellLines: (path: Path) => string[]) {
+export function installCopy(s: ViewState) {
   const view = s.view as typeof s.view & WithFragment;
   const { setFragmentData } = view;
   if (!setFragmentData) return; // редактор без slate-react (тести) — копіювати нікуди
   view.setFragmentData = (data, origin) => {
     setFragmentData(data, origin);
-    const text = selectedText(view, cellLines);
+    const text = selectedText(view);
     if (text !== null) data.setData("text/plain", text);
   };
 }

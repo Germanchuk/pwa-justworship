@@ -1,7 +1,7 @@
 /** Точні правки тексту з подій Yjs — у видиме дерево, без вгадування різниці. */
 import * as Y from "yjs";
 import { Node, Path } from "slate";
-import { laneText, Line, LineAt } from "../../model";
+import type { Line, TextLine } from "../../model";
 import type { ViewState } from "../state";
 
 type Delta = Y.YTextEvent["delta"];
@@ -11,45 +11,23 @@ const insertAt = (s: ViewState, path: Path, offset: number, text: string) =>
 const removeAt = (s: ViewState, path: Path, offset: number, length: number) =>
   s.view.apply({ type: "remove_text", path, offset, text: Node.string(Node.get(s.view, path)).slice(offset, offset + length) });
 
-/** Дельта тексту доріжки рядка (акорди, додана текстова) — у видиме як є. */
-export function applyLaneDelta(s: ViewState, target: Y.Text, delta: Delta) {
-  let vln = -1;
-  let vl = -1;
-  s.sources.some(({ line, lanes }, i) => {
-    const at = lanes.findIndex((lane) => lane !== "words" && laneText(line, lane) === target);
-    if (at >= 0) [vln, vl] = [i, at];
-    return at >= 0;
-  });
-  if (vl < 0) return; // доріжку цей учасник не бачить
-  const path: Path = [vln, vl, 0];
-  let offset = 0;
-  delta.forEach((d) => {
-    if (d.retain) offset += d.retain;
-    else if (typeof d.insert === "string") {
-      insertAt(s, path, offset, d.insert);
-      offset += d.insert.length;
-    } else if (d.delete) removeAt(s, path, offset, d.delete);
-  });
-}
-
 /**
- * Дельта тексту пісні — у слова видимих рядків. Дельта йде по всьому тексту:
- * старі місця — за рядками `before`, нові — за `s.lines`. Кожен рядок бере
- * свою частину: символ, що лишився в його словах, — пропустити; зник або
- * перейшов в інший рядок (Enter) — стерти; з'явився або перейшов сюди
- * (склеювання) — вставити.
+ * Дельта тексту пісні — у видимі рядки. Дельта йде по всьому тексту: старі
+ * місця — за рядками `before`, нові — за `s.lines`. Кожен рядок бере свою
+ * частину: символ, що лишився в його тексті, — пропустити; зник або перейшов
+ * в інший рядок (Enter) — стерти; з'явився або перейшов сюди (склеювання) —
+ * вставити.
  */
-export function applyWordsDelta(s: ViewState, delta: Delta, before: LineAt[], fresh: Set<unknown>) {
-  const byLine = (ls: LineAt[]) => new Map<Line, LineAt>(ls.map((l) => [l.line, l]));
+export function applyTextDelta(s: ViewState, delta: Delta, before: TextLine[], fresh: Set<unknown>) {
+  const byLine = (ls: TextLine[]) => new Map<Line, TextLine>(ls.map((l) => [l.line, l]));
   const [old, cur] = [byLine(before), byLine(s.lines)];
-  const span = (l: LineAt): [number, number] => [l.at + 1, l.at + 1 + l.words.length];
-  s.sources.forEach(({ line, lanes }, vln) => {
-    const vl = lanes.indexOf("words");
+  const span = (l: TextLine): [number, number] => [l.at + 1, l.at + 1 + l.text.length];
+  s.sources.forEach((line, vln) => {
     const [o0, n0] = [old.get(line), cur.get(line)];
-    if (vl < 0 || fresh.has(line) || !o0 || !n0) return;
+    if (fresh.has(line) || !o0 || !n0) return;
     const [was, now] = [span(o0), span(n0)];
-    const path: Path = [vln, vl, 0];
-    const words = n0.words;
+    const path: Path = [vln, 0];
+    const words = n0.text;
     let offset = 0; // у видимих словах рядка
     let o = 0; // у старому тексті пісні
     let n = 0; // у новому

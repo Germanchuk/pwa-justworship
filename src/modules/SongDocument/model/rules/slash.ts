@@ -1,17 +1,17 @@
 /** Друк із правилом «/»: структурна примітка починається лише в порожньому рядку. */
-import { lineAt, lineKind } from "../read";
+import { textLine } from "../read";
 import type { Pos, Song } from "../song";
 import { insertIn } from "../write";
 
 /**
- * `/` на початку слів (структурна примітка) — лише в порожньому рядку; перед
+ * `/` на початку рядка (структурна примітка) — лише в порожньому рядку; перед
  * `/` примітки нічого не вставити. Деінде `/` — звичайний символ (`D/F#`).
  */
 export function slashAllowed(song: Song, at: Pos, text: string) {
-  if (at.lane !== "words" || at.offset !== 0) return true;
-  const l = lineAt(song, at.line);
-  if (l.words.startsWith("/")) return false;
-  return !text.startsWith("/") || lineKind(l) === "empty";
+  if (at.offset !== 0) return true;
+  const l = textLine(song, at.line);
+  if (l.kind === "note") return false;
+  return !text.startsWith("/") || l.kind === "empty";
 }
 
 export function insertText(song: Song, at: Pos, text: string): Pos | null {

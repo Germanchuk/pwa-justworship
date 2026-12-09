@@ -6,12 +6,12 @@
  *   не грає:  [↻] [▶]
  *   грає:     [⌖] [↻] [70 %] [■]     ⌖ — «до голки», коли стеження вимкнулось
  *
- * Звідки грати: у правці — від курсора-кроку (чи з рядка курсора); у
+ * Звідки грати: у правці — з рядка курсора; у
  * читанні — з рядка, по полю якого тапнули (`mark.ts`), а без позначки — з
  * рядка в центрі екрана. Тап по полю під час гри — грати звідти.
  *
- * Повтор (↻) — перемикач, і до старту: з ним ▶ крутить виділені кроки, а без
- * них — рядок старту; тап по полю переносить коло туди; ■ повтору не знімає.
+ * Повтор (↻) — перемикач, і до старту: з ним ▶ крутить рядок старту; тап по
+ * полю переносить коло туди; ■ повтору не знімає.
  *
  * Голка — риска на кроках клітинкових доріжок рядка, що грає, і підсвічений
  * рядок. Її малює цикл кадрів прямо в DOM (React на кожен кадр — надто
@@ -24,8 +24,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { MENU_GROUP, MENU_GROUP_ITEM, MENU_TILE } from "#modules/SingleSong/components/SongControls/tile";
-import { CELL_KINDS, cellSpan, layout, readHiddenLanes, readMeta, readTempo, readZoom, scaleOf, songLanes, Song, writeTempo } from "../../model";
-import type { LaneView } from "../../bridge/laneView";
+import { CELL_KINDS, readHiddenLanes, readTempo, songLanes, Song, writeTempo } from "../../model";
 import { lanePlayer } from "../../playback/player";
 import { linePlan, nextLine, Span } from "../../playback/timeline";
 import { DYNAMICS_PANEL_BOTTOM } from "../dynamics/DynamicsPalette";
@@ -37,9 +36,9 @@ import { BAR_PX } from "../elements/stepGeometry";
 const TEMPOS = [50, 60, 70, 80, 90, 100];
 const PLAYING_CSS = ".song-row[data-playing] { background: rgba(250, 204, 21, 0.1); }";
 
-type Props = { song: Song; lanes: LaneView; me: string | null; canEdit: boolean; cursorLine: number | null };
+type Props = { song: Song; me: string | null; canEdit: boolean; cursorLine: number | null };
 
-export function Transport({ song, lanes, me, canEdit, cursorLine }: Props) {
+export function Transport({ song, me, canEdit, cursorLine }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const loop = useSyncExternalStore(lanePlayer.listen, lanePlayer.repeating);
   const painting = useDynamicsPanel();
@@ -65,27 +64,14 @@ export function Transport({ song, lanes, me, canEdit, cursorLine }: Props) {
 
   /** Звідки грати зараз (див. вище); рядок без часу — з наступного. */
   const startSpan = (): Span | null => {
-    const lines = layout(song);
-    const { timeSignature } = readMeta(song.doc);
-    const cell = canEdit ? lanes.cells.cursor() : null;
-    let line = 0;
-    let tick = 0;
-    if (cell) {
-      line = lines.findIndex((l) => l.line === cell.line);
-      tick = cellSpan(scaleOf(cell.kind, timeSignature, me ? readZoom(song.doc, me) : undefined), cell.at.step)[0];
-    } else if (canEdit && cursorLine !== null) line = cursorLine;
-    else line = getPlayMark() ?? centerLine();
+    const line = canEdit && cursorLine !== null ? cursorLine : (getPlayMark() ?? centerLine());
     const plan = line >= 0 ? linePlan(song, line, hidden()) : null;
-    if (plan && tick < plan.length) return { line, from: tick, to: plan.length };
+    if (plan && plan.length > 0) return { line, from: 0, to: plan.length };
     return nextLine(song, line, hidden()) ?? nextLine(song, -1, hidden());
   };
 
-  /** Виділені кроки як проміжок рядка; немає виділення — `null`. */
-  const selectionSpan = (): Span | null => {
-    const sel = lanes.cells.selection();
-    const line = sel ? layout(song).findIndex((l) => l.line === sel.line) : -1;
-    return sel && line >= 0 ? { line, from: sel.from, to: sel.to } : null;
-  };
+  /** Виділених кроків вертикально немає (доріжки — у смузі, ADR-0013). */
+  const selectionSpan = (): Span | null => null;
 
   const play = (from: Span | null, loop?: Span) => {
     if (!from) return;

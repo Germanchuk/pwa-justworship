@@ -1,10 +1,10 @@
 /**
- * Місток: видиме дерево Slate поверх моделі пісні (ADR-0007).
+ * Місток: видиме дерево Slate поверх моделі пісні (ADR-0007, ADR-0013).
  *
- * Модель (`1-model`) — єдине джерело правди. Видиме дерево — звичайний
- * редактор Slate, який бачить користувач: лише вибрані ним доріжки. Slate не
- * знає про сховане, тож навігація, виділення й видалення в ньому рідні, а
- * сховане не правиться.
+ * Модель (`model`) — єдине джерело правди. Видиме дерево — звичайний
+ * редактор Slate, який бачить користувач: рядки тексту, які він вибрав
+ * бачити. Slate не знає про сховане, тож навігація, виділення й видалення в
+ * ньому рідні, а сховане не правиться.
  *
  * Частини:
  *  - `projection.ts`  — що з моделі бачить ця людина;
@@ -21,42 +21,38 @@
 import * as Y from "yjs";
 import { createEditor, Editor, Point, Range } from "slate";
 import type { LaneType, Pos, Song } from "../model";
-import { cellText, installCells, type Cells } from "./cells";
 import { installCopy, selectedText } from "./clipboard";
 import { alignLines, rebuild } from "./from-model/align";
 import { observeModel } from "./from-model/observe";
 import { setupHistory } from "./history";
 import { indexOf, toModel, toView } from "./positions";
-import { isCellsNode, isShown, LaneDisplay, laneOfNode } from "./projection";
+import { isShown, isTextShown, LaneDisplay } from "./projection";
 import { COMMAND, quietly, TYPING, ViewState } from "./state";
-import { installCommands, type Removal } from "./to-model/commands";
+import { installCommands } from "./to-model/commands";
 import { installPaint, Paint } from "./to-model/paint";
 import { interceptTyping } from "./to-model/typing";
 
 export type { LaneDisplay } from "./projection";
-export { viewLanes } from "./projection";
 
 export type LaneView = {
   /** Редактор, який бачить і править користувач. */
   view: Editor;
   setDisplay: (display: LaneDisplay) => void;
-  /** Номер рядка моделі для рядка видимого (−1 — такого вже немає). */
+  /** Номер рядка тексту моделі для рядка видимого (−1 — такого вже немає). */
   modelLine: (vln: number) => number;
-  /** Чи видно (і можна правити) доріжку рядка моделі. */
+  /** Чи видно доріжку рядка пісні (`words` / `chords` — їхній рядок тексту). */
   isShown: (line: number, lane: LaneType) => boolean;
+  /** Чи видно (і можна правити) рядок тексту. */
+  isTextShown: (line: number) => boolean;
   toModel: (p: Point) => Pos;
   toView: (p: Pos) => Point | null;
-  /** Виділення видимого → шматки по доріжках у моделі (лише видиме). */
+  /** Виділення видимого → шматки по рядках тексту в моделі. */
   modelPieces: (r: Range) => { anchor: Pos; focus: Pos }[];
   /** Пофарбувати рядки динамікою (`null` — стерти) — один крок undo. */
   paint: Paint;
-  /** Зміна поза Slate (доріжки пісні) — одна транзакція, один крок undo. */
+  /** Зміна поза Slate (шапка, доріжки пісні) — одна транзакція, один крок undo. */
   change: (fn: () => void) => void;
-  /** Курсор у клітинкових доріжках (таби, кахон, прямокутники). */
-  cells: Cells;
-  /** Попередження перед видаленням рядка з вмістом доріжок. */
-  removal: Removal;
-  /** Текст виділеного, як його кладе в буфер копіювання (з клітинковими доріжками). */
+  /** Текст виділеного, як його кладе в буфер копіювання. */
   copyText: () => string | null;
   undoManager: Y.UndoManager;
   destroy: () => void;
@@ -74,18 +70,10 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
     // Задуми динаміки — у своїй мапі (`plans`): мазок — теж крок undo.
     undoManager: new Y.UndoManager([song.text, song.doc.getMap("lanes"), song.doc.getMap("plans")], { trackedOrigins: new Set([TYPING, COMMAND]) }),
   };
-  // Клітинкова доріжка — атомний вузол: курсор переходить через неї, виділення її захоплює, друкувати в неї не можна.
-  const { isVoid } = s.view;
-  s.view.isVoid = (el) => (el as unknown as { type: string }).type === "cells" || isVoid(el);
   const history = setupHistory(s);
   interceptTyping(s, history);
-  const cells = installCells(s, history);
-  const removal = installCommands(s, history, cells);
-  const cellLines = (path: number[]) => {
-    const node = Editor.node(s.view, path)[0];
-    return cellText(s, s.sources[path[0]].line, laneOfNode(node));
-  };
-  installCopy(s, cellLines);
+  installCommands(s, history);
+  installCopy(s);
   const paint = installPaint(s, history);
   const unobserve = observeModel(s);
   rebuild(s);
@@ -96,14 +84,13 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
       s.display = next;
       quietly(s, () => alignLines(s));
     },
-    modelLine: (vln) => (s.sources[vln] ? indexOf(s, s.sources[vln].line) : -1),
-    isShown: (ln, lane) => isShown(s, ln, lane),
+    modelLine: (vln) => (s.sources[vln] ? indexOf(s, s.sources[vln]) : -1),
+    isShown: (ln, lane) => isShown(song, s.display, ln, lane),
+    isTextShown: (ln) => isTextShown(s, ln),
     toModel: (p) => toModel(s, p),
     toView: (p) => toView(s, p),
     modelPieces: (r) =>
-      Array.from(Editor.nodes(s.view, { at: r, match: (n, path) => path.length === 2 && !isCellsNode(n) }), ([, path]) =>
-        Range.intersection(r, Editor.range(s.view, path)),
-      )
+      Array.from(Editor.nodes(s.view, { at: r, match: (_, path) => path.length === 1 }), ([, path]) => Range.intersection(r, Editor.range(s.view, path)))
         .filter((piece): piece is Range => !!piece && Range.isExpanded(piece))
         .map((piece) => ({ anchor: toModel(s, piece.anchor), focus: toModel(s, piece.focus) })),
     paint,
@@ -114,9 +101,7 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
       s.undoManager.stopCapturing();
       history.after();
     },
-    cells,
-    removal,
-    copyText: () => selectedText(s.view, cellLines),
+    copyText: () => selectedText(s.view),
     undoManager: s.undoManager,
     destroy: () => {
       unobserve();

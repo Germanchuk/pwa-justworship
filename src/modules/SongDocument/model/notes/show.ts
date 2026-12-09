@@ -1,7 +1,7 @@
 /** Примітки для показу: над яким рядком картка, що зараз позначено, чи видно. */
-import { cellSlotsOf, layout, textSlotsOf } from "../read";
+import { cellSlotsOf, layout, rowOfText, textLines, textSlotsOf } from "../read";
 import type { LaneType, Line, Song } from "../song";
-import { ALL, Audience, canSee, NoteRecord, notesOf, resolveRange, TextAt } from "./marks";
+import { ALL, Audience, canSee, isTimeRange, NoteRecord, notesOf, resolveRange, TextAt } from "./marks";
 
 export type NoteView = {
   note: NoteRecord;
@@ -16,13 +16,20 @@ export type NoteView = {
   foreign?: true;
 };
 
-/** Усі записи приміток пісні: рядок запису, доріжка, запис. */
+/**
+ * Усі записи приміток пісні: маркер запису, рядок пісні, де він лежить
+ * (−1 — маркер не головний, клітинки його не видно), слот, запис. Примітки
+ * давнього слота акордів (до ADR-0013) не читаються — їх переносить скрипт.
+ */
 function records(song: Song) {
-  return layout(song).flatMap((l, owner) =>
-    [...textSlotsOf(l.line), ...cellSlotsOf(l.line), "words"].flatMap((lane) =>
-      Array.from(notesOf(l.line, lane)?.values() ?? []).map((note) => ({ owner, lane, note })),
-    ),
-  );
+  const rows = layout(song);
+  return textLines(song).flatMap((t, tl) => {
+    const head = rows.findIndex((r) => r.line === t.line);
+    const owner = head >= 0 ? head : rowOfText(song, tl);
+    return [...textSlotsOf(t.line).filter((id) => id !== "chords"), ...cellSlotsOf(t.line), "words"].flatMap((slot) =>
+      Array.from(notesOf(t.line, slot)?.values() ?? []).map((note) => ({ holder: t.line, owner: slot === "words" ? owner : head, slot, note })),
+    );
+  });
 }
 
 /**
@@ -37,13 +44,15 @@ export function resolveNotes(
   { others = false } = {},
 ): NoteView[] {
   const lines = layout(song);
-  return records(song).flatMap(({ owner, lane, note }): NoteView[] => {
+  return records(song).flatMap(({ holder, owner, slot, note }): NoteView[] => {
     const seen = canSee(note, audience);
     if (!seen && !others) return [];
-    const at = resolveRange(song, lines, owner, lane, note);
-    const line = at?.line ?? owner;
+    const found = resolveRange(song, lines, owner, note, isTimeRange(note) ? undefined : slot);
+    const lane = found?.lane ?? slot;
+    const at = found && { line: found.line, from: found.from, to: found.to };
+    const line = at?.line ?? Math.max(owner, 0);
     const status = !at ? "lost" : isShown(line, lane) ? "visible" : "hidden";
-    return [{ note, lane, holder: lines[owner].line, line, at, status, ...(seen ? {} : { foreign: true as const }) }];
+    return [{ note, lane, holder, line, at, status, ...(seen ? {} : { foreign: true as const }) }];
   });
 }
 

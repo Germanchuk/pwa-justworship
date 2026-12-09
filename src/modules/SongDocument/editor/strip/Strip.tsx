@@ -594,7 +594,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     let out = looksOf.get(c.ln);
     if (!out) {
       out = textLanes.map((lane): TextLook => {
-        const raw = lane === "words" ? c.at.words : (laneText(c.at.line, lane)?.toString() ?? "");
+        const raw = lane === "words" ? c.at.words : lane === "chords" ? c.at.chords : (laneText(c.at.line, lane)?.toString() ?? "");
         const transposed = lane === "chords" && capo > 0;
         return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : raw, transposed };
       });

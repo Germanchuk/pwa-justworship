@@ -23,7 +23,7 @@ const step = (h: LaneView) => h.undoManager.stopCapturing();
 describe("undo через мідлвер", () => {
   it("друк → undo → redo", async () => {
     const { net, A } = setup(ALL, ALL);
-    at(A, 1, 1, 18);
+    at(A, 2, 18);
     Editor.insertText(A.view, "!");
     await tick();
     undo(A);
@@ -36,7 +36,7 @@ describe("undo через мідлвер", () => {
 
   it("Enter посеред рядка → undo — рядок цілий, курсор там, де був до Enter", async () => {
     const { net, A } = setup(WORDS, ALL);
-    at(A, 1, 0, 11);
+    at(A, 1, 11);
     await tick();
     Editor.insertBreak(A.view);
     await tick();
@@ -47,17 +47,14 @@ describe("undo через мідлвер", () => {
       "Am F       C   G / Ti святий, Господь".replace("Ti", "Ти"),
       "F    C      G     Am / Твоє світло серед ночі",
     ]);
-    expect(A.view.selection?.anchor).toEqual({ path: [1, 0, 0], offset: 11 });
+    expect(A.view.selection?.anchor).toEqual({ path: [1, 0], offset: 11 });
   });
 
-  it("лише слова: склеїв рядки (сховані акорди дописались) → undo — акорди другого рядка повернулись на місце", async () => {
+  it("лише слова: Backspace на початку рядка, над яким схований рядок акордів, — нічого не склеює (`SONG-63`)", async () => {
     const { net, A } = setup(WORDS, ALL);
-    at(A, 2, 0, 0);
+    at(A, 2, 0);
     await tick();
     Editor.deleteBackward(A.view);
-    await tick();
-    step(A);
-    undo(A);
     await tick();
     expect(doc(net.B).slice(1, 3)).toEqual([
       "Am F       C   G / Ти святий, Господь",
@@ -67,11 +64,11 @@ describe("undo через мідлвер", () => {
 
   it("моє undo не скасовує правок Германа", async () => {
     const { net, A, B } = setup(ALL, ALL);
-    at(A, 1, 1, 0);
+    at(A, 2, 0);
     Editor.insertText(A.view, "О, ");
     await tick();
     step(A);
-    at(B, 2, 1, 22);
+    at(B, 4, 22);
     Editor.insertText(B.view, "!");
     await tick();
     undo(A);
@@ -86,7 +83,7 @@ describe("undo через мідлвер", () => {
 describe("кроки історії", () => {
   it("Enter, а одразу за ним друк — два окремі кроки undo", async () => {
     const { net, A } = setup(WORDS, ALL);
-    at(A, 1, 0, 11);
+    at(A, 1, 11);
     await tick();
     Editor.insertBreak(A.view);
     await tick();
@@ -104,28 +101,28 @@ describe("кроки історії", () => {
 describe("одночасна правка тексту", () => {
   it("онлайн, той самий рядок: Оля пише на початку, Герман у кінці — обидва; курсор Олі на своєму місці", () => {
     const { net, A, B } = setup(ALL, ALL);
-    at(A, 1, 1, 0);
+    at(A, 2, 0);
     Editor.insertText(A.view, "О, ");
-    at(B, 1, 1, 21);
+    at(B, 2, 21);
     Editor.insertText(B.view, "!");
     expect(doc(net.A)[1]).toBe("Am F       C   G / О, Ти святий, Господь!");
-    expect(A.view.selection?.anchor).toEqual({ path: [1, 1, 0], offset: 3 });
+    expect(A.view.selection?.anchor).toEqual({ path: [2, 0], offset: 3 });
   });
 
   it("Герман пише перед курсором Олі в тому самому рядку — курсор Олі зсувається разом з текстом", () => {
     const { A, B } = setup(ALL, ALL);
-    at(A, 1, 1, 5);
-    at(B, 1, 1, 0);
+    at(A, 2, 5);
+    at(B, 2, 0);
     Editor.insertText(B.view, "О, ");
-    expect(A.view.selection?.anchor).toEqual({ path: [1, 1, 0], offset: 8 });
+    expect(A.view.selection?.anchor).toEqual({ path: [2, 0], offset: 8 });
   });
 
   it("без мережі: Оля вписує слово всередину «Господь», Герман стирає «Господь» — вписане Олею лишається", () => {
     const { net, A, B } = setup(ALL, ALL);
     net.unlink();
-    at(A, 1, 1, 14);
+    at(A, 2, 14);
     Editor.insertText(A.view, "Х");
-    Transforms.select(B.view, { anchor: { path: [1, 1, 0], offset: 11 }, focus: { path: [1, 1, 0], offset: 18 } });
+    Transforms.select(B.view, { anchor: { path: [2, 0], offset: 11 }, focus: { path: [2, 0], offset: 18 } });
     Editor.deleteFragment(B.view);
     net.link();
     expect(doc(net.A)[1]).toBe("Am F       C   G / Ти святий, Х");
@@ -135,42 +132,42 @@ describe("одночасна правка тексту", () => {
   it("без мережі: обоє пишуть в одну точку — обидві вставки, однаковий порядок в обох", () => {
     const { net, A, B } = setup(ALL, ALL);
     net.unlink();
-    at(A, 1, 0, 0);
-    Editor.insertText(A.view, "X ");
-    at(B, 1, 0, 0);
-    Editor.insertText(B.view, "Y ");
+    at(A, 1, 0);
+    Editor.insertText(A.view, "E ");
+    at(B, 1, 0);
+    Editor.insertText(B.view, "D ");
     net.link();
     expect(doc(net.A)).toEqual(doc(net.B));
-    expect(["X Y Am F       C   G", "Y X Am F       C   G"]).toContain(doc(net.A)[1].split(" / ")[0]);
+    expect(["E D Am F       C   G", "D E Am F       C   G"]).toContain(doc(net.A)[1].split(" / ")[0]);
   });
 });
 
 describe("курсор в історії (як у withYHistory)", () => {
   it("redo повертає курсор туди, де він був після правки", async () => {
     const { A } = setup(WORDS, ALL);
-    at(A, 1, 0, 11);
+    at(A, 1, 11);
     await tick();
     Editor.insertBreak(A.view);
     await tick();
     undo(A);
     await tick();
-    expect(A.view.selection?.anchor).toEqual({ path: [1, 0, 0], offset: 11 });
+    expect(A.view.selection?.anchor).toEqual({ path: [1, 0], offset: 11 });
     redo(A);
     await tick();
-    expect(A.view.selection?.anchor).toEqual({ path: [2, 0, 0], offset: 0 });
+    expect(A.view.selection?.anchor).toEqual({ path: [2, 0], offset: 0 });
   });
 
   it("курсор у кінці рядка тримається рядка: чужий Enter у кінці не переносить його в новий рядок", async () => {
     const { net, A, B } = setup(WORDS, ALL);
-    at(A, 1, 0, 18);
+    at(A, 1, 18);
     Editor.insertText(A.view, "!");
     await tick();
-    at(B, 1, 1, 19);
+    at(B, 2, 19);
     Editor.insertBreak(B.view); // новий порожній рядок під «…Господь!»
     await tick();
     undo(A);
     await tick();
     expect(doc(net.A).slice(1, 3)).toEqual(["Am F       C   G / Ти святий, Господь", " / "]);
-    expect(A.view.selection?.anchor).toEqual({ path: [1, 0, 0], offset: 18 });
+    expect(A.view.selection?.anchor).toEqual({ path: [1, 0], offset: 18 });
   });
 });

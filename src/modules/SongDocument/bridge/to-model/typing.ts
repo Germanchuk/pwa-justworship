@@ -22,7 +22,7 @@ export function interceptTyping(s: ViewState, history: History) {
       apply(op);
       song.doc.transact(() => {
         if (op.type === "insert_text") insertIn(song, at, op.text);
-        else eraseIn(song, at.line, at.lane, at.offset, at.offset + op.text.length);
+        else eraseIn(song, at.line, at.offset, at.offset + op.text.length);
       }, TYPING);
       history.after();
       return;

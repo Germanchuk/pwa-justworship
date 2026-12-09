@@ -1,4 +1,4 @@
-/** Клітинкові доріжки (ADR-0008): сітка, текст ↔ клітинки, друк за синтаксисом, такти, склеювання, вставка. */
+/** Клітинкові доріжки (ADR-0008): сітка, текст ↔ клітинки, друк за синтаксисом, такти. Правляться лише в смузі (ADR-0013). */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { change, makePair } from "./harness";
@@ -30,10 +30,7 @@ import {
   CellAt,
   CellKind,
   eraseCell,
-  insertPlainText,
-  layout,
   linesOf,
-  mergeLine,
   parseCells,
   readZoom,
   resolveNotes,
@@ -47,7 +44,6 @@ import {
   upgradeCajon,
   upgradeGrid,
   placeCells,
-  writeMeta,
   writeZoom,
 } from "../model";
 
@@ -295,82 +291,6 @@ describe("прямокутники", () => {
   });
 });
 
-describe("склеювання рядків", () => {
-  it("клітинки другого рядка дописуються після тактів першого", () => {
-    const { net, id, type } = withLane("cajon");
-    type("B", 0, { step: 0, string: 0 });
-    type("T", 0, { step: 4, string: 0 });
-    type("B", 1, { step: 1, string: 0 });
-    type("T", 1, { step: 2, string: 0 });
-    change(net.A, () => mergeLine(net.A, 1));
-    expect(layout(net.B).map((l) => l.words)).toEqual(["Ти святийГосподь"]);
-    expect(text(net.B, 0, id, "cajon")).toEqual(cajon(2, { B: [0, 17], T: [4, 18] }));
-    expect(lineLength(linesOf(net.B)[0], "4/4")).toBe(16);
-  });
-
-  it("перший рядок з неповним тактом — другий дописується одразу після нього; довжина — сума", () => {
-    const { net, id, type } = withLane("cajon");
-    lengthTo(net.A, 0, 12); // такт і половина
-    type("B", 0, { step: 0, string: 0 });
-    type("T", 1, { step: 0, string: 0 });
-    change(net.A, () => mergeLine(net.A, 1));
-    expect(lineLength(linesOf(net.B)[0], "4/4")).toBe(20); // два такти й половина
-    const [B, T] = text(net.B, 0, id, "cajon");
-    expect(B).toBe(`B|o${d(15)}|${d(16)}|${d(8)}|`);
-    expect(T).toBe(`T|${d(16)}|${d(8)}o${d(7)}|${d(8)}|`);
-  });
-
-  it("вставка тактів з буфера подовжує рядок під них", () => {
-    const { net, id } = withLane("cajon", [{ words: "" }]);
-    change(net.A, () => insertPlainText(net.A, { line: 0, lane: "words", offset: 0 }, [...cajon(2, { B: [0, 16] }), "Ти"].join("\n")));
-    expect(lineLength(linesOf(net.B)[0], "4/4")).toBe(16);
-    expect(text(net.B, 0, id, "cajon")).toEqual(cajon(2, { B: [0, 16] }));
-  });
-});
-
-describe("вставка розпізнає доріжки і збирає їх у рядок", () => {
-  const TAB = [tabLine("e"), tabLine("B", [6, "1"]), tabLine("G", [4, "0"]), tabLine("D", [2, "2"]), tabLine("A", [0, "3"]), tabLine("E")];
-  const CAJON = cajon(1, { B: [0, 4], T: [2, 6], H: [7], M: [12] });
-
-  it("таби, кахон, акорди й слова → один рядок пісні; наступні таби — новий рядок", () => {
-    const { net, id: tab } = withLane("tab", [{ words: "" }]);
-    let lane = "";
-    change(net.A, () => (lane = addLane(net.A, "cajon", linesOf(net.A))));
-    const pasted = [...TAB, ...CAJON, "C       G", "Ти святий", ...TAB, "Господь"].join("\n");
-    change(net.A, () => insertPlainText(net.A, { line: 0, lane: "words", offset: 0 }, pasted));
-    expect(layout(net.B).map((l) => l.words)).toEqual(["Ти святий", "Господь"]);
-    expect(text(net.B, 0, tab, "tab")).toEqual(TAB);
-    expect(text(net.B, 0, lane, "cajon")).toEqual(CAJON);
-    expect(text(net.B, 1, tab, "tab")).toEqual(TAB);
-    expect(text(net.B, 1, lane, "cajon")).toEqual(cajon(1));
-  });
-
-  it("дві доріжки табів — перші таби групи в першу, другі — в другу", () => {
-    const { net, id: t1 } = withLane("tab", [{ words: "" }]);
-    let t2 = "";
-    change(net.A, () => (t2 = addLane(net.A, "tab", linesOf(net.A))));
-    const solo = TAB.map((l) => l.replace("1", "5"));
-    change(net.A, () => insertPlainText(net.A, { line: 0, lane: "words", offset: 0 }, [...TAB, ...solo, "Алилуя"].join("\n")));
-    expect(layout(net.B).map((l) => l.words)).toEqual(["Алилуя"]);
-    expect(text(net.B, 0, t1, "tab")).toEqual(TAB);
-    expect(text(net.B, 0, t2, "tab")).toEqual(solo);
-  });
-
-  it("таби, для яких у пісні немає доріжки, лишаються словами", () => {
-    const net = makePair([{ words: "" }]);
-    change(net.A, () => insertPlainText(net.A, { line: 0, lane: "words", offset: 0 }, TAB.slice(0, 2).join("\n")));
-    expect(layout(net.B).map((l) => l.words)).toEqual(TAB.slice(0, 2));
-  });
-
-  it("розмір 6/8 — 12 кроків у такті", () => {
-    const { net, id } = withLane("cajon", [{ words: "" }]);
-    change(net.A, () => writeMeta(net.A.doc, { timeSignature: "6/8" }));
-    const bar = `|B--T--${d(6)}|`;
-    change(net.A, () => insertPlainText(net.A, { line: 0, lane: "words", offset: 0 }, `${bar}\nТи`));
-    expect(text(net.B, 0, id, "cajon", sc("cajon", 16, "6/8"), "6/8")).toEqual(cajon(1, { B: [0], T: [3] }, 12));
-  });
-});
-
 describe("запис у тіках, показ у масштабі людини", () => {
   it("масштаб: комірок у такті і тіків на комірку; тріолі — точно", () => {
     expect([16, 32, 64, 128, 12, 24, 48].map((z) => sc("tab", z)).map(({ cells, tick }) => [cells, tick])).toEqual([
@@ -471,13 +391,6 @@ describe("запис у тіках, показ у масштабі людини"
     expect(text(net.B, 0, id, "tab", sc("tab", 12))[0]).toBe(`e|-2${d(10)}|`);
   });
 
-  it("вставка розбирає текст у масштабі того, хто вставляє", () => {
-    const { net, id } = withLane("cajon", [{ words: "" }]);
-    const bars32 = cajon(1, { B: [0, 1] }, 32);
-    change(net.A, () => insertPlainText(net.A, { line: 0, lane: "words", offset: 0 }, [...bars32, "Ти"].join("\n"), 32));
-    expect(cellsJSON(net.B, 0, id)).toEqual({ "1.1/1": "o", "1.13/1": "o" });
-  });
-
   it("масштаб — особистий, як капо: за ніком у пісні, за замовчуванням 1/16", () => {
     const { net } = withLane("tab");
     expect(readZoom(net.B.doc, "Оля")).toBe(16);
@@ -516,16 +429,6 @@ describe("примітки на кроках — проміжок часу ря�
     noteOn(net.A, 0, id, "tab", 2, 4); // кроки 2–3 у 1/16
     expect(shown(net.B)).toEqual([{ status: "visible", line: 0, at: { line: 0, from: 48, to: 96 }, quote: "3 5" }]);
     expect([cellSpan(sc("tab", 32), 4)[0], cellSpan(sc("tab", 32), 7)[1]]).toEqual([48, 96]); // у 1/32 — кроки 4–7
-  });
-
-  it("склеювання зсуває примітки другого рядка разом із клітинками", () => {
-    const { net, id, type } = withLane("cajon");
-    lengthTo(net.A, 0, 12); // такт і половина
-    type("B", 1, { step: 1, string: 0 });
-    noteOn(net.A, 1, id, "cajon", 1, 2);
-    change(net.A, () => mergeLine(net.A, 1));
-    // Другий рядок почався з 12-ї вісімки: 12 · 48 тіків; крок 1 — ще 24.
-    expect(shown(net.B)).toEqual([{ status: "visible", line: 0, at: { line: 0, from: 600, to: 624 }, quote: "B" }]);
   });
 
   it("укоротили рядок — позначене за кінцем сховане (втрачене), подовжили — повернулось", () => {

@@ -1,14 +1,15 @@
 /**
- * Примітки на доріжці рядка: позначки слів — позиції в спільному тексті
- * пісні, тож при Enter і склеюванні переїжджає лише запис. Акорди — у рядку
- * акордів свого рядка. `expect` фіксує те, ЩО Є.
+ * Примітки до тексту: запис — на маркері свого рядка тексту, позначка —
+ * позиції в спільному тексті пісні, тож при Enter і склеюванні переїжджає
+ * лише запис. Назовні адресуються рядком пісні й доріжкою (`words` /
+ * `chords`). `expect` фіксує те, ЩО Є.
  */
 import { describe, expect, it } from "vitest";
 import { Editor } from "slate";
 import { change } from "./harness";
 import { LaneView } from "../bridge/laneView";
-import { addNote, ALL, LaneType, linesOf, moveNoteTo, noteCounts, notesOf, removeNote, resolveNotes, Song, updateNote } from "../model";
-import { at, setup, confirmed } from "./testKit";
+import { addNote, ALL, LaneType, moveNoteTo, noteCounts, notesOf, removeNote, resolveNotes, Song, textLine, textOfLane, updateNote } from "../model";
+import { at, setup } from "./testKit";
 
 const SONG = [
   //       0123456789012345678
@@ -27,18 +28,20 @@ const notes = (song: Song, audience: string[] = []) =>
     at: n.at ? `${n.lane}@${n.at.line}:${n.at.from}-${n.at.to}` : `${n.lane}@${n.line}:втрачено`,
   }));
 
-// З показом «усе» у відрізку доріжки у видимому: 0 — акорди, 1 — слова.
-const enter = (h: LaneView, ln: number, offset: number) => {
-  at(h, ln, 1, offset);
+/** Маркер, що несе записи доріжки `lane` рядка пісні `ln`. */
+const holder = (song: Song, ln: number, lane: LaneType) => textLine(song, textOfLane(song, ln, lane)).line;
+
+// З показом «усе» видиме — рядки тексту: 0 — акорди першого рядка, 1 — його слова, 2, 3 — другого.
+const enter = (h: LaneView, tl: number, offset: number) => {
+  at(h, tl, offset);
   Editor.insertBreak(h.view);
 };
-const backspace = (h: LaneView, ln: number) => {
-  at(h, ln, 1, 0);
+const backspace = (h: LaneView, tl: number) => {
+  at(h, tl, 0);
   Editor.deleteBackward(h.view);
-  confirmed(h); // склеювання двох непорожніх — з підтвердженням (SONG-92)
 };
-const type = (h: LaneView, ln: number, lane: number, offset: number, text: string) => {
-  at(h, ln, lane, offset);
+const type = (h: LaneView, tl: number, offset: number, text: string) => {
+  at(h, tl, offset);
   Editor.insertText(h.view, text);
 };
 
@@ -46,64 +49,72 @@ describe("примітки при Enter і склеюванні", () => {
   it("примітка на хвості слів переїжджає з ним у новий рядок", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "words", 11, 18, "тихо"); // «Господь»
-    enter(A, 0, 11);
+    enter(A, 1, 11);
     expect(notes(net.B)).toEqual([{ id: "тихо", status: "visible", at: "words@1:0-7" }]);
-    expect(notesOf(linesOf(net.B)[1], "words").has("тихо")).toBe(true);
+    expect(notesOf(holder(net.B, 1, "words"), "words").has("тихо")).toBe(true);
   });
 
   it("примітка на голові слів лишається на першій частині", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "сильно"); // «Ти»
-    enter(A, 0, 11);
+    enter(A, 1, 11);
     expect(notes(net.B)).toEqual([{ id: "сильно", status: "visible", at: "words@0:0-2" }]);
   });
 
   it("примітка акордів при Enter лишається на першій частині", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "chords", 12, 16, "акорд"); // «C   »
-    enter(A, 0, 3);
+    enter(A, 1, 3);
     expect(notes(net.B)).toEqual([{ id: "акорд", status: "visible", at: "chords@0:12-16" }]);
   });
 
   it("Enter посеред позначеного — позначка лишається першій частині й закінчується на розрізі", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "words", 3, 18, "фраза"); // «святий, Господь»
-    enter(A, 0, 11);
+    enter(A, 1, 11);
     expect(notes(net.B)).toEqual([{ id: "фраза", status: "visible", at: "words@0:3-11" }]);
   });
 
   it("Enter → Backspace — позначка знову на всьому, що була", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "words", 3, 18, "фраза");
-    enter(A, 0, 11);
-    backspace(A, 1);
+    enter(A, 1, 11);
+    backspace(A, 2);
     expect(notes(net.B)).toEqual([{ id: "фраза", status: "visible", at: "words@0:3-18" }]);
   });
 
-  it("склеювання: примітки другого рядка переїжджають; слова — ті самі символи, акорди — зсунуті", () => {
-    const { net, A } = setup(SONG);
-    note(net.A, 1, "words", 5, 11, "світло"); // «світло»
-    note(net.A, 1, "chords", 5, 6, "C"); // «C»
+  it("склеювання слів зі словами: запис переїжджає, позначка — ті самі символи", () => {
+    const { net, A } = setup([{ words: "Ти святий, Господь" }, { words: "Твоє світло" }]);
+    note(net.A, 1, "words", 5, 11, "світло");
     backspace(A, 1);
-    // слова: 18 + 5…18 + 11; акорди: «Am F       C   G» (16) + 2 пробіли + 5
+    expect(notes(net.B)).toEqual([{ id: "світло", status: "visible", at: "words@0:23-29" }]);
+    expect(notesOf(holder(net.B, 0, "words"), "words").has("світло")).toBe(true);
+  });
+
+  it("слова склеїлись з акордами над ними — рядок став словами, примітка акорду тепер на словах", () => {
+    const { net, A } = setup(SONG);
+    note(net.A, 1, "words", 5, 11, "світло");
+    note(net.A, 1, "chords", 5, 6, "C");
+    backspace(A, 3);
+    // «F    C      G     Am» (20) + «Твоє світло…»
     expect(notes(net.B)).toEqual([
-      { id: "C", status: "visible", at: "chords@0:23-24" },
-      { id: "світло", status: "visible", at: "words@0:23-29" },
+      { id: "C", status: "visible", at: "words@1:5-6" },
+      { id: "світло", status: "visible", at: "words@1:25-31" },
     ]);
   });
 
   it("дописане по краях позначки в неї не входить", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "words", 11, 18, "Господь");
-    type(A, 0, 1, 18, "!");
-    type(A, 0, 1, 11, "о ");
+    type(A, 1, 18, "!");
+    type(A, 1, 11, "о ");
     expect(notes(net.B)[0].at).toBe("words@0:13-20");
   });
 
   it("стерли все позначене — примітка втрачена, але лишається на своєму рядку", () => {
     const { net, A } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "Ти");
-    at(A, 0, 1, 2);
+    at(A, 1, 2);
     Editor.deleteBackward(A.view);
     Editor.deleteBackward(A.view);
     expect(notes(net.B)).toEqual([{ id: "Ти", status: "lost", at: "words@0:втрачено" }]);
@@ -137,7 +148,7 @@ describe("примітки конкурентно", () => {
   it("B позначає хвіст, поки A ділить рядок, — картка над рядком, де тепер позначене", () => {
     const { net, A } = setup(SONG);
     net.unlink();
-    enter(A, 0, 11);
+    enter(A, 1, 11);
     note(net.B, 0, "words", 11, 18, "Господь");
     net.link();
     expect(notes(net.A)).toEqual([{ id: "Господь", status: "visible", at: "words@1:0-7" }]);
@@ -147,7 +158,7 @@ describe("примітки конкурентно", () => {
   it("B лишає примітку на рядку, який A в цю мить склеює, — примітка ЗНИКАЄ разом із маркером", () => {
     const { net, A } = setup(SONG);
     net.unlink();
-    backspace(A, 1);
+    backspace(A, 3);
     note(net.B, 1, "words", 5, 11, "світло");
     net.link();
     expect(notes(net.A)).toEqual([]);
@@ -166,19 +177,19 @@ describe("примітки конкурентно", () => {
 });
 
 describe("видалення звужує адресатів (NOTE-25, NOTE-32)", () => {
-  const owned = (song: Song) => notesOf(linesOf(song)[0], "words");
+  const owned = (song: Song) => notesOf(holder(song, 0, "words"), "words");
   it("дивлюсь очима Олі — з адресатів зникає лише Оля", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "спільна", ["Оля", "Вова"]);
-    change(net.A, () => removeNote(linesOf(net.A)[0], "words", owned(net.A).get("спільна")!, ["Оля"]));
+    change(net.A, () => removeNote(holder(net.A, 0, "words"), "words", owned(net.A).get("спільна")!, ["Оля"]));
     expect(owned(net.B).get("спільна")?.visibleFor).toEqual(["Вова"]);
   });
   it("не лишилось адресатів — примітка зникає; публічна — зникає для всіх", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "своя", ["Оля"]);
     note(net.A, 0, "words", 3, 9, "усім");
-    change(net.A, () => removeNote(linesOf(net.A)[0], "words", owned(net.A).get("своя")!, ["Оля"]));
-    change(net.A, () => removeNote(linesOf(net.A)[0], "words", owned(net.A).get("усім")!, ["Оля"]));
+    change(net.A, () => removeNote(holder(net.A, 0, "words"), "words", owned(net.A).get("своя")!, ["Оля"]));
+    change(net.A, () => removeNote(holder(net.A, 0, "words"), "words", owned(net.A).get("усім")!, ["Оля"]));
     expect(owned(net.B).size).toBe(0);
   });
 });
@@ -187,19 +198,19 @@ describe("меню позначки (NOTE-4, NOTE-37, NOTE-42, NOTE-43)", () => 
   it("колір, текст і адресати міняються в тому самому записі", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "п", ["Оля"]);
-    change(net.A, () => updateNote(linesOf(net.A)[0], "words", "п", { color: "strike", body: "тихо", visibleFor: ["Оля", "Вова"] }));
-    const got = notesOf(linesOf(net.B)[0], "words").get("п")!;
+    change(net.A, () => updateNote(holder(net.A, 0, "words"), "words", "п", { color: "strike", body: "тихо", visibleFor: ["Оля", "Вова"] }));
+    const got = notesOf(holder(net.B, 0, "words"), "words").get("п")!;
     expect([got.color, got.body, got.visibleFor, got.author, got.quote]).toEqual(["strike", "тихо", ["Оля", "Вова"], "Оля", "Ти"]);
   });
 
   it("нова область — та сама примітка на іншому рядку й доріжці", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "п", ["Оля"]);
-    change(net.A, () => moveNoteTo(net.A, linesOf(net.A)[0], "words", "п", 1, "chords", 5, 6));
+    change(net.A, () => moveNoteTo(net.A, holder(net.A, 0, "words"), "words", "п", 1, "chords", 5, 6));
     expect(notes(net.B, ["Оля"])).toEqual([{ id: "п", status: "visible", at: "chords@1:5-6" }]);
-    const got = notesOf(linesOf(net.B)[1], "chords").get("п")!;
+    const got = notesOf(holder(net.B, 1, "chords"), "chords").get("п")!;
     expect([got.body, got.author, got.visibleFor, got.quote]).toEqual(["п", "Оля", ["Оля"], "C"]);
-    expect(notesOf(linesOf(net.B)[0], "words").has("п")).toBe(false);
+    expect(notesOf(holder(net.B, 0, "words"), "words").has("п")).toBe(false);
   });
 });
 

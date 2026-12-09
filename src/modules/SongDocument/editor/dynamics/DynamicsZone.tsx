@@ -9,34 +9,14 @@
  * починається посеред рядка (поставлений на ПК), фарбує лише її. Клік по
  * задуму, поки не фарбуєш, показує підказку: крок динаміки й коментар.
  *
- * Динаміка — рядка, а показується біля слів і акордів (`LaneDynamics`):
- * смужка ділиться між ними (кожна частина — свій шматок висоти, разом — одна
- * смужка). Немає ні слів, ні акордів у видимому — смужки на всіх доріжках
- * рядка.
+ * Динаміка — рядка пісні, а показується біля кожного його рядка тексту
+ * (акорди й слова під ними): смужка ділиться між ними (кожна частина — свій
+ * шматок висоти, разом — одна смужка).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Element, Node } from "slate";
-import { ReactEditor, useSlateStatic } from "slate-react";
-import { laneOfNode } from "../../bridge/projection";
 import { DYNAMICS_STEPS, DynamicsLayer, DynamicsStepKey, layout, lineKind, lineTicks, readMeta, stripeOf, type PlanView } from "../../model";
 import { STRIP_WIDTH, stripBackground } from "./look";
-import { useEditorCtx, useModelLine } from "../context";
-
-/** Смужки динаміки на доріжці `lane` рядка, якщо вони на ній (див. вище). */
-export function LaneDynamics({ element, lane }: { element: Element; lane: string }) {
-  const editor = useSlateStatic();
-  const ln = useModelLine(element);
-  if (ln < 0) return null;
-  if (lane !== "words" && lane !== "chords") {
-    try {
-      const lanes = Node.parent(editor, ReactEditor.findPath(editor, element)).children.map(laneOfNode);
-      if (lanes.includes("words") || lanes.includes("chords")) return null;
-    } catch {
-      return null;
-    }
-  }
-  return <DynamicsZone ln={ln} />;
-}
+import { useEditorCtx } from "../context";
 
 export function DynamicsZone({ ln }: { ln: number }) {
   const ctx = useEditorCtx();
@@ -62,9 +42,11 @@ function useSlice(ref: RefObject<HTMLDivElement | null>, ln: number, side: strin
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const row = el.closest<HTMLElement>("[data-line]");
+    // Частини смужки — у сусідніх рядках тексту того самого рядка пісні.
+    const root = el.closest<HTMLElement>("[data-song-editor]");
+    const partsOf = () => (root ? Array.from(root.querySelectorAll<HTMLElement>(`[data-dyn-line="${ln}"][data-dyn-side="${side}"]`)) : [el]);
     const measure = () => {
-      const parts = row ? Array.from(row.querySelectorAll<HTMLElement>(`[data-dyn-line="${ln}"][data-dyn-side="${side}"]`)) : [el];
+      const parts = partsOf();
       let offset = 0;
       let total = 0;
       parts.forEach((p) => {
@@ -76,8 +58,7 @@ function useSlice(ref: RefObject<HTMLDivElement | null>, ln: number, side: strin
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (row) observer.observe(row);
+    partsOf().forEach((p) => observer.observe(p));
     return () => observer.disconnect();
   });
   return slice;

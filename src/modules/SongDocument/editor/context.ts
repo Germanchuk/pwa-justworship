@@ -29,7 +29,7 @@ export type EditorCtx = {
   stroke: Stroke | null;
   /** Задуми динаміки для смужок: загальна доріжка й моя (`SONG-119`). */
   dynamics: { shared: PlanView[]; mine: PlanView[] };
-  /** Рядок моделі з курсором — показати натяки «акорди…» / «слова…» на порожньому. */
+  /** Рядок пісні з курсором (звідки грати). */
   cursorLine: number | null;
   onNoteBody: (note: NoteView, body: string) => void;
   /** Картку покинули: порожня — знову просто підсвітка. */
@@ -39,7 +39,7 @@ export type EditorCtx = {
 export const Ctx = createContext<EditorCtx | null>(null);
 export const useEditorCtx = () => useContext(Ctx)!;
 
-/** Номер рядка моделі для вузла видимого дерева (−1 — вузол щойно зник). */
+/** Номер рядка тексту моделі для вузла видимого дерева (−1 — вузол щойно зник). */
 export function useModelLine(element: Element) {
   const ctx = useEditorCtx();
   const editor = useSlateStatic();

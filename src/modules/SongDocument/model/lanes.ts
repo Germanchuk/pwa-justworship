@@ -105,7 +105,8 @@ export const clearCells = (line: Line, id: string) => cellsOf(line, id)?.clear()
  * кахон однією лінією (`upgradeCajon`).
  */
 export const missingSlots = (song: Song, lines: readonly Line[]) => [
-  ...allLanes(song.doc).flatMap((lane) => lines.filter((line) => !line.has(lane.id)).map((line) => ({ line, lane }))),
+  // Акорди — рядки тексту, слота не мають (ADR-0013).
+  ...allLanes(song.doc).filter((lane) => lane.kind !== "chords").flatMap((lane) => lines.filter((line) => !line.has(lane.id)).map((line) => ({ line, lane }))),
   ...staleSlots(song, lines),
 ];
 

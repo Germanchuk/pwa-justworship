@@ -3,7 +3,7 @@
  * між ними, яку можна вимкнути (у застосунку документи синхронізує Hocuspocus).
  */
 import * as Y from "yjs";
-import { appendLines, chordsString, layout, LineInit, Song, songOf } from "../model";
+import { appendLines, layout, LineInit, Song, songOf } from "../model";
 
 export type Peer = Song;
 
@@ -53,5 +53,5 @@ export type Pair = ReturnType<typeof makePair>;
 /** Правка моделі «ззовні» (сценарій, чужа дія) — одна транзакція. */
 export const change = (song: Song, fn: () => void) => song.doc.transact(fn, "scenario");
 
-/** Документ рядками «акорди / слова» — для тестів і панелі стану. */
-export const docLines = (song: Song) => layout(song).map((l) => `${chordsString(l.line)} / ${l.words}`);
+/** Документ рядками пісні «акорди / слова» — для тестів і панелі стану. */
+export const docLines = (song: Song) => layout(song).map((l) => `${l.chords} / ${l.words}`);

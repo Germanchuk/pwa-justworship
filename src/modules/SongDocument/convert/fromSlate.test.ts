@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  chordsString,
   colorAt,
   layout,
   readCapo,
@@ -33,7 +32,7 @@ const header = (meta: Record<string, unknown> = {}, capo: Record<string, unknown
 
 const rows = (nodes: OldNode[], decisions?: RowDecision[]) => {
   const song = songOf(convertSong(nodes, decisions).doc);
-  return layout(song).map((l) => `${chordsString(l.line)} / ${l.words}`);
+  return layout(song).map((l) => `${l.chords} / ${l.words}`);
 };
 
 describe("перенесення пісні зі старого документа", () => {
@@ -86,8 +85,8 @@ describe("перенесення пісні зі старого документ
       " / /Приспів:",
       "D   G   Hm / Ти святий",
       " / /[CHORUS]",
-      "G A Hm D / ",
-      " / Слава",
+      // Рядок акордів над рядком слів — один рядок пісні (ADR-0013).
+      "G A Hm D / Слава",
     ]);
   });
 

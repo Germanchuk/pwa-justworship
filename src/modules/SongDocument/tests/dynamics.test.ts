@@ -124,7 +124,7 @@ describe("фарбування", () => {
   it("відрізок став порожнім — задум лишається в документі, але його не видно; повернулись слова — видно знову", () => {
     const { A } = makePair(SEED);
     paint(A, [1], "calm");
-    change(A, () => eraseIn(A, 1, "words", 0, "Господь".length));
+    change(A, () => eraseIn(A, 1, 0, "Господь".length));
     expect(colors(A)).toEqual([null, null, null]);
     expect(plansMap(A.doc).size).toBe(1);
     change(A, () => A.text.insert(layout(A)[1].at + 1, "Господь"));
@@ -286,7 +286,7 @@ describe("рядки змінюються", () => {
     const { A } = makePair(SEED);
     paint(A, [0], "calm");
     paint(A, [0], "loud", "Оля");
-    change(A, () => splitLine(A, { line: 0, lane: "words", offset: 3 }));
+    change(A, () => splitLine(A, { line: 0, offset: 3 }));
     expect(colors(A)).toEqual(["calm", "calm", null, null]);
     expect(colors(A, "Оля")).toEqual(["loud", "loud", null, null]);
   });
@@ -294,35 +294,37 @@ describe("рядки змінюються", () => {
   it("Enter посеред задуму, що закінчується посеред рядка, — задум той самий", () => {
     const { A } = makePair(FOUR);
     plan(A, "Оля", [0, 96], [1, 96], "крізь");
-    change(A, () => splitLine(A, { line: 0, lane: "words", offset: 4 }));
+    change(A, () => splitLine(A, { line: 0, offset: 4 }));
     expect(spans(A, "Оля")).toEqual(["0:96-2:96 · крізь"]);
-    change(A, () => splitLine(A, { line: 2, lane: "words", offset: 3 }));
+    change(A, () => splitLine(A, { line: 2, offset: 3 }));
     expect(spans(A, "Оля")).toEqual(["0:96-2:96 · крізь"]);
   });
 
-  it("склеювання — час не перефарбовується: перша частина свого кольору, друга — свого; довжини складаються (`SONG-112`)", () => {
+  it("склеювання рядків пісні — другий зникає разом зі своєю довжиною й задумами в ньому (ADR-0013)", () => {
     const { A } = makePair(SEED);
     paint(A, [0], "calm");
     paint(A, [1], "loud");
     change(A, () => mergeLine(A, 1));
     expect(colors(A)).toEqual(["calm", null]);
-    expect(spans(A)).toEqual([`0:0-0:${BAR} calm`, `0:${BAR}-0:${2 * BAR} loud`]);
-    expect(layout(A)[0].line.get("length")).toBe(16);
+    expect(spans(A)).toEqual([`0:0-0:${BAR} calm`]);
+    expect(layout(A)[0].line.get("length")).toBeUndefined();
   });
 
-  it("склеювання: задуми, що починаються чи закінчуються в другому рядку, зсуваються на довжину першого", () => {
+  it("склеювання: задум, що закінчувався в другому рядку, — до кінця першого; що починався в ньому — з наступного", () => {
     const { A } = makePair(FOUR);
     change(A, () => setLineLength(layout(A)[0].line, 12)); // такт і 4/8
     plan(A, "Оля", [0, 96], [1, 96], "із першого в другий");
     plan(A, "Оля", [1, 48], [1, 192], "у другому");
     plan(A, "Оля", [1, 0], [3, 48], "з другого далі");
     change(A, () => mergeLine(A, 1));
-    const shift = 12 * 48;
-    expect(spans(A, "Оля")).toEqual([
-      `0:96-0:${96 + shift} · із першого в другий`,
-      `0:${shift}-2:48 · з другого далі`,
-      `0:${48 + shift}-0:${192 + shift} · у другому`,
-    ]);
+    expect(spans(A, "Оля")).toEqual([`0:96-0:${12 * 48} · із першого в другий`, "1:0-2:48 · з другого далі"]);
+  });
+
+  it("акорди над словами склеїлись зі словами — задуми рядка лишаються на ньому", () => {
+    const { A } = makePair([{ chords: "Am  F", words: "Ти святий" }, { words: "Господь" }]);
+    plan(A, "Оля", [0, 96], [1, 96], "крізь");
+    change(A, () => mergeLine(A, 1));
+    expect(spans(A, "Оля")).toEqual(["0:96-1:96 · крізь"]);
   });
 
   it("видалили рядок кінця — кінцем стає кінець останнього живого перед ним (`SONG-113`)", () => {
@@ -428,7 +430,7 @@ describe("місток", () => {
 
   it("мазок одразу після друку — окремий крок: undo знімає фарбу, а надруковане лишає", async () => {
     const { net, A } = setup(SEED);
-    at(A, 0, 1, 0);
+    at(A, 0, 0);
     A.view.insertText("О ");
     A.paint(linesOf(net.A), "loud", null, "Оля");
     A.view.undo();

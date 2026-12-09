@@ -42,7 +42,7 @@ import {
 } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { setPendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
 import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { addNote, ALL, isTimeRange, layout, moveNoteTo, othersSeeing, removeNote, updateNote, type NoteView, type Pos, type Song } from "../../model";
+import { addNote, ALL, isTimeRange, laneOfText, moveNoteTo, textOfLane, othersSeeing, removeNote, updateNote, type NoteView, type Pos, type Song } from "../../model";
 import type { LaneView } from "../../bridge/laneView";
 
 /** Позначає інтерфейс приміток: тап по ньому не скидає ні виділення, ні обрану позначку. */
@@ -62,11 +62,8 @@ function isSongText(root: HTMLElement, node: Node | null) {
   if (!node || !root.contains(node)) return false;
   const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
   const island = el?.closest('[contenteditable="false"]');
-  return !island || island === root || island.hasAttribute(CELL_STEPS);
+  return !island || island === root;
 }
-/** Кроки клітинкової доріжки (`CellLane`). */
-const CELL_STEPS = "data-cell-steps";
-const inSteps = (target: EventTarget | null) => !!(target as Element | null)?.closest?.(`[${CELL_STEPS}]`);
 
 /** Виділення браузера в пісні й позначки, обрані тапом. */
 function useNotesSelection(lanes: LaneView) {
@@ -82,7 +79,6 @@ function useNotesSelection(lanes: LaneView) {
       if (!isSongText(root, sel.anchorNode) || !isSongText(root, sel.focusNode)) return;
       const next = ReactEditor.toSlateRange(view, sel, { exactMatch: false, suppressThrow: true });
       if (!next || Range.isCollapsed(next)) return;
-      lanes.cells.select(null); // виділений текст — кроки вже не виділені
       setRange((prev) => (prev && Range.equals(prev, next) ? prev : next));
       setPicked([]);
     };
@@ -91,7 +87,6 @@ function useNotesSelection(lanes: LaneView) {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed) return; // протягування — уже підхопив selectionchange
       setRange(null);
-      if (!inSteps(e.target)) lanes.cells.select(null); // кроки виділяє й знімає сама доріжка
       const ids = (e.target as Element).closest?.("[data-notes]")?.getAttribute("data-notes");
       setPicked(ids ? ids.split(" ") : []);
     };
@@ -100,8 +95,6 @@ function useNotesSelection(lanes: LaneView) {
       if (!isSongText(root, e.target as Node)) return;
       setRange(null);
       setPicked([]);
-      // Курсор у клітинковій доріжці — її клавіші самі вирішують долю виділених кроків (Backspace їх стирає).
-      if (!lanes.cells.cursor()) lanes.cells.select(null);
     };
     const onClickOutside = (e: MouseEvent) => {
       // Шлях, а не `closest`: кнопка палітри, що зникла від свого ж тапу, вже відірвана від сторінки.
@@ -112,10 +105,7 @@ function useNotesSelection(lanes: LaneView) {
       if (sel && !sel.isCollapsed) return; // протягування мишею закінчилось поза піснею
       setRange(null);
       setPicked([]);
-      lanes.cells.select(null);
     };
-    // Виділили кроки — виділений текст уже не той.
-    const offCells = lanes.cells.listen(() => lanes.cells.selection() && setRange(null));
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("click", onClickOutside);
     root.addEventListener("click", onClick);
@@ -125,7 +115,6 @@ function useNotesSelection(lanes: LaneView) {
       document.removeEventListener("click", onClickOutside);
       root.removeEventListener("click", onClick);
       root.removeEventListener("keydown", onKeyDown);
-      offCells();
     };
   }, [view, lanes]);
 
@@ -141,15 +130,15 @@ function useNotesSelection(lanes: LaneView) {
   const pick = (ids: string[]) => {
     window.getSelection()?.removeAllRanges();
     setRange(null);
-    lanes.cells.select(null);
     setPicked(ids);
   };
   return { range, picked, pieces, pick };
 }
 
-const span = (p: { anchor: Pos; focus: Pos }) => {
+/** Шматок виділення (рядок тексту) — у рядку пісні й доріжці, як адресуються примітки. */
+const span = (song: Song, p: { anchor: Pos; focus: Pos }) => {
   const [from, to] = [p.anchor.offset, p.focus.offset].sort((a, b) => a - b);
-  return { line: p.anchor.line, lane: p.anchor.lane, from, to };
+  return { ...laneOfText(song, p.anchor.line), from, to };
 };
 
 /** Обрані позначки — густіше й підкреслені своїм кольором (`NOTE-36`); `!important` — фон стоїть інлайном. */
@@ -180,16 +169,13 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
   const [resizing, setResizing] = useState<string | null>(null);
 
   const one = !resizing && range ? pieces() : [];
-  const steps = lanes.cells.selection();
-  const palette = !resizing && (one.length === 1 || !!steps);
+  const palette = !resizing && one.length === 1;
   const pickedViews = resizing ? [] : notes.filter((n) => picked.includes(n.note.id) && n.status === "visible" && !n.foreign);
   const visible = !!resizing || palette || pickedViews.length > 0;
 
-  /** Номер рядка моделі, де виділені кроки (−1 — рядок зник). */
-  const stepsLine = (s: NonNullable<typeof steps>) => layout(song).findIndex((l) => l.line === s.line);
   const apply = (color: string) => {
     if (!palette) return;
-    const { line, lane, from, to } = steps ? { ...steps, line: stepsLine(steps) } : span(one[0]);
+    const { line, lane, from, to } = span(song, one[0]);
     if (line < 0) return;
     const id = newId();
     // Адресати — ті, чиїми очима дивлюсь, одним записом (`NOTE-21`); автор — я.
@@ -198,17 +184,12 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
   };
 
   const startResize = (n: NoteView) => {
-    // Позначка на кроках — нова область теж кроками: виділення стає на її кроки.
-    if (isTimeRange(n.note)) {
-      if (!n.at) return;
-      window.getSelection()?.removeAllRanges();
-      lanes.cells.select({ line: layout(song)[n.at.line].line, lane: n.lane, from: n.at.from, to: n.at.to });
-      setResizing(n.note.id);
-      return;
-    }
+    // Позначка на кроках правиться в смузі.
+    if (isTimeRange(n.note)) return;
     const sel = window.getSelection();
-    const anchor = n.at && lanes.toView({ line: n.at.line, lane: n.lane, offset: n.at.from });
-    const focus = n.at && lanes.toView({ line: n.at.line, lane: n.lane, offset: n.at.to });
+    const tl = n.at ? textOfLane(song, n.at.line, n.lane) : -1;
+    const anchor = n.at && tl >= 0 && lanes.toView({ line: tl, offset: n.at.from });
+    const focus = n.at && tl >= 0 && lanes.toView({ line: tl, offset: n.at.to });
     if (!sel || !anchor || !focus) return;
     try {
       const dom = ReactEditor.toDOMRange(lanes.view, { anchor, focus });
@@ -223,10 +204,8 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
   const finishResize = () => {
     const n = notes.find((v) => v.note.id === resizing);
     const now = range ? pieces() : [];
-    if (n && steps && stepsLine(steps) >= 0) {
-      song.doc.transact(() => moveNoteTo(song, n.holder, n.lane, n.note.id, stepsLine(steps), steps.lane, steps.from, steps.to));
-    } else if (n && now.length === 1) {
-      const { line, lane, from, to } = span(now[0]);
+    if (n && now.length === 1) {
+      const { line, lane, from, to } = span(song, now[0]);
       song.doc.transact(() => moveNoteTo(song, n.holder, n.lane, n.note.id, line, lane, from, to));
     }
     pick(resizing ? [resizing] : []);
