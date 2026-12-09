@@ -49,6 +49,7 @@ import {
   readMeta,
   resolvePlans,
   setLineLength,
+  stepsPerBeat,
   type PlanView,
   PIANO_ROWS,
   PIANO_TOP,
@@ -85,7 +86,35 @@ const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.14)";
  * на початку місця риски такту доріжок (`BAR_PX`): таймлайн починається без
  * відступу, і межі задумів збігаються з рисками (Герман 2026-12-06).
  */
-const RULER_TICK = "linear-gradient(#d6d3d1, #d6d3d1) 0 0 / 1px 100% no-repeat";
+const RULER_TICK = "linear-gradient(#a8a29e, #a8a29e) 0 0 / 1px 100% no-repeat";
+/**
+ * Сітка за доріжками — риски тактів (як на таймлайні), долі й кроки. Це тло
+ * колонки рядка: лінії — CSS-градієнт на один такт, що повторюється вбік, тож
+ * браузер малює плитку раз і не тримає жодного елемента на лінію.
+ */
+const GRID_BAR = "#a8a29e";
+const GRID_BEAT = "rgba(120, 95, 50, 0.22)";
+const GRID_STEP = "rgba(120, 95, 50, 0.08)";
+/** Кроки дрібніші — не малювати: зливаються в сіре тло (лишаються долі). */
+const GRID_STEP_MIN_PX = 8;
+
+/** Плитка сітки на один такт геометрії таймлайну: риска на початку, далі долі й кроки за `BAR_PX`. */
+function gridTile(timeSignature: string, zoom: number | undefined, stepPx: number): string {
+  const hits = scaleOf("tab", timeSignature, zoom);
+  const beat = (stepsPerBeat(timeSignature) * (hits.grid / 16)) / hits.tick;
+  const beatCells = Number.isInteger(beat) && beat < hits.cells ? beat : 0;
+  const stops = [`${GRID_BAR} 0 1px`];
+  let prev = 1;
+  for (let j = 1; j < hits.cells; j++) {
+    const ink = beatCells && j % beatCells === 0 ? GRID_BEAT : stepPx >= GRID_STEP_MIN_PX ? GRID_STEP : null;
+    if (!ink) continue;
+    const x = BAR_PX + j * stepPx;
+    stops.push(`transparent ${prev}px ${x}px`, `${ink} ${x}px ${x + 1}px`);
+    prev = x + 1;
+  }
+  stops.push(`transparent ${prev}px`);
+  return `linear-gradient(to right, ${stops.join(", ")}) 0 0 / ${BAR_PX + hits.cells * stepPx}px 100% repeat-x`;
+}
 const TEXT_INK: Record<string, string> = { words: "#1e3a8a", chords: "#3b82f6", text: "#7c3aed" };
 
 type Column = { ln: number; at: LineAt; empty: boolean; start: number };
@@ -370,7 +399,8 @@ type StepsCellProps = {
 const StepsCell = memo(function StepsCell(p: StepsCellProps) {
   const { col, row, closes, ln, lane, kind, line, slot, timeSignature, zoom, version, rows, marks, selFrom, selTo, draft, editNotes } = p;
   return (
-    <div style={{ ...cellStyle(col, row, closes), ...NO_GROW_X }}>
+    // Тло — папір: у клітинкових доріжок своя сітка на `STEP_PX` (`StepRows`), спільна під ними двоїлась би.
+    <div style={{ ...cellStyle(col, row, closes), ...NO_GROW_X, background: PAPER }}>
       <div className="py-0.5" style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: STEPS_FONT_PX, lineHeight: 1.35, color: INK[kind] }}>
         <StepsBox ln={ln} lane={lane} kind={kind} line={line} timeSignature={timeSignature} zoom={zoom} rows={rows?.length} keyTop={rows?.[0]}>
           <StepRows
@@ -392,6 +422,28 @@ const StepsCell = memo(function StepsCell(p: StepsCellProps) {
     </div>
   );
 }, sameProps<StepsCellProps>("rows", "marks"));
+
+/**
+ * Сітка колонки рядка — під усіма доріжками (`rows`): звичайний елемент сітки
+ * без позиціонування, першим у смузі, тож малюється під клітинками й задумами
+ * і шару не створює. Завширшки рівно такти рядка (`width`): неповний останній
+ * такт не тягне за собою кроків наступного; останній рядок — ще з рискою кінця.
+ */
+const GridCell = memo(function GridCell({ col, rows, width, closes, tile }: { col: number; rows: string; width: number; closes: boolean; tile: string }) {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none"
+      style={{
+        gridColumn: col + 2,
+        gridRow: rows,
+        justifySelf: "start",
+        width: closes ? width + 1 : width,
+        background: closes ? `linear-gradient(${GRID_BAR}, ${GRID_BAR}) ${width}px 0 / 1px 100% no-repeat, ${tile}` : tile,
+      }}
+    />
+  );
+});
 
 const NO_MARKS: NoteView[] = [];
 
@@ -501,6 +553,18 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
   const cardsRowOf = new Map([...head.map((id, r) => [id, 3 + r * 2] as const), ...rest.map((id, r) => [id, dynamicsRow + dynamics.length + r * 2] as const)]);
   const editing = ctx.plans?.editing ?? null;
   const selected = ctx.plans?.selected ?? null;
+
+  // Сітка — від першої доріжки до останньої, по колонці на рядок; плитка однакова для всіх рядків.
+  const endRow = dynamicsRow + dynamics.length + rest.length * 2;
+  const grid: ReactNode[] = [];
+  if (endRow > 3) {
+    const tile = gridTile(timeSignature, zoom, ctx.stepPx);
+    cols.forEach((c, col) => {
+      if (c.empty) return;
+      const width = planGeometry(c.at.line, timeSignature, zoom, ctx.stepPx).width;
+      grid.push(<GridCell key={`grid${col}`} col={col} rows={`3 / ${endRow}`} width={width} closes={closes(col)} tile={tile} />);
+    });
+  }
 
   /**
    * Де на сітці задум `v` — колонки від першого до останнього рядка, де його
@@ -683,7 +747,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
             marksKey={marksKey(marks)}
           />,
         );
-      } else items.push(<div key={`${id}:${col}`} style={cellStyle(col, row, closes(col))} />);
+      } else items.push(<div key={`${id}:${col}`} style={{ ...cellStyle(col, row, closes(col)), background: PAPER }} />);
     });
     const shown = new Set(cols.filter((c) => !c.empty).map((c) => c.ln));
     const cards = notes.filter(
@@ -701,6 +765,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
       // Ряди примітки й таймлайну — сталої висоти: на них стоять липкі відступи (`top`).
       style={{ gridTemplateColumns: `${STRIP_GUTTER}px repeat(${cols.length}, max-content)`, gridTemplateRows: `${RULER_PX}px ${sectionPx}px`, gridAutoRows: "auto" }}
     >
+      {grid}
       {items}
       <div data-strip-needle="" className="pointer-events-none absolute top-0 bottom-0 z-[4] w-0.5 -ml-px bg-red-500/80" style={{ display: "none" }} />
       {/* Виділення правки — стовпчик і комірка в ньому (`StripCellEditor` ставить їх сам, поза React); під липкими рядами — їхня висота в `data-head-px`. */}
