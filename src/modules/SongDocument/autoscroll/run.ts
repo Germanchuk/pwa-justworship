@@ -44,23 +44,38 @@ const beatsPerBar = (run: AutoscrollRun) => Number(run.timeSignature.split("/")[
 /** Скільки триває такт, мс. */
 export const barMs = (run: AutoscrollRun) => barTicks(run.timeSignature) * tickMs(run);
 
-/** Де автоскрол у момент `now`: такт відліку, далі рядок за рядком — кожен свою довжину. */
-export function phaseAt(run: AutoscrollRun, now: number, lines: TimedLine[]): Phase {
+/**
+ * Точна мить автоскролу — для плавного руху: `at` — номер у `lines`, `tick` —
+ * тік у цьому рядку (дробовий); `counting` — іде такт відліку, мить стоїть на
+ * початку рядка старту. `null` — позиція пройшла останній рядок.
+ */
+export type Moment = { at: number; tick: number; counting: { beat: number; left: number; on: boolean } | null };
+
+export function momentAt(run: AutoscrollRun, now: number, lines: TimedLine[]): Moment | null {
   const first = lines.findIndex((t) => t.ln >= run.line);
-  if (first < 0) return { kind: "ended" };
+  if (first < 0) return null;
   // Годинник того, хто стартував, буває трохи попереду мого — тоді в мене ще нуль.
   let t = Math.max(0, now - run.startedAt) / tickMs(run);
   const bar = barTicks(run.timeSignature);
   if (t < bar) {
     const beat = bar / beatsPerBar(run);
-    return { kind: "count-in", ln: lines[first].ln, left: beatsPerBar(run) - Math.floor(t / beat), on: t % beat < beat / 2 };
+    const n = Math.floor(t / beat);
+    return { at: first, tick: 0, counting: { beat: n, left: beatsPerBar(run) - n, on: t % beat < beat / 2 } };
   }
   t -= bar;
   for (let i = first; i < lines.length; i++) {
-    if (t < lines[i].ticks) return { kind: "moving", ln: lines[i].ln };
+    if (t < lines[i].ticks) return { at: i, tick: t, counting: null };
     t -= lines[i].ticks;
   }
-  return { kind: "ended" };
+  return null;
+}
+
+/** Де автоскрол у момент `now`: такт відліку, далі рядок за рядком — кожен свою довжину. */
+export function phaseAt(run: AutoscrollRun, now: number, lines: TimedLine[]): Phase {
+  const m = momentAt(run, now, lines);
+  if (!m) return { kind: "ended" };
+  const ln = lines[m.at].ln;
+  return m.counting ? { kind: "count-in", ln, left: m.counting.left, on: m.counting.on } : { kind: "moving", ln };
 }
 
 /** Відбиток фази — щоб не будити React, доки нічого видимого не змінилось. */

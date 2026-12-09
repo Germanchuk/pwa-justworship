@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { change, makePair } from "./harness";
 import { linesOf, setLineLength } from "../model";
-import { parseRun, phaseAt, timedLines, type AutoscrollRun } from "../autoscroll/run";
+import { momentAt, parseRun, phaseAt, timedLines, type AutoscrollRun } from "../autoscroll/run";
 
 /** Рядки: два такти, порожній, структурна примітка, такт, рядок без заданої довжини (новий — один такт). */
 function song() {
@@ -45,6 +45,16 @@ describe("автоскрол: позиція", () => {
     expect(at(run({ line: 1 }), 0)).toMatchObject({ kind: "count-in", ln: 3 });
     expect(at(run({ line: 1 }), 8)).toEqual({ kind: "moving", ln: 4 });
     expect(at(run({ line: 9 }), 0)).toEqual({ kind: "ended" });
+  });
+
+  it("точна мить для плавного руху: тік у рядку; на відліку — початок рядка старту; за кінцем — нічого", () => {
+    const lines = timedLines(song());
+    const m = (s: number) => momentAt(run(), s * 1000, lines);
+    expect(m(2)).toMatchObject({ at: 0, tick: 0, counting: { left: 2 } });
+    expect(m(4)).toEqual({ at: 0, tick: 0, counting: null });
+    expect(m(8)).toEqual({ at: 0, tick: 384, counting: null }); // посередині двотактового рядка
+    expect(m(13)).toEqual({ at: 1, tick: 96, counting: null }); // чверть такту в «Господь»
+    expect(m(20)).toBeNull();
   });
 
   it("6/8: BPM рахує вісімки, відлік — шість долей", () => {
