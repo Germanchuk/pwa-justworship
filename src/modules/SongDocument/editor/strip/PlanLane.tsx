@@ -58,8 +58,6 @@ export type BlockProps = {
   view: PlanView;
   /** Задум переносять — він «піднятий» і їде над сусідами. */
   moving: boolean;
-  /** Перенесений задум — над цим, і вони поміняються місцями, якщо відпустити (`SONG-121`). */
-  swapping: boolean;
   span: PlanSpan;
   /** Ряд сітки смуги — доріжка динаміки. */
   row: number;
@@ -90,11 +88,9 @@ const spanStyle = ({ a, b, xs, xe }: PlanSpan, row: number): CSSProperties => ({
 
 /** Обвідка виділеного задуму — зсередини, тінню: не зсуває текст, як зсунула б рамка, і задум упритул її не перекриє. */
 const SELECTED_RING = "inset 0 0 0 2px #44403c";
-/** Задум, з яким перенесений поміняється місцями: пунктир зсередини, як місце, куди ляже. */
-const SWAP_MARK: CSSProperties = { outline: "2px dashed #44403c", outlineOffset: -5 };
 
 /** Задум на доріжці динаміки — один блок від початку до кінця, крізь рядки. */
-export function PlanBlock({ song, view, moving, swapping, span, row, gutter, edit, editing, selected }: BlockProps) {
+export function PlanBlock({ song, view, moving, span, row, gutter, edit, editing, selected }: BlockProps) {
   const { plan } = view;
   const place = spanStyle(span, row);
   if (plan.id === GHOST_ID)
@@ -118,7 +114,7 @@ export function PlanBlock({ song, view, moving, swapping, span, row, gutter, edi
       data-selected={selected ? "" : undefined}
       title={plan.body || undefined}
       className={`group relative flex min-w-0 items-start rounded border text-xs text-stone-800 ${moving ? "shadow-lg" : ""}`}
-      style={{ ...place, ...blockLook(plan.color), ...(selected && { boxShadow: SELECTED_RING }), ...(swapping && SWAP_MARK) }}
+      style={{ ...place, ...blockLook(plan.color), ...(selected && { boxShadow: SELECTED_RING }) }}
     >
       {editing && edit ? (
         // Поле — сам блок: того ж розміру (і коли блок міняється) і прозоре, текст на тому ж місці, що й на блоці (`SONG-109`).

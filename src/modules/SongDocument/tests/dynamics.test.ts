@@ -22,7 +22,6 @@ import {
   newPlanSpan,
   placeAt,
   placePlan,
-  resizePlan,
   paintLines,
   plansMap,
   removeLine,
@@ -32,6 +31,7 @@ import {
   Song,
   songTick,
   splitLine,
+  stripeOf,
   updatePlan,
   upgradeDynamics,
 } from "../model";
@@ -210,65 +210,63 @@ describe("задум крізь рядки", () => {
     expect(spans(A, "Оля")).toEqual([`3:192-3:${BAR} · x`]);
   });
 
-  it("на доріжці в один момент — один задум: новий не налазить на наступний, у зайнятому місці не ставиться (`SONG-105`)", () => {
+  it("задуми доріжки налазять: новий — цілий такт і поверх наступного, і в зайнятому місці (`SONG-105`)", () => {
     const { A } = makePair(FOUR);
     plan(A, "Оля", [1, 96], [1, 288], "далі");
     let id: string | null = null;
     change(A, () => (id = placePlan(A, "Оля", { ln: 0, tick: 288 }, "Оля")));
-    expect(id).not.toBeNull();
-    expect(spans(A, "Оля")).toEqual(["0:288-1:96 ·", "1:96-1:288 · далі"]);
+    expect(spans(A, "Оля")).toEqual(["0:288-1:288 ·", "1:96-1:288 · далі"]);
     change(A, () => (id = placePlan(A, "Оля", { ln: 1, tick: 192 }, "Оля")));
+    expect(id).not.toBeNull();
+    expect(spans(A, "Оля")[2]).toBe("1:192-2:192 ·");
+  });
+
+  it("налізли — видно новіший (`SONG-105`)", () => {
+    const { A } = makePair(FOUR);
+    const old = plan(A, "Оля", [1, 96], [1, 288], "", "calm");
+    change(A, () => plansMap(A.doc).set(old, { ...plansMap(A.doc).get(old)!, t: 1 }));
+    plan(A, "Оля", [1, 192], [2, 192], "", "loud");
+    const stripe = stripeOf(resolvePlans(A, "Оля"), 1, BAR).map((p) => `${p.from}-${p.to} ${p.view.plan.color}`);
+    expect(stripe).toEqual(["96-192 calm", `192-${BAR} loud`]);
+  });
+
+  it("новий задум біля самого кінця пісні — коротший за такт; у самому кінці — нічого", () => {
+    const { A } = makePair(FOUR);
+    let id: string | null = null;
+    change(A, () => (id = placePlan(A, null, { ln: 3, tick: 288 }, "Оля")));
+    expect(spans(A, null)).toEqual([`3:288-3:${BAR} ·`]);
+    change(A, () => (id = placePlan(A, null, { ln: 3, tick: BAR }, "Оля")));
     expect(id).toBeNull();
-    // На іншій доріжці той самий момент вільний.
-    change(A, () => (id = placePlan(A, null, { ln: 1, tick: 192 }, "Оля")));
-    expect(spans(A, null)).toEqual(["1:192-2:192 ·"]);
   });
 
-  it("перенесений задум перескакує сусідів — на вільне місце під курсором, впритул до сусіда (`SONG-121`)", () => {
-    const { A } = makePair(FOUR);
-    plan(A, "Оля", [0, 0], [0, 192], "перший");
-    const id = plan(A, "Оля", [1, 0], [1, 192], "другий");
-    plan(A, "Оля", [2, 0], [2, 96], "третій");
-    change(A, () => movePlan(A, id, { ln: 3, tick: 0 }));
-    expect(spans(A, "Оля")[2]).toBe("3:0-3:192 · другий");
-    // Курсор на вільному місці, а початок налазить на сусіда — стає впритул до нього.
-    change(A, () => movePlan(A, id, { ln: 2, tick: 48 }, { ln: 2, tick: 144 }));
-    expect(spans(A, "Оля")[2]).toBe("2:96-2:288 · другий");
-  });
-
-  it("вільне місце під курсором замале — задум лишається, де був", () => {
-    const { A } = makePair(FOUR);
-    const id = plan(A, "Оля", [1, 0], [1, 192], "другий");
-    plan(A, "Оля", [2, 0], [2, 96], "третій");
-    plan(A, "Оля", [2, 192], [3, BAR], "четвертий");
-    change(A, () => movePlan(A, id, { ln: 2, tick: 96 }, { ln: 2, tick: 144 }));
-    expect(spans(A, "Оля")[0]).toBe("1:0-1:192 · другий");
-  });
-
-  it("відпустили над задумом тієї самої тривалості — міняються місцями, і в усіх (`SONG-121`)", () => {
+  it("перенесений задум лягає, де відпустили, — і поверх сусіда тієї самої тривалості, і іншої (`SONG-121`)", () => {
     const net = makePair(FOUR);
     plan(net.A, "Оля", [0, 288], [1, 96], "перший");
     const id = plan(net.A, "Оля", [2, 0], [2, 192], "другий");
-    change(net.A, () => movePlan(net.A, id, { ln: 0, tick: 240 }, { ln: 1, tick: 0 }));
-    expect(spans(net.A, "Оля")).toEqual(["0:288-1:96 · другий", "2:0-2:192 · перший"]);
+    change(net.A, () => movePlan(net.A, id, { ln: 0, tick: 288 }));
+    // Той самий початок — порядок між ними вирішує час створення (той самий мілісекундний тут), тож без порядку.
+    expect(spans(net.A, "Оля").sort()).toEqual(["0:288-1:96 · другий", "0:288-1:96 · перший"]);
+    change(net.A, () => movePlan(net.A, id, { ln: 1, tick: 0 }));
+    expect(spans(net.A, "Оля")).toEqual(["0:288-1:96 · перший", "1:0-1:192 · другий"]);
     expect(spans(net.B, "Оля")).toEqual(spans(net.A, "Оля"));
   });
 
-  it("відпустили над задумом іншої тривалості — нічого не змінилось", () => {
-    const { A } = makePair(FOUR);
-    plan(A, "Оля", [0, 0], [0, 96], "короткий");
-    const id = plan(A, "Оля", [2, 0], [2, 192], "довгий");
-    change(A, () => movePlan(A, id, { ln: 0, tick: 0 }, { ln: 0, tick: 48 }));
-    expect(spans(A, "Оля")).toEqual(["0:0-0:96 · короткий", "2:0-2:192 · довгий"]);
-  });
-
-  it("край тягнеться лише до сусіднього задуму доріжки", () => {
+  it("край тягнеться й поверх сусідніх задумів доріжки", () => {
     const { A } = makePair(FOUR);
     plan(A, "Оля", [0, 0], [0, 192], "перший");
     const id = plan(A, "Оля", [1, 0], [1, 192], "другий");
     plan(A, "Оля", [2, 96], [2, 192], "третій");
-    change(A, () => resizePlan(A, id, { ln: 0, tick: 96 }, { ln: 2, tick: 288 }));
-    expect(spans(A, "Оля")[1]).toBe("0:192-2:96 · другий");
+    change(A, () => setPlanSpan(A, id, { ln: 0, tick: 96 }, { ln: 2, tick: 288 }));
+    expect(spans(A, "Оля")[1]).toBe("0:96-2:288 · другий");
+  });
+
+  it("хто зверху — за часом створення, не правки: старіший, перенесений на новіший, лягає під нього", () => {
+    const { A } = makePair(FOUR);
+    const old = plan(A, "Оля", [0, 0], [0, 192], "", "calm");
+    change(A, () => plansMap(A.doc).set(old, { ...plansMap(A.doc).get(old)!, t: 1 }));
+    plan(A, "Оля", [2, 0], [2, 192], "", "loud");
+    change(A, () => movePlan(A, old, { ln: 2, tick: 0 }));
+    expect(colorAt(A, 2, "Оля")).toBe("loud");
   });
 
   it("задум на цілі рядки переноситься тією самою тривалістю; порожні рядки й примітки часу не мають", () => {

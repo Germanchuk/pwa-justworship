@@ -10,10 +10,13 @@ export const PLAN_ROW_PX = 70;
 
 /** id показаного місця нового задуму серед задумів смуги — не задум документа. */
 export const GHOST_ID = "ghost";
-/** Показане місце нового задуму (`PlanEdit.ghost`) — як задум, щоб смуга малювала його так само крізь рядки. */
+/**
+ * Показане місце нового задуму (`PlanEdit.ghost`) — як задум, щоб смуга малювала його так само крізь рядки.
+ * Новий задум буде найновішим, тож і контур — над усіма задумами доріжки (`SONG-105`).
+ */
 export function ghostView(ghost: NonNullable<PlanEdit["ghost"]>): PlanView {
   const edge = { line: { client: 0, clock: 0 }, tick: 0 };
-  return { plan: { id: GHOST_ID, layer: ghost.layer, color: null, body: "", author: "", t: 0, start: edge, end: edge }, start: ghost.start, end: ghost.end };
+  return { plan: { id: GHOST_ID, layer: ghost.layer, color: null, body: "", author: "", t: Infinity, start: edge, end: edge }, start: ghost.start, end: ghost.end };
 }
 
 /** Шар у DOM (`data-layer`): загальна доріжка — «*», учасника — його нік, додана — її id. */
@@ -57,8 +60,8 @@ export function planGeometry(line: Line, timeSignature: string, zoom: number | u
 export type PlanSpan = { a: number; b: number; xs: number; xe: number };
 
 /** Відбиток задуму на смузі — усе, що з нього видно й що беруть дії (межі теж: за них тягнуть). */
-export const planKey = ({ plan, start, end }: PlanView, span: PlanSpan, moving: boolean, swapping: boolean) =>
-  [plan.id, plan.t, plan.color, plan.body, plan.layer, start.ln, start.tick, end.ln, end.tick, span.a, span.b, span.xs, span.xe, moving, swapping].join("\u0001");
+export const planKey = ({ plan, start, end }: PlanView, span: PlanSpan, moving: boolean) =>
+  [plan.id, plan.t, plan.color, plan.body, plan.layer, start.ln, start.tick, end.ln, end.tick, span.a, span.b, span.xs, span.xe, moving].join("\u0001");
 
 /** Правка задумів у горизонтальному редакторі — що смузі потрібно від `usePlanEdit`. */
 export type PlanEdit = {
@@ -68,9 +71,8 @@ export type PlanEdit = {
   editing: string | null;
   /**
    * Задум, межі якого зараз тягнуть чи який переносять (`moving`), — показ до запису.
-   * `swap` — задум під курсором, з яким перенесений поміняється місцями, якщо відпустити.
    */
-  preview: { id: string; start: PlanAt; end: PlanAt; moving?: boolean; swap?: string | null } | null;
+  preview: { id: string; start: PlanAt; end: PlanAt; moving?: boolean } | null;
   /** Де ляже новий задум — показ після першого кліку по порожньому (`SONG-107`). */
   ghost: { layer: DynamicsLayer; start: PlanAt; end: PlanAt } | null;
   /** Сталі між перемальовуваннями. */

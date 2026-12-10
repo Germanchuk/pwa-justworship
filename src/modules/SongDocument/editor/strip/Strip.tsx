@@ -33,6 +33,7 @@ import {
   barSizes,
   CELL_KINDS,
   CellKind,
+  byAge,
   DynamicsLayer,
   eighthsPerBar,
   isAddedPlanLane,
@@ -181,7 +182,7 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
   const pianoRows = Object.fromEntries(lanes.filter((id) => kindOf(id) === "piano").map((id) => [id, usedKeys(song, id, draft?.lane === id ? draft : null, edit)]));
   // Чернетка запису вокалу — по рядках (той самий об'єкт, доки чернетка та сама: кроки не перемальовуються даремно).
   const drafts = useMemo(() => draftsByLine(draft), [draft]);
-  // Задуми динаміки — по доріжках; на доріжці в один момент — один задум (`SONG-105`).
+  // Задуми динаміки — по доріжках; задуми доріжки можуть налазити — видно новіший (`SONG-105`).
   // Той, що зараз тягнуть чи переносять, — уже на місці показу до запису.
   const preview = plans?.preview;
   const ghost = plans?.ghost;
@@ -189,11 +190,7 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
     dynamics.map((layer) => {
       const views = resolvePlans(song, layer).map(
         (v): ShownPlan =>
-          preview?.id === v.plan.id
-            ? { ...v, start: preview.start, end: preview.end, moving: preview.moving }
-            : preview?.swap === v.plan.id
-              ? { ...v, swapping: true }
-              : v,
+          preview?.id === v.plan.id ? { ...v, start: preview.start, end: preview.end, moving: preview.moving } : v,
       );
       // Показане місце нового задуму — серед задумів своєї доріжки (`SONG-107`).
       if (ghost && ghost.layer === layer) views.push(ghostView(ghost));
@@ -216,8 +213,7 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
 }
 
 /** Задум, яким його видно зараз: із показом до запису (`moving` — його переносять). */
-/** Задум на смузі: `moving` — його переносять; `swapping` — перенесений поміняється з ним місцями, якщо відпустити. */
-type ShownPlan = PlanView & { moving?: boolean; swapping?: boolean };
+type ShownPlan = PlanView & { moving?: boolean };
 
 type Ctx = {
   me: string | null;
@@ -685,23 +681,23 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
         />,
       );
     });
-    // Задуми — над тлом рядків, по одному елементу крізь рядки; налізли (двоє одночасно) — новіший зверху (`SONG-105`),
-    // а той, що переносять, — над усіма: він їде над сусідами.
+    // Задуми — над тлом рядків, по одному елементу крізь рядки. Хто зверху — порядком малювання, без z-index
+    // (z-index дав би блоку свій контекст накладання, і поле з ручками опинились би під липкими шапкою й підписами):
+    // налізли — новіший (`SONG-105`), а активний — над усіма: виділений, з полем, той, що тягнуть, і найвище — той, що переносять.
+    const rank = (v: ShownPlan) => (v.moving ? 2 : v.plan.id === selected || v.plan.id === editing ? 1 : 0);
     [...ctx.planData[layerKey(layer)]]
-      .sort((x, y) => Number(!!x.moving) - Number(!!y.moving) || x.plan.t - y.plan.t)
+      .sort((x, y) => rank(x) - rank(y) || byAge(x.plan, y.plan))
       .forEach((v) => {
         const span = spanOf(v);
         if (!span) return;
         const moving = !!v.moving;
-        const swapping = !!v.swapping;
         items.push(
           <PlanBlockCell
             key={`dp${v.plan.id}`}
-            planKey={planKey(v, span, moving, swapping)}
+            planKey={planKey(v, span, moving)}
             song={song}
             view={v}
             moving={moving}
-            swapping={swapping}
             span={span}
             row={row}
             gutter={STRIP_GUTTER}
