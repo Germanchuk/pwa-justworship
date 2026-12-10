@@ -23,5 +23,4 @@ export const songApi = {
     method: "DELETE",
   }),
   // `bandId` — куди кладемо копію, `songId` — що копіюємо.
-  copySong: (bandId: Id, songId: Id) => fetchAPI(`/bands/${bandId}/songs/${songId}/copy`, {}, { method: "POST" }),
 }

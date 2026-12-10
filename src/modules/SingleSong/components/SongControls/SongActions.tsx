@@ -19,7 +19,6 @@ import {createDocument} from "../../services";
 import {useCanEditContent} from "../../mode";
 import {getActiveSongEditor} from "../SlateLyricsPlayground/songEditorRegistry";
 import {useCurrentUsername} from "../SlateLyricsPlayground/elements/hooks";
-import {useCopySong} from "./CopySong/CopySong";
 import DeleteSongDialog from "./DeleteSong/DeleteSong";
 import {MENU_TILE} from "./tile";
 
@@ -32,14 +31,12 @@ import {MENU_TILE} from "./tile";
  *
  *   Відкрити горизонтальний / вертикальний редактор   ← інший із двох, хоч би як стоїть екран (`SONG-124`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
- *   Скопіювати пісню
  *   Завантажити .docx
  *   Показ ▸ Від іншого користувача ▸ учасники з галочками
  *   Видалити пісню           ← лише в правці
  */
 export const SongActions = () => {
   const username = useCurrentUsername();
-  const copySong = useCopySong();
   const canDelete = useCanEditContent();
   const dynamics = useDynamicsPanel();
   const editor = useSongEditorKind();
@@ -67,7 +64,6 @@ export const SongActions = () => {
             Динаміка
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={copySong}>Скопіювати пісню</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => createDocument(getActiveSongEditor(), username)}>
             Завантажити .docx
           </DropdownMenuItem>

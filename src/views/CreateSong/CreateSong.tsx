@@ -48,9 +48,6 @@ export default function CreateSong() {
         <Button onClick={createSong}>
           {loading ? <Loader2 className="size-4 animate-spin" /> :"Створити в редакторі"}
         </Button>
-        <Button>
-          Скопіювати
-        </Button>
       </div>
     </>
   );
