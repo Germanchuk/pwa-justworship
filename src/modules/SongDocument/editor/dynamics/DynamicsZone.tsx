@@ -33,12 +33,23 @@ export function DynamicsZone({ ln }: { ln: number }) {
 
 const EMPTY = "rgba(120, 95, 50, 0.07)";
 
+type Slice = { offset: number; total: number };
+
 /**
  * Частина смужки рядка в цій доріжці: зсув від верху всієї смужки рядка й
  * висота всієї (усі частини того самого боку рядка разом), у пікселях.
+ *
+ * Вимір іде в стан лише тоді, коли змінився, і готовим значенням. Колись тут
+ * був `setSlice((prev) => … ? prev : { offset, total })`: коли в черзі стану
+ * лишалось низькопріоритетне оновлення від `ResizeObserver`, React щоразу
+ * перебудовував чергу від старої бази, перша функція давала НОВИЙ обʼєкт, і
+ * ефект без залежностей крутив рендери до «Maximum update depth exceeded» —
+ * так падав перехід із читання в правку, коли над рядком із динамікою стояла
+ * картка примітки (2026-12-10).
  */
 function useSlice(ref: RefObject<HTMLDivElement | null>, ln: number, side: string) {
-  const [slice, setSlice] = useState<{ offset: number; total: number } | null>(null);
+  const [slice, setSlice] = useState<Slice | null>(null);
+  const sent = useRef<Slice | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -53,7 +64,10 @@ function useSlice(ref: RefObject<HTMLDivElement | null>, ln: number, side: strin
         if (p === el) offset = total;
         total += p.getBoundingClientRect().height;
       });
-      setSlice((prev) => (prev && prev.offset === offset && prev.total === total ? prev : { offset, total }));
+      const last = sent.current;
+      if (last && last.offset === offset && last.total === total) return;
+      sent.current = { offset, total };
+      setSlice(sent.current);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;

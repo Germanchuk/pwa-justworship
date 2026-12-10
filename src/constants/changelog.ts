@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.7.1",
+    date: "2026-12-10",
+    changes: [
+      "Виправлено: пісня падала з «Помилка: … #185», коли з читання переходили в правку, а над рядком із динамікою стояла ваша примітка.",
+    ],
+  },
+  {
     version: "2.7.0",
     date: "2026-12-10",
     changes: [
