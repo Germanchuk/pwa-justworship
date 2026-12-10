@@ -1,13 +1,14 @@
 /** Програвання доріжок (ADR-0009): що звучить у рядку і коли. */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { change, makePair } from "./harness";
-import { addLane, linesOf, PIANO_ROWS, setLineLength } from "../model";
+import { change, makePair, setBars } from "./harness";
+import { addLane, linesOf, PIANO_ROWS } from "../model";
 import { linePlan, nextLine, tickSeconds } from "../playback/timeline";
 
 const cellsAt = (net: ReturnType<typeof makePair>, ln: number, id: string) => (linesOf(net.A)[ln].get(id) as Y.Map<unknown>).get("cells") as Y.Map<string>;
 
-function song(seed = [{ words: "Ти святий" }, { words: "" }, { words: "/Приспів" }, { words: "Господь" }]) {
+/** Довжину рядку дають такти акордів (`SONG-131`): `| C |` — один такт. */
+function song(seed = [{ chords: "| C |", words: "Ти святий" }, { words: "" }, { words: "/Приспів" }, { chords: "| C |", words: "Господь" }]) {
   const net = makePair(seed);
   const ids = { tab: "", cajon: "", blocks: "" };
   change(net.A, () => {
@@ -21,8 +22,8 @@ function song(seed = [{ words: "Ти святий" }, { words: "" }, { words: "/
 describe("програвання: що звучить у рядку", () => {
   it("таби, кахон і прямокутники — за часом; акорд — до наступного або до кінця такту", () => {
     const { net, tab, cajon, blocks } = song();
+    setBars(net.A, 0, 16); // два такти
     change(net.A, () => {
-      setLineLength(linesOf(net.A)[0], 16); // два такти
       cellsAt(net, 0, tab).set("1.25/6", "3"); // друга шістнадцята, низька E
       cellsAt(net, 0, tab).set("1.49/1", "x");
       cellsAt(net, 0, cajon).set("1.1/1", "o");
@@ -46,26 +47,30 @@ describe("програвання: що звучить у рядку", () => {
 
   it("сховане людиною не звучить; записане за кінцем рядка — теж", () => {
     const { net, tab, cajon } = song();
+    setBars(net.A, 0, 16);
     change(net.A, () => {
       cellsAt(net, 0, tab).set("1.1/1", "0");
       cellsAt(net, 0, cajon).set("1.1/1", "o");
       cellsAt(net, 0, cajon).set("2.1/1", "o");
-      setLineLength(linesOf(net.A)[0], 8); // рядок вкоротили до такту: другий такт схований
     });
+    setBars(net.A, 0, 8); // рядок вкоротили до такту: другий такт схований
     expect(linePlan(net.B, 0, [tab])!.hits.map((h) => h.kind)).toEqual(["cajon"]);
   });
 
-  it("порожній відрізок — такт тиші; порожній рядок і структурна примітка часу не займають", () => {
+  it("відрізок без нот — тиша на свої такти; порожній рядок, структурна примітка й рядок без тактів часу не займають", () => {
     const { net } = song();
     expect(linePlan(net.B, 0, [])).toEqual({ length: 384, hits: [] });
     expect(linePlan(net.B, 1, [])).toBe(null);
     expect(linePlan(net.B, 2, [])).toBe(null);
     expect(nextLine(net.B, 0, [])).toEqual({ line: 3, from: 0, to: 384 });
     expect(nextLine(net.B, 3, [])).toBe(null);
+    const dead = makePair([{ chords: "| C |", words: "Ти" }, { chords: "C  G", words: "Без тактів" }, { chords: "| C |", words: "Господь" }]);
+    expect(linePlan(dead.B, 1, [])).toBe(null);
+    expect(nextLine(dead.B, 0, [])).toEqual({ line: 2, from: 0, to: 384 });
   });
 
   it("піаніно — нота за MIDI клавіші, у свій тік", () => {
-    const net = makePair([{ words: "Ти" }]);
+    const net = makePair([{ chords: "| C |", words: "Ти" }]);
     let piano = "";
     change(net.A, () => (piano = addLane(net.A, "piano", linesOf(net.A))));
     change(net.A, () => cellsAt(net, 0, piano).set(`1.97/${PIANO_ROWS.indexOf("C4") + 1}`, "o"));
@@ -73,7 +78,7 @@ describe("програвання: що звучить у рядку", () => {
   });
 
   it("довга нота піаніно звучить свою тривалість, але не за кінцем рядка", () => {
-    const net = makePair([{ words: "Ти" }]);
+    const net = makePair([{ chords: "| C |", words: "Ти" }]);
     let piano = "";
     change(net.A, () => (piano = addLane(net.A, "piano", linesOf(net.A))));
     change(net.A, () => cellsAt(net, 0, piano).set(`1.289/${PIANO_ROWS.indexOf("C4") + 1}`, "o192"));

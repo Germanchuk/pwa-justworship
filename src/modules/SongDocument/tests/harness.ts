@@ -3,7 +3,7 @@
  * між ними, яку можна вимкнути (у застосунку документи синхронізує Hocuspocus).
  */
 import * as Y from "yjs";
-import { appendLines, layout, LineInit, Song, songOf } from "../model";
+import { appendLines, eighthsPerBar, layout, LineInit, replaceIn, Song, songOf } from "../model";
 
 export type Peer = Song;
 
@@ -55,3 +55,23 @@ export const change = (song: Song, fn: () => void) => song.doc.transact(fn, "sce
 
 /** Документ рядками пісні «акорди / слова» — для тестів і панелі стану. */
 export const docLines = (song: Song) => layout(song).map((l) => `${l.chords} / ${l.words}`);
+
+/**
+ * Рядок акордів на `eighths` вісімок у розмірі `ts` (довжину рядку дають такти
+ * акордів, `SONG-131`): повні такти `| C |`, залишок — такт на вісімках,
+ * вкорочений `!`. Нуль — акорд без тактів.
+ */
+export function barsText(eighths: number, ts = "4/4"): string {
+  const per = eighthsPerBar(ts);
+  const [full, rest] = [Math.floor(eighths / per), eighths % per];
+  const bars = Array.from({ length: full }, () => "C");
+  if (rest) bars.push(["C", ...Array(rest - 1).fill("."), ...Array(per - rest).fill("!")].join(" "));
+  return bars.length ? `| ${bars.join(" | ")} |` : "C";
+}
+
+/** Довжина рядка пісні `ln` — його тактами акордів; рядок мусить мати рядок акордів. */
+export function setBars(song: Song, ln: number, eighths: number, ts = "4/4") {
+  const { first, chords } = layout(song)[ln];
+  if (!chords) throw new Error(`рядок ${ln} без акордів`);
+  change(song, () => replaceIn(song, first, barsText(eighths, ts)));
+}

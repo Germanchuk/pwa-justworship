@@ -14,7 +14,7 @@
  * шматок висоти, разом — одна смужка).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { DYNAMICS_STEPS, DynamicsLayer, DynamicsStepKey, layout, lineKind, lineTicks, readMeta, stripeOf, type PlanView } from "../../model";
+import { DYNAMICS_STEPS, DynamicsLayer, DynamicsStepKey, layout, lineKind, lineTicks, readMeta, stripeExtent, stripeOf, type PlanView } from "../../model";
 import { STRIP_WIDTH, stripBackground } from "./look";
 import { useEditorCtx } from "../context";
 
@@ -96,20 +96,22 @@ function Stripe({ ln, layer }: { ln: number; layer: DynamicsLayer }) {
 
   const at = layout(ctx.song)[ln];
   const len = lineTicks(at.line, readMeta(ctx.song.doc).timeSignature);
+  // Рядок без тактів — уся висота на його кінець (`SONG-134`): задум фарбує його цілим.
+  const extent = stripeExtent(len);
   const preview = ctx.stroke?.preview(at.line, layer);
   const views = layer === null ? ctx.dynamics.shared : ctx.dynamics.mine;
   const pieces: Piece[] =
     preview === undefined
       ? stripeOf(views, ln, len).map((p) => ({ from: p.from, to: p.to, color: p.view.plan.color, view: p.view }))
       : preview
-        ? [{ from: 0, to: len, color: preview, view: null }]
+        ? [{ from: 0, to: extent, color: preview, view: null }]
         : [];
   if (!pieces.length && !ctx.stroke) return null;
 
   // Поки частину не виміряли — уся смужка в межах цієї доріжки.
   const box = ref.current?.getBoundingClientRect().height ?? 0;
   const { offset, total } = slice ?? { offset: 0, total: box };
-  const y = (tick: number) => (tick / len) * total - offset;
+  const y = (tick: number) => (tick / extent) * total - offset;
   return (
     <div
       ref={ref}

@@ -13,10 +13,12 @@
  *   ♪ | Am   F    | C   G       (решта — іконкою)
  *   … | Ти святий | Господь
  *
- * Ширина колонки — найдовша її частина (кроки чи слова), а в часі рядок
- * триває стільки, скільки прописано (`lineLength`). Межа рядків — як межа
- * тактів, а порожній рядок у смузі місця не займає; структурна примітка
- * колонки не має — вона заголовок усього, що за нею, до наступної.
+ * Ширина колонки — такти рядка, а в часі рядок триває стільки, скільки його
+ * такти акордів (`lineLength`, `SONG-131`). Рядок без тактів часу не займає —
+ * це мертва зона (`SONG-133`): заштрихована колонка завширшки його тексту.
+ * Межа рядків — як межа тактів, а порожній рядок у смузі місця не займає;
+ * структурна примітка колонки не має — вона заголовок усього, що за нею, до
+ * наступної.
  *
  * Сама смуга — лише вигляд: виділені кроки (`steps`) їй передають, а
  * виділяють і правлять поза нею (`useStripSteps`, `StripCellEditor`,
@@ -50,7 +52,6 @@ import {
   readMeta,
   replaceIn,
   resolvePlans,
-  setLineLength,
   stepsPerBeat,
   textLines,
   type PlanView,
@@ -70,9 +71,10 @@ import { LANE_ICON, SECTION_ICON, TIMELINE_ICON } from "../laneIcons";
 import { setPlayMark, usePlayMark } from "../playback/mark";
 import { NoteCardBox } from "../notes/NoteCard";
 import type { StepsSel } from "./useStripSteps";
-import { LineLengthButton, PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
+import { PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
 import { ghostView, layerKey, PLAN_ROW_PX, planGeometry, planKey, type PlanEdit, type PlanSpan } from "./planGeometry";
 import { sameProps } from "./sameProps";
+import { chordInk, chordRuns } from "../chordInk";
 
 /**
  * Поле зліва — не прокручується, і воно вузьке, щоб пісні лишалось місце:
@@ -119,9 +121,10 @@ function gridTile(timeSignature: string, zoom: number | undefined, stepPx: numbe
   stops.push(`transparent ${prev}px`);
   return `linear-gradient(to right, ${stops.join(", ")}) 0 0 / ${hits.cells * stepPx}px 100% repeat-x`;
 }
-const TEXT_INK: Record<string, string> = { words: "#1e3a8a", chords: "#3b82f6", text: "#7c3aed" };
+const TEXT_INK: Record<string, string> = { words: "#1e3a8a", text: "#7c3aed" };
 
-type Column = { ln: number; at: LineAt; empty: boolean; start: number };
+/** Колонка смуги: `empty` — порожній рядок (місця не займає), `dead` — відрізок без тактів (мертва зона, `SONG-133`). */
+type Column = { ln: number; at: LineAt; empty: boolean; dead: boolean; start: number };
 type Section = { name: string; from: number; to: number };
 
 /** Колонки смуги й структурні примітки над ними; `start` — початок рядка у вісімках від початку пісні. */
@@ -138,8 +141,9 @@ function columnsOf(song: Song, timeSignature: string) {
       sections.push(open);
       return;
     }
-    cols.push({ ln, at, empty: kind === "empty", start });
-    if (kind === "segment") start += lineLength(at.line, timeSignature);
+    const length = kind === "segment" ? lineLength(at.line, timeSignature) : 0;
+    cols.push({ ln, at, empty: kind === "empty", dead: kind === "segment" && !length, start });
+    start += length;
   });
   if (open) (open as Section).to = cols.length;
   return { cols, sections: sections.filter((s) => s.to > s.from) };
@@ -166,14 +170,12 @@ type Props = {
   dynamics: DynamicsLayer[];
   /** Правка задумів динаміки (лише ПК, `usePlanEdit`); без неї — лише показ. */
   plans?: PlanEdit;
-  /** Квадратик довжини рядка на таймлайні на початку рядка (режим правки, `SONG-116`). */
-  lengthEdit?: boolean;
 };
 
 /** Правка карток: чиїми очима дивлюсь і картки, щойно додані без тексту (`useStripSteps`). */
 type CardsEdit = { viewers: string[]; drafts: string[]; dropDraft: (id: string) => void };
 
-export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, steps = null, cardsEdit, edit = false, plans, lengthEdit = false }: Props) {
+export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, steps = null, cardsEdit, edit = false, plans }: Props) {
   const { timeSignature, key } = readMeta(song.doc);
   const { cols, sections } = columnsOf(song, timeSignature);
   const defs = allLanes(song.doc);
@@ -208,7 +210,7 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
     }
     return span;
   };
-  const ctx: Ctx = { song, me, lanes, dynamics, zoom, stepPx, capo, notes, timeSignature, key, defs, kindOf, pianoRows, steps, cardsEdit, edit, draft: draft && { lane: draft.lane, lines: drafts }, planData, shownSpan, plans, lengthEdit };
+  const ctx: Ctx = { song, me, lanes, dynamics, zoom, stepPx, capo, notes, timeSignature, key, defs, kindOf, pianoRows, steps, cardsEdit, edit, draft: draft && { lane: draft.lane, lines: drafts }, planData, shownSpan, plans };
   return <StripGrid ctx={ctx} cols={cols} sections={sections} className="pb-6" />;
 }
 
@@ -238,7 +240,6 @@ type Ctx = {
   planData: Record<string, ShownPlan[]>;
   shownSpan: (v: PlanView) => { first: number; last: number };
   plans: PlanEdit | undefined;
-  lengthEdit: boolean;
 };
 
 function draftsByLine(draft: Draft | null): Map<number, LineDraft> {
@@ -275,7 +276,8 @@ type TextLook = { lane: string; kind: string | undefined; raw: string; shown: st
 const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
   fontSize: 16,
   lineHeight: 1.6,
-  color: transposed ? "#6366f1" : TEXT_INK[kind === "text" ? "text" : lane],
+  // Акорди — бліді, а такти, що займають час, — яскраві (`SONG-132`, `ChordText`).
+  color: lane === "chords" ? chordInk(false, transposed) : TEXT_INK[kind === "text" ? "text" : lane],
   fontWeight: lane === "chords" ? 700 : 500,
   fontStyle: kind === "text" ? "italic" : undefined,
 });
@@ -290,12 +292,9 @@ const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:
  * із відбитком (`sameProps`).
  */
 
-/** Відступ номера першого такту в правці: квадратик довжини (14 px) з повітрям. */
-const LENGTH_PAD = 21;
-
-/** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. У правці на початку рядка — квадратик його довжини (`SONG-116`). */
-const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: number; line: Line; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number; marked: boolean; lengthEdit: boolean }) {
-  const { song, col, ln, line, start, length, timeSignature, zoom, stepPx, marked, lengthEdit } = p;
+/** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. */
+const RulerCell = memo(function RulerCell(p: { col: number; ln: number; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number; marked: boolean }) {
+  const { col, ln, start, length, timeSignature, zoom, stepPx, marked } = p;
   const hits = scaleOf("tab", timeSignature, zoom);
   const per = eighthsPerBar(timeSignature);
   const sizes = barSizes(length, timeSignature, hits);
@@ -317,21 +316,39 @@ const RulerCell = memo(function RulerCell(p: { song: Song; col: number; ln: numb
           return (
             // Номер такту — посередині по висоті (над ним відступ, як під ним; нижня лінія — 1px).
             // Риска — перед кожним тактом, в одну вертикаль із рискою такту доріжок.
-            // У правці номер першого такту — за квадратиком довжини.
-            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: size * stepPx, paddingLeft: b === 0 && lengthEdit ? LENGTH_PAD : 4, background: RULER_TICK }}>
+            <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: size * stepPx, paddingLeft: 4, background: RULER_TICK }}>
               {Math.floor(eighth / per) + 1}
-              {eighth % per ? `.${eighth % per}` : ""}
+              {eighth % per ? `.${+(eighth % per).toFixed(2)}` : ""}
               {b === 0 && marked && <span className="ml-0.5 text-red-500">▶</span>}
             </span>
           );
         })}
       </button>
-      {lengthEdit && (
-        <span className="absolute top-px" style={{ left: 2 }}>
-          <LineLengthButton line={line} timeSignature={timeSignature} onChange={(eighths) => undoable(song, () => setLineLength(line, eighths))} />
-        </span>
-      )}
     </div>
+  );
+});
+
+/**
+ * Мертва зона (`SONG-133`): рядок без тактів часу не займає — його колонка
+ * заштрихована від таймлайну до останньої доріжки, без номерів тактів і
+ * кроків, завширшки його тексту. Штрих — тло колонки, як і сітка тактів.
+ */
+const DEAD_HATCH = "repeating-linear-gradient(-45deg, rgba(120, 95, 50, 0.16) 0 1px, transparent 1px 7px)";
+/** Найвужча мертва зона — коли тексту не видно (доріжки слів і акордів сховані). */
+const DEAD_MIN_PX = 16;
+
+const DeadCell = memo(function DeadCell({ col, rows }: { col: number; rows: string }) {
+  return <div aria-hidden data-strip-dead="" className="pointer-events-none" style={place(col, 0, { gridRow: rows, minWidth: DEAD_MIN_PX, background: `${RULER_TICK}, ${DEAD_HATCH}` })} />;
+});
+
+/** Таймлайн мертвої зони — той самий штрих, липкий разом із таймлайном. */
+const DeadRuler = memo(function DeadRuler({ col }: { col: number }) {
+  return (
+    <div
+      aria-hidden
+      title="Рядок без тактів — часу не займає"
+      style={place(col, 1, { position: "sticky", top: 0, zIndex: 1, height: RULER_PX, minWidth: DEAD_MIN_PX, background: `${RULER_TICK}, ${DEAD_HATCH}, ${PAPER}` })}
+    />
   );
 });
 
@@ -361,6 +378,8 @@ type TextCellProps = {
   song: Song;
   /** Маркер рядка тексту, що стоїть за цим текстом, — у правці його слова чи акорди правляться тут (`SONG-130`); `null` — ні. */
   target: Line | null;
+  /** Мертва зона (`SONG-133`): тактів немає, тож колонку розширює сам текст. */
+  dead: boolean;
 };
 /**
  * Текст доріжки рядка пливе за людиною вздовж свого рядка, як напис структурної
@@ -370,13 +389,13 @@ type TextCellProps = {
  * У правці тап по словах чи акордах рядка — поле з його текстом на тому ж місці
  * (`SONG-130`): Enter чи тап поза ним — записати, Esc — скасувати.
  */
-const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, song, target }: TextCellProps) {
+const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, song, target, dead }: TextCellProps) {
   const [value, setValue] = useState<string | null>(null);
   // Esc знімає поле, а браузер при цьому ще може кинути blur — тоді не записувати.
   const cancelled = useRef(false);
   if (value !== null && target)
     return (
-      <div style={{ ...cellStyle(col, row, closes), ...NO_GROW, overflow: "visible", zIndex: 3 }}>
+      <div style={{ ...cellStyle(col, row, closes), ...(dead ? {} : NO_GROW), overflow: "visible", zIndex: 3 }}>
         <input
           autoFocus
           value={value}
@@ -399,9 +418,13 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, 
       </div>
     );
   return (
-    <div style={{ ...cellStyle(col, row, closes), ...NO_GROW }} onClick={target ? () => ((cancelled.current = false), setValue(own.raw)) : undefined}>
+    <div style={{ ...cellStyle(col, row, closes), ...(dead ? {} : NO_GROW) }} onClick={target ? () => ((cancelled.current = false), setValue(own.raw)) : undefined}>
       <div data-strip-float="" className={cn("sticky w-max whitespace-pre px-1.5", target && "cursor-text")} style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
-        {own.transposed ? own.shown : <Marked text={own.raw} marks={marks.filter((n) => !isTimeRange(n.note))} />}
+        <Marked
+          text={own.transposed ? own.shown : own.raw}
+          marks={own.transposed ? NO_MARKS : marks.filter((n) => !isTimeRange(n.note))}
+          chords={own.lane === "chords" ? { transposed: own.transposed } : undefined}
+        />
         {others.map((t) => (
           <div key={t.lane} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={textStyle(t)}>
             {t.shown}
@@ -590,20 +613,19 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
 
   cols.forEach((c, col) => {
     if (c.empty) return;
+    // Мертва зона тактів не має: її таймлайн — штрих (`SONG-133`).
+    if (c.dead) return void items.push(<DeadRuler key={`r${col}`} col={col} />);
     items.push(
       <RulerCell
         key={`r${col}`}
-        song={song}
         col={col}
         ln={c.ln}
-        line={c.at.line}
         start={c.start}
         length={lineLength(c.at.line, timeSignature)}
         timeSignature={timeSignature}
         zoom={zoom}
         stepPx={ctx.stepPx}
         marked={mark === c.ln}
-        lengthEdit={ctx.lengthEdit}
       />,
     );
   });
@@ -625,6 +647,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     const tile = gridTile(timeSignature, zoom, ctx.stepPx);
     cols.forEach((c, col) => {
       if (c.empty) return;
+      // Мертва зона — штрих через усі доріжки (`SONG-133`).
+      if (c.dead) return void grid.push(<DeadCell key={`grid${col}`} col={col} rows={`3 / ${endRow}`} />);
       const width = planGeometry(c.at.line, timeSignature, zoom, ctx.stepPx).width;
       grid.push(<GridCell key={`grid${col}`} col={col} rows={`3 / ${endRow}`} width={width} closes={closes(col)} tile={tile} />);
     });
@@ -640,8 +664,10 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     const a = cols.findIndex((c) => c.ln === first);
     const b = cols.findIndex((c) => c.ln === last);
     if (a < 0 || b < 0) return null;
+    // Мертву зону задум покриває цілою (`SONG-134`): з її початку й до її кінця.
+    const xs = cols[a].dead ? 0 : planGeometry(cols[a].at.line, timeSignature, zoom, ctx.stepPx).xOf(v.start.ln === first ? v.start.tick : 0);
+    if (cols[b].dead) return { a, b, xs, xe: null };
     const gl = planGeometry(cols[b].at.line, timeSignature, zoom, ctx.stepPx);
-    const xs = planGeometry(cols[a].at.line, timeSignature, zoom, ctx.stepPx).xOf(v.start.ln === first ? v.start.tick : 0);
     const xe = gl.xOf(v.end.ln === last ? v.end.tick : gl.length);
     return a === b && xe <= xs ? null : { a, b, xs, xe };
   };
@@ -664,6 +690,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     );
     cols.forEach((c, col) => {
       if (c.empty) return;
+      // У мертвій зоні задуму не почати й не скінчити (`SONG-134`) — ряд лише з лінією.
+      if (c.dead) return void items.push(<div key={`d${layerKey(layer)}:${col}`} style={cellStyle(col, row, closes(col))} />);
       items.push(
         <PlanCell
           key={`d${layerKey(layer)}:${col}`}
@@ -769,7 +797,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
       if (c.empty) return;
       const marks = marksOf.get(`${c.ln}\u0001${id}`) ?? NO_MARKS;
       const slot = c.at.line.get(id);
-      if (cells && slot instanceof Y.Map && slot.has("cells")) {
+      // Мертва зона кроків не має: рядок без тактів часу не займає (`SONG-133`).
+      if (cells && c.dead) items.push(<div key={`${id}:${col}`} style={cellStyle(col, row, closes(col))} />);
+      else if (cells && slot instanceof Y.Map && slot.has("cells")) {
         const sel = steps && steps.ln === c.ln && steps.lane === id ? steps : null;
         items.push(
           <StepsCell
@@ -811,6 +841,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
             marksKey={marksKey(marks)}
             song={song}
             target={ctx.edit && !own.transposed ? textTarget(song, c.at, id) : null}
+            dead={c.dead}
           />,
         );
       } else items.push(<div key={`${id}:${col}`} style={{ ...cellStyle(col, row, closes(col)), background: PAPER }} />);
@@ -862,9 +893,16 @@ function usedKeys(song: Song, lane: string, draft: Draft | null, edit: boolean):
 /** Запас клавіш піаніно над найвищою й під найнижчою нотою в правці — кварта-квінта. */
 const EDIT_PAD = 7;
 
-/** Текст доріжки з позначками приміток — шарами їхніх кольорів, закреслення — рисою. */
-function Marked({ text, marks }: { text: string; marks: NoteView[] }) {
-  const cuts = [...new Set([0, text.length, ...marks.flatMap((n) => [n.at!.from, n.at!.to])])].filter((x) => x >= 0 && x <= text.length).sort((a, b) => a - b);
+/**
+ * Текст доріжки з позначками приміток — шарами їхніх кольорів, закреслення —
+ * рисою. Акорди (`chords`) — ще й такти, що займають час, яскравіше
+ * (`SONG-132`).
+ */
+function Marked({ text, marks, chords }: { text: string; marks: readonly NoteView[]; chords?: { transposed: boolean } }) {
+  const runs = chords ? chordRuns(text) : [];
+  const cuts = [...new Set([0, text.length, ...marks.flatMap((n) => [n.at!.from, n.at!.to]), ...runs.map((r) => r.from)])]
+    .filter((x) => x >= 0 && x <= text.length)
+    .sort((a, b) => a - b);
   return (
     <>
       {cuts.slice(0, -1).map((from, i) => {
@@ -873,6 +911,7 @@ function Marked({ text, marks }: { text: string; marks: NoteView[] }) {
         const colors = on.map((n) => n.note.color);
         const fills = colors.filter((c) => !isStrike(c)).map(highlightBg);
         const style: CSSProperties = {};
+        if (chords && runs.some((r) => r.timed && r.from <= from && to <= r.to)) style.color = chordInk(true, chords.transposed);
         if (fills.length) style.background = fills.map((c) => `linear-gradient(${c}, ${c})`).join(", ");
         if (colors.some(isStrike)) Object.assign(style, { textDecoration: "line-through", textDecorationColor: STRIKE_INK, textDecorationThickness: 2 });
         return (

@@ -41,7 +41,7 @@ import { STRIP_GUTTER } from "../editor/strip/Strip";
 import { frameClock } from "../editor/playback/follow";
 import { autoscrollChannel, DEVICE_ID, useAutoscrollRun } from "./channel";
 import { clickAlong } from "./click";
-import { barMs, momentAt, phaseAt, phaseKey, timedLines, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
+import { barMs, hasSegments, momentAt, phaseAt, phaseKey, timedLines, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
 
 /** Де пісня: рядки згори вниз (вертикальний редактор) чи смуга вбік (горизонтальний). */
 type Where = "rows" | "strip";
@@ -67,7 +67,8 @@ function usePhase(song: Song | null, run: AutoscrollRun | null): Phase | null {
     let key: string | null = null;
     const tick = () => {
       const lines = timedLines(song);
-      const phase = lines.length ? phaseAt(run, Date.now(), lines) : null;
+      // Пісня ще не прийшла — фази немає; прийшла без тактів — автоскрол скінчився (`hasSegments`).
+      const phase = lines.length || hasSegments(song) ? phaseAt(run, Date.now(), lines) : null;
       if (phaseKey(phase) === key) return;
       key = phaseKey(phase);
       setState(phase && { run, phase });

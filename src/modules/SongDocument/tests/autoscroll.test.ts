@@ -1,18 +1,20 @@
-/** Автоскрол на моделі рядків (ADR-0012): позиція за довжинами рядків, у всіх однакова. */
+/** Автоскрол на моделі рядків (ADR-0012): позиція за довжинами рядків (з тактів акордів, `SONG-131`), у всіх однакова. */
 import { describe, expect, it } from "vitest";
-import { change, makePair } from "./harness";
-import { linesOf, setLineLength } from "../model";
-import { momentAt, parseRun, phaseAt, timedLines, type AutoscrollRun } from "../autoscroll/run";
+import { makePair } from "./harness";
+import { hasSegments, momentAt, parseRun, phaseAt, timedLines, type AutoscrollRun } from "../autoscroll/run";
 import { beatsBetween } from "../autoscroll/click";
 
-/** Рядки: два такти, порожній, структурна примітка, такт, рядок без заданої довжини (новий — один такт). */
+/** Рядки: два такти, порожній, структурна примітка, такт, акорди без тактів (часу не мають), такт. */
 function song() {
-  const net = makePair([{ words: "Ти святий" }, { words: "" }, { words: "/Приспів" }, { words: "Господь" }, { words: "Алілуя" }]);
-  change(net.A, () => {
-    setLineLength(linesOf(net.A)[0], 16);
-    setLineLength(linesOf(net.A)[3], 8);
-  });
-  return net.B; // рахує інший учасник — довжини приїхали з документом
+  const net = makePair([
+    { chords: "| C | G |", words: "Ти святий" },
+    { words: "" },
+    { words: "/Приспів" },
+    { chords: "| Am |", words: "Господь" },
+    { chords: "F  G", words: "Без тактів" },
+    { chords: "| F |", words: "Алілуя" },
+  ]);
+  return net.B; // рахує інший учасник — такти приїхали з документом
 }
 
 // 60 BPM у 4/4: доля — секунда, такт — чотири.
@@ -20,11 +22,11 @@ const run = (over: Partial<AutoscrollRun> = {}): AutoscrollRun => ({ line: 0, st
 const at = (r: AutoscrollRun, s: number) => phaseAt(r, s * 1000, timedLines(song()));
 
 describe("автоскрол: позиція", () => {
-  it("рядки, що займають час, — з довжинами; порожній і структурна примітка часу не займають", () => {
+  it("рядки, що займають час, — з довжинами; порожній, структурна примітка й рядок без тактів часу не займають", () => {
     expect(timedLines(song())).toEqual([
       { ln: 0, ticks: 768 },
       { ln: 3, ticks: 384 },
-      { ln: 4, ticks: 384 },
+      { ln: 5, ticks: 384 },
     ]);
   });
 
@@ -38,14 +40,23 @@ describe("автоскрол: позиція", () => {
     expect(at(run(), 4)).toEqual({ kind: "moving", ln: 0 });
     expect(at(run(), 11.9)).toEqual({ kind: "moving", ln: 0 }); // два такти — вісім секунд
     expect(at(run(), 12)).toEqual({ kind: "moving", ln: 3 }); // порожній і «/Приспів» проскочено
-    expect(at(run(), 16)).toEqual({ kind: "moving", ln: 4 });
+    expect(at(run(), 16)).toEqual({ kind: "moving", ln: 5 }); // і рядок без тактів
     expect(at(run(), 20)).toEqual({ kind: "ended" });
   });
 
   it("старт з рядка без часу — з наступного, що звучить; за кінцем пісні — одразу кінець", () => {
     expect(at(run({ line: 1 }), 0)).toMatchObject({ kind: "count-in", ln: 3 });
-    expect(at(run({ line: 1 }), 8)).toEqual({ kind: "moving", ln: 4 });
+    expect(at(run({ line: 1 }), 8)).toEqual({ kind: "moving", ln: 5 });
+    expect(at(run({ line: 4 }), 0)).toMatchObject({ kind: "count-in", ln: 5 });
     expect(at(run({ line: 9 }), 0)).toEqual({ kind: "ended" });
+  });
+
+  it("пісня без тактів часу не займає — автоскрол одразу скінчився; пісня, що ще не прийшла, — ні", () => {
+    const bare = makePair([{ chords: "D  G/D", words: "Вірим ми" }, { words: "Без акордів" }]).B;
+    expect(timedLines(bare)).toEqual([]);
+    expect(hasSegments(bare)).toBe(true);
+    expect(phaseAt(run(), 0, timedLines(bare))).toEqual({ kind: "ended" });
+    expect(hasSegments(makePair([]).B)).toBe(false);
   });
 
   it("точна мить для плавного руху: тік у рядку; на відліку — початок рядка старту; за кінцем — нічого", () => {

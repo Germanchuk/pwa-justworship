@@ -14,8 +14,10 @@
  * (вісімки, шістнадцяті, 192 тіки) перераховує `upgradeGrid`.
  *
  * **Довжина — властивість рядка** (`lineLength`, у вісімках), спільна для
- * всіх його доріжок: такти й, можливо, неповний останній. Що за межею —
- * сховане, але не стерте (тимчасове рішення 2026-10-23, заради гнучкості). Ключ клітинки — «такт.тік»
+ * всіх його доріжок: такти й, можливо, неповний останній. З 2026-12-10 її
+ * дають такти рядка акордів (`bars.ts`, `SONG-131`); рядок без тактів —
+ * нульової довжини, кроків у ньому немає. Що за межею — сховане, але не
+ * стерте. Ключ клітинки — «такт.тік»
  * (прямокутники — «такт.крок»), для табів і кахона ще «/лінія» — струна чи
  * вид удару (усе з 1).
  *
@@ -36,7 +38,9 @@
  */
 import * as Y from "yjs";
 import type { CellKind } from "./lanes";
+import { chordPulses } from "./bars";
 import { memoOnDoc } from "./memo";
+import { rowOfLine } from "./read";
 import type { Line } from "./song";
 
 export const TAB_STRINGS = ["e", "B", "G", "D", "A", "E"] as const;
@@ -246,40 +250,20 @@ export function barsOf(slot: Y.Map<unknown> | undefined) {
   return most;
 }
 
-const cellSlots = (line: Line) =>
-  Array.from(line.values()).filter((v): v is Y.Map<unknown> => v instanceof Y.Map && v.has("cells"));
-
 /**
- * Довжина рядка у вісімках, спільна для всіх його клітинкових доріжок.
- * Записана на маркері (`length`); поки не записана — найдовша з доріжок
- * рядка, цілими тактами, хоч один.
+ * Довжина рядка у вісімках, спільна для всіх його клітинкових доріжок: такти
+ * його рядка акордів між рисками (`SONG-131`). Рядок без тактів — 0: часу не
+ * займає. Давнє поле `length` на маркері (квадратик довжини, до 2026-12-10)
+ * більше не читається, але й не стирається.
  */
-export const lineLength = (line: Line, timeSignature: string): number => lengthOf(line, timeSignature);
+export const lineLength = (line: Line, timeSignature: string): number => ticksOf(line, timeSignature) / EIGHTH_TICKS;
 
+// Тіками — щоб дробові такти (`| C . ! |` — дві третини такту) лягали цілими й не накопичували похибку.
 // Запам'ятована на ревізію документа (`memo.ts`): смуга питає її тисячі разів на перемальовування.
-const lengthOf = memoOnDoc((line: Line, timeSignature: string) => {
-  const stored = Number(line.get("length"));
-  if (stored > 0) return stored;
-  return Math.max(1, ...cellSlots(line).map(barsOf)) * eighthsPerBar(timeSignature);
+const ticksOf = memoOnDoc((line: Line, timeSignature: string) => {
+  const row = rowOfLine(line);
+  return row ? Math.round((chordPulses(row.chords, timeSignature) * TICKS) / meter(timeSignature)[1]) : 0;
 });
-
-/** Чи довжину рядка ще не задавали і в його доріжках нічого немає. */
-export const blankLength = (line: Line) => !line.has("length") && cellSlots(line).every((slot) => !(slot.get("cells") as Y.Map<string>).size);
-
-/** Чи є в доріжках рядка вміст за його кінцем (сховане, не стерте). */
-export function hiddenPastEnd(line: Line, timeSignature: string): boolean {
-  const length = lineLength(line, timeSignature);
-  const [n, d] = meter(timeSignature);
-  return cellSlots(line).some((slot) => {
-    const grid = Number(slot.get("grid")) || TICKS;
-    const perBar = Math.max(1, Math.round((n * grid) / d));
-    const end = (length * grid) / 8;
-    return Array.from((slot.get("cells") as Y.Map<string>).keys()).some((key) => {
-      const k = parseKey(key);
-      return !!k && (k.bar - 1) * perBar + (k.step - 1) >= end;
-    });
-  });
-}
 
 /** Довжина рядка словами: «2 такти + 3/8». */
 export function lengthLabel(eighths: number, timeSignature: string): string {
@@ -287,31 +271,31 @@ export function lengthLabel(eighths: number, timeSignature: string): string {
   const [full, rest] = [Math.floor(eighths / per), eighths % per];
   const [d, dd] = [full % 10, full % 100];
   const word = d === 1 && dd !== 11 ? "такт" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "такти" : "тактів";
-  return [full ? `${full} ${word}` : "", rest ? `${rest}/8` : ""].filter(Boolean).join(" + ");
+  return [full ? `${full} ${word}` : "", rest ? `${+rest.toFixed(2)}/8` : ""].filter(Boolean).join(" + ") || "0 тактів";
 }
 
-/** Задати довжину рядка у вісімках (не менше однієї). Викликати в транзакції. */
-export const setLineLength = (line: Line, eighths: number) => line.set("length", Math.max(1, Math.round(eighths)));
-
-/** Подовжити рядок до `eighths`, якщо він коротший (вставка такту з буфера). Викликати в транзакції. */
-export function growLine(line: Line, eighths: number, timeSignature: string) {
-  if (lineLength(line, timeSignature) < eighths) setLineLength(line, eighths);
+/** Довжина рядка коротко: «такти.вісімки» — `2`, `2.3` (два такти й 3/8), `0` — рядок без тактів. */
+export function lengthShort(eighths: number, timeSignature: string): string {
+  const per = eighthsPerBar(timeSignature);
+  const [full, rest] = [Math.floor(eighths / per), eighths % per];
+  return rest ? `${full}.${+rest.toFixed(2)}` : `${full}`;
 }
 
 /**
  * Такти рядка в комірках масштабу: повні — `scale.cells`, неповний останній
- * — стільки, скільки влазить у його вісімки.
+ * — стільки, скільки влазить у його вісімки. Рядок нульової довжини тактів не
+ * має.
  */
 export function barSizes(length: number, timeSignature: string, scale: Scale): number[] {
   const per = eighthsPerBar(timeSignature);
   const sizes = Array.from({ length: Math.floor(length / per) }, () => scale.cells);
   const rest = length % per;
   if (rest) sizes.push(Math.max(1, Math.ceil((rest * scale.grid) / 8 / scale.tick)));
-  return sizes.length ? sizes : [scale.cells];
+  return sizes;
 }
 
-/** Комірка за останньою в рядку (індекси — «такт · комірок у такті + комірка»). */
-export const endOf = (sizes: readonly number[], scale: Scale) => (sizes.length - 1) * scale.cells + sizes[sizes.length - 1];
+/** Комірка за останньою в рядку (індекси — «такт · комірок у такті + комірка»); без тактів — 0. */
+export const endOf = (sizes: readonly number[], scale: Scale) => (sizes.length ? (sizes.length - 1) * scale.cells + sizes[sizes.length - 1] : 0);
 
 /**
  * Час позначок (примітки на клітинковій доріжці) — тіки `TICKS` від початку
@@ -319,8 +303,8 @@ export const endOf = (sizes: readonly number[], scale: Scale) => (sizes.length -
  * не зсуває, а прямокутники (своя сітка) міряються тим самим часом.
  */
 export const EIGHTH_TICKS = TICKS / 8;
-/** Довжина рядка в тіках позначок. */
-export const lineTicks = (line: Line, timeSignature: string) => lineLength(line, timeSignature) * EIGHTH_TICKS;
+/** Довжина рядка в тіках позначок; рядок без тактів — 0. */
+export const lineTicks = (line: Line, timeSignature: string): number => ticksOf(line, timeSignature);
 
 /** Проміжок часу комірки `i` масштабу (індекс «такт · комірок у такті + комірка»): `[початок, кінець)` у тіках позначок. */
 export function cellSpan(scale: Scale, i: number): [number, number] {
@@ -601,15 +585,6 @@ export function recognizeCells(lines: string[], i: number): { kind: CellKind; si
   if (isCajonLine(lines[i])) return { kind: "cajon", size: 1 };
   if (isBlocksLine(lines[i])) return { kind: "blocks", size: 1 };
   return null;
-}
-
-/** Замінити вміст доріжки розібраним (вставка); рядок подовжується під вставлені такти. Викликати в транзакції. */
-export function writeParsed(line: Line, slot: Y.Map<unknown>, { cells, bars, grid }: Parsed, timeSignature: string) {
-  const map = slot.get("cells") as Y.Map<string>;
-  map.clear();
-  Object.entries(cells).forEach(([key, value]) => map.set(key, value));
-  slot.set("grid", grid);
-  growLine(line, bars * eighthsPerBar(timeSignature), timeSignature);
 }
 
 /**

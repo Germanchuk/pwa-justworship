@@ -2,6 +2,7 @@
 export * from "./song";
 export * from "./lanes";
 export * from "./cells";
+export * from "./bars";
 export * from "./read";
 export * from "./write";
 export * from "./meta";

@@ -29,13 +29,24 @@ export type AutoscrollRun = {
   click?: "host" | "device";
 };
 
-/** Рядок, що займає час, і його довжина в тіках (`SONG-93`). Порожні рядки й структурні примітки часу не займають. */
+/** Рядок, що займає час, і його довжина в тіках (`SONG-131`). Порожні рядки, структурні примітки й рядки без тактів часу не займають. */
 export type TimedLine = { ln: number; ticks: number };
 
 export function timedLines(song: Song): TimedLine[] {
   const { timeSignature } = readMeta(song.doc);
-  return layout(song).flatMap((l, ln) => (lineKind(l) === "segment" ? [{ ln, ticks: lineTicks(l.line, timeSignature) }] : []));
+  return layout(song).flatMap((l, ln) => {
+    const ticks = lineKind(l) === "segment" ? lineTicks(l.line, timeSignature) : 0;
+    // Рядок без тактів часу не має (`SONG-131`): рух його проскакує, як і порожній.
+    return ticks ? [{ ln, ticks }] : [];
+  });
 }
+
+/**
+ * Чи є в пісні рядки, що звучать, хай і без тактів. Жодного — пісня ще не
+ * прийшла, і кінця автоскролу з цього не виводять; є, але без тактів
+ * (`SONG-131`), — часу вони не займають, і автоскрол одразу скінчився (`SCROLL-10`).
+ */
+export const hasSegments = (song: Song) => layout(song).some((l) => lineKind(l) === "segment");
 
 export type Phase =
   /** Такт відліку перед рухом (`SCROLL-7`): `left` — скільки долей лишилось, `on` — мітка рядка світиться. */

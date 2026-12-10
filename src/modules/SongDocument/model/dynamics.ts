@@ -140,6 +140,11 @@ function placeOf(doc: Y.Doc, c: Ctx, edge: PlanEdge, side: "start" | "end"): Pla
  * мають — задум їх перетинає, а межа на них стає на сусідній відрізок; тіки
  * — у межах довжини рядка (`SONG-115`). `null` — від задуму нічого не
  * лишилось.
+ *
+ * Відрізок без тактів (нульової довжини, `SONG-131`) середини не має: межа на
+ * ньому — лише по краях (`SONG-134`). Початок — його початок (тік 0), кінець
+ * усередині — його кінець (`LINE_END`): задум покриває такий рядок цілим.
+ * Кінець на тіку 0 — як і в будь-якому рядку, «закінчився перед ним».
  */
 function normalize(c: Ctx, start: PlanAt, end: PlanAt): { start: PlanAt; end: PlanAt } | null {
   const n = c.lines.length;
@@ -147,8 +152,9 @@ function normalize(c: Ctx, start: PlanAt, end: PlanAt): { start: PlanAt; end: Pl
   for (;;) {
     if (s.ln >= n) return null;
     if (s.ln < 0) s = { ln: 0, tick: 0 };
-    const t = Math.max(0, s.tick);
-    if (c.segment(s.ln) && t < c.len(s.ln)) {
+    const len = c.len(s.ln);
+    const t = len ? Math.max(0, s.tick) : 0;
+    if (c.segment(s.ln) && (t < len || !len)) {
       s = { ln: s.ln, tick: t };
       break;
     }
@@ -158,7 +164,8 @@ function normalize(c: Ctx, start: PlanAt, end: PlanAt): { start: PlanAt; end: Pl
   for (;;) {
     if (e.ln < 0) return null;
     if (e.ln >= n) e = { ln: n - 1, tick: LINE_END };
-    const t = Math.min(e.tick, c.len(e.ln));
+    const len = c.len(e.ln);
+    const t = len ? Math.min(e.tick, len) : e.tick > 0 ? LINE_END : 0;
     if (c.segment(e.ln) && t > 0) {
       e = { ln: e.ln, tick: t };
       break;
@@ -210,14 +217,23 @@ export function planLayers(doc: Y.Doc): DynamicsLayer[] {
 export type StripePiece = { from: number; to: number; view: PlanView };
 
 /**
+ * Скільки тіків рядка видно на смужці: його довжина, а в рядка без тактів —
+ * `LINE_END`, його кінець (`SONG-134`): задум, що його покриває, фарбує його
+ * цілим.
+ */
+export const stripeExtent = (len: number) => len || LINE_END;
+
+/**
  * Що видно на рядку `ln` (довжиною `len` тіків) із задумів `views` одного
- * шару: шматки по порядку, де налазять — новіший (`SONG-105`).
+ * шару: шматки по порядку, де налазять — новіший (`SONG-105`). Тіки — у
+ * межах `stripeExtent`.
  */
 export function stripeOf(views: readonly PlanView[], ln: number, len: number): StripePiece[] {
+  const extent = stripeExtent(len);
   const on = views.flatMap((view) => {
     if (ln < view.start.ln || ln > view.end.ln) return [];
     const from = view.start.ln === ln ? view.start.tick : 0;
-    const to = view.end.ln === ln ? view.end.tick : len;
+    const to = view.end.ln === ln ? Math.min(view.end.tick, extent) : extent;
     return to > from ? [{ from, to, view }] : [];
   });
   const cuts = [...new Set(on.flatMap((p) => [p.from, p.to]))].sort((a, b) => a - b);
@@ -288,10 +304,11 @@ export function advance(song: Song, from: PlanAt, ticks: number, lines: readonly
   }
 }
 
-/** Час від початку пісні до `at` — крізь відрізки (порожні й примітки часу не мають). */
+/** Час від початку пісні до `at` — крізь відрізки (порожні, примітки й рядки без тактів часу не мають). */
 export function songTick(song: Song, at: PlanAt, lines: readonly LineAt[] = layout(song)): number {
   const c = ctxOf(song, lines);
-  let ticks = at.tick;
+  // Кінець рядка без тактів (`LINE_END`) — та сама мить, що його початок.
+  let ticks = at.ln < lines.length ? Math.min(at.tick, c.len(at.ln)) : at.tick;
   for (let ln = 0; ln < at.ln; ln++) if (c.segment(ln)) ticks += c.len(ln);
   return ticks;
 }
@@ -364,7 +381,7 @@ export function paintLines(song: Song, markers: readonly Line[], color: Dynamics
   const done = (ln: number) => {
     const stripe = stripeOf(views, ln, c.len(ln));
     if (color === null) return stripe.length === 0;
-    return stripe.length === 1 && stripe[0].from === 0 && stripe[0].to === c.len(ln) && stripe[0].view.plan.color === color;
+    return stripe.length === 1 && stripe[0].from === 0 && stripe[0].to === stripeExtent(c.len(ln)) && stripe[0].view.plan.color === color;
   };
   const todo = [...new Set(markers.flatMap((m) => (c.at.has(m) ? [c.at.get(m)!] : [])))]
     .filter((ln) => c.segment(ln) && !done(ln))
@@ -444,7 +461,8 @@ export function splitPlans(song: Song, line: Line, next: Line) {
   const map = plansMap(song.doc);
   const length = lineTicks(line, readMeta(song.doc).timeSignature);
   map.forEach((plan) => {
-    if (plan.end.tick >= length && pointsTo(song.doc, plan.end.line, line)) map.set(plan.id, { ...plan, end: { line: markerId(next), tick: LINE_END } });
+    // Кінець на тіку 0 — «закінчився перед рядком», навіть у рядку без тактів (`normalize`).
+    if (plan.end.tick >= length && plan.end.tick > 0 && pointsTo(song.doc, plan.end.line, line)) map.set(plan.id, { ...plan, end: { line: markerId(next), tick: LINE_END } });
   });
 }
 

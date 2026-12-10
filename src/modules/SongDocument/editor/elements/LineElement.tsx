@@ -3,19 +3,20 @@
  * слова, структурна примітка, порожній); картки приміток над ним; смужки
  * динаміки — свого рядка пісні (на парі «акорди + слова» — одна смужка на
  * обидва). У читанні пісні з клітинковими доріжками поле перед рядком — ще й
- * «грати звідси» (ADR-0009, `editor/playback/mark.ts`), а в правці рядка
- * пісні, що займає час, — квадратик його довжини (`SONG-93`).
+ * «грати звідси» (ADR-0009, `editor/playback/mark.ts`), а в правці перед
+ * рядком пісні — скільки в ньому тактів (`SONG-93`, лише показ). Акорди —
+ * яскраві в тактах, що займають час, і бліді поза ними (`SONG-132`).
  */
 import { Node } from "slate";
 import { RenderElementProps } from "slate-react";
 import { transposeChordTextForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
-import { CELL_KINDS, laneOfText, layout, lineKind, readMeta, rowOfText, setLineLength, songLanes, textLines, undoable } from "../../model";
+import { CELL_KINDS, laneOfText, layout, lengthLabel, lengthShort, lineKind, lineLength, readMeta, rowOfText, songLanes, textLines, type Line } from "../../model";
+import { chordInk, chordRuns } from "../chordInk";
 import { useEditorCtx, useModelLine } from "../context";
 import { DynamicsZone } from "../dynamics/DynamicsZone";
 import { NoteCard } from "../notes/NoteCard";
 import { setPlayMark, usePlayMark } from "../playback/mark";
-import { LineLengthButton } from "../strip/PlanLane";
 import { GUTTER, MARGIN_LINE } from "./gutter";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
@@ -31,8 +32,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
   const head = !!r && r.first === tl;
   const mark = usePlayMark();
   const playable = head && !ctx.simple && !ctx.canEdit && lineKind(r!) === "segment" && songLanes(ctx.song.doc).some((l) => (CELL_KINDS as readonly string[]).includes(l.kind));
-  // Довжину правлять на першому рядку тексту рядка пісні — у парі це рядок акордів.
-  const lengthEdit = head && ctx.canEdit && lineKind(r!) === "segment";
+  // Довжину видно на першому рядку тексту рядка пісні — у парі це рядок акордів.
+  const lengthShown = head && ctx.canEdit && lineKind(r!) === "segment";
   // Капо — лише показ (у читанні): транспонований рядок замість документного.
   const text = Node.string(element);
   const chords = kind === "chords";
@@ -57,7 +58,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
         lineHeight: 1.6,
         minHeight: "1.6em",
         boxShadow: RULE,
-        color: transposed ? "#6366f1" : chords ? "#3b82f6" : "#1e3a8a",
+        // Акорди — бліді; такти, що займають час, яскравішають декорацією (`Leaf`, `timed`).
+        color: chords ? chordInk(false, transposed) : "#1e3a8a",
         fontWeight: chords || kind === "note" ? 700 : 500,
       }}
     >
@@ -80,23 +82,49 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       ))}
       {transposed && (
         <div contentEditable={false} className="select-none whitespace-pre">
-          {transposeChordTextForCapo(text, ctx.songKey as SongKeyValue, ctx.capo) || " "}
+          <TransposedChords text={transposeChordTextForCapo(text, ctx.songKey as SongKeyValue, ctx.capo)} />
         </div>
       )}
       <div className="relative" style={transposed ? { display: "none" } : undefined}>
-        {lengthEdit && (
-          // Квадрат зі стороною у висоту рядка — праворуч упритул до лінії поля, на рівні першого рядка тексту (не карток приміток).
-          <span contentEditable={false} className="absolute top-0 z-[1] flex select-none" style={{ right: "100%", marginRight: 3, width: "1.6em", height: "1.6em" }}>
-            <LineLengthButton
-              line={r!.line}
-              timeSignature={readMeta(ctx.song.doc).timeSignature}
-              onChange={(eighths) => undoable(ctx.song, () => setLineLength(r!.line, eighths))}
-              className="size-full min-w-0 rounded border-stone-400 text-[11px] text-stone-700"
-            />
-          </span>
-        )}
+        {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * Скільки тактів у рядку пісні (`SONG-93`) — лише для контролю, не кнопка:
+ * довжину дають такти акордів (`SONG-131`). Праворуч упритул до лінії поля, на
+ * рівні першого рядка тексту (не карток приміток); «такти.вісімки» — `2`,
+ * `2.3`; рядок без тактів — блідий `0`.
+ */
+function LineLength({ line, timeSignature }: { line: Line; timeSignature: string }) {
+  const length = lineLength(line, timeSignature);
+  const label = `Довжина рядка: ${lengthLabel(length, timeSignature)}`;
+  return (
+    <span
+      contentEditable={false}
+      aria-label={label}
+      title={label}
+      className={`absolute top-0 z-[1] flex select-none items-center justify-end whitespace-nowrap font-sans text-[11px] font-bold leading-none tracking-tight ${length ? "text-stone-600" : "text-stone-300"}`}
+      style={{ right: "100%", marginRight: 4, height: "1.6em" }}
+    >
+      {lengthShort(length, timeSignature)}
+    </span>
+  );
+}
+
+/** Транспонований капо рядок акордів (читання): такти, що займають час, — яскраві (`SONG-132`). */
+function TransposedChords({ text }: { text: string }) {
+  if (!text) return <> </>;
+  return (
+    <>
+      {chordRuns(text).map((r) => (
+        <span key={r.from} style={{ color: chordInk(r.timed, true) }}>
+          {text.slice(r.from, r.to)}
+        </span>
+      ))}
+    </>
   );
 }

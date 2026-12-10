@@ -124,7 +124,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
       )}
       <div className="flex min-h-0 flex-1">
         <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain" onClick={() => metaOpen && setMetaOpen(false)}>
-          <Strip song={song} {...view} steps={sel.steps} cardsEdit={canAnnotate && me ? { viewers: view.viewers, ...sel } : undefined} edit={canEdit} plans={plans} lengthEdit={canEdit} />
+          <Strip song={song} {...view} steps={sel.steps} cardsEdit={canAnnotate && me ? { viewers: view.viewers, ...sel } : undefined} edit={canEdit} plans={plans} />
         </div>
         {/* Лежачи у правці — таби: дошка ладів справа (`StripCellEditor`). */}
         {phone && canEdit && tabsShown && <StripCellEditor song={song} me={me} scroller={scroller} paused={notesUi} clip={sel.clip} />}

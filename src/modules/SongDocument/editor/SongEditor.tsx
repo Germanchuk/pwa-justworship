@@ -23,10 +23,12 @@ import {
   resolvePlans,
   rowOfText,
   Song,
+  textKind,
   undoable,
   updateNote,
 } from "../model";
 import { textOfLane } from "../model/notes/marks";
+import { chordRuns } from "./chordInk";
 import { createLaneView, type LaneDisplay } from "../bridge/laneView";
 import { Ctx, type EditorCtx } from "./context";
 import { DynamicsPalette } from "./dynamics/DynamicsPalette";
@@ -142,8 +144,17 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     ([node, path]: NodeEntry) => {
       if (!Text.isText(node)) return [];
       const slash = node.text.startsWith("/") ? [{ anchor: { path, offset: 0 }, focus: { path, offset: 1 }, slash: true }] : [];
+      // Рядок акордів: такти, що займають час, — яскраві (`SONG-132`); текст листка — увесь рядок тексту.
+      // Шматки поспіль, а не такти: сусідні такти ділять риску, і перекриття різало б листок на дрібні.
+      const timed =
+        textKind(node.text) === "chords"
+          ? chordRuns(node.text)
+              .filter((r) => r.timed)
+              .map(({ from, to }) => ({ anchor: { path, offset: from }, focus: { path, offset: to }, timed: true }))
+          : [];
       return [
         ...slash,
+        ...timed,
         ...ranges.flatMap((r) => {
           const piece = Range.intersection(r, Editor.range(view, path));
           return piece && !Range.isCollapsed(piece) ? [{ ...piece, ...r.mark }] : [];

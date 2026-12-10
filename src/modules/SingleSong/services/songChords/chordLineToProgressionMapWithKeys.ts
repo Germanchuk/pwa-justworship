@@ -122,6 +122,12 @@ export interface BarInfo {
    */
   leadingDots: LineToken[];
   /**
+   * Такт стоїть між двома рисками. Хвіст до першої риски чи після останньої
+   * (`| C . . . | G Am`) — лише акорди без тривалості: часу рядка він не дає
+   * (`SONG-131`).
+   */
+  closed: boolean;
+  /**
    * Межі такту в тексті рядка — від відкривальної риски до закривальної
    * включно. Проблему показуємо на всьому такті: помилка стосується його
    * цілком, а не тієї риски, біля якої її помітили.
@@ -186,6 +192,7 @@ export function analyzeBars(text: string, pulsesPerBar: number): BarInfo[] {
       marked: cut !== -1,
       silentTail,
       leadingDots,
+      closed: opener !== null && closer !== null,
       charStart: opener?.charStart ?? slots[0].charStart,
       charEnd: closer?.charEnd ?? slots[slots.length - 1].charEnd,
     });

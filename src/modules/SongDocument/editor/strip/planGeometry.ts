@@ -55,9 +55,10 @@ export function planGeometry(line: Line, timeSignature: string, zoom: number | u
 /**
  * Де задум на сітці смуги — один елемент крізь рядки (Герман 2026-12-08):
  * колонки `a…b` (індекси колонок смуги) — перший і останній рядки, де його
- * видно; `xs` — початок у колонці `a`, `xe` — кінець у колонці `b`.
+ * видно; `xs` — початок у колонці `a`, `xe` — кінець у колонці `b`; `null` —
+ * колонка `b` покрита вся (мертва зона, `SONG-134`: її ширина — текст, не такти).
  */
-export type PlanSpan = { a: number; b: number; xs: number; xe: number };
+export type PlanSpan = { a: number; b: number; xs: number; xe: number | null };
 
 /** Відбиток задуму на смузі — усе, що з нього видно й що беруть дії (межі теж: за них тягнуть). */
 export const planKey = ({ plan, start, end }: PlanView, span: PlanSpan, moving: boolean) =>

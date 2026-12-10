@@ -1,7 +1,7 @@
 /** Клітинкові доріжки (ADR-0008): сітка, текст ↔ клітинки, друк за синтаксисом, такти. Правляться лише в смузі (ADR-0013). */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { change, makePair } from "./harness";
+import { change, makePair, setBars } from "./harness";
 import { planGeometry } from "../editor/strip/planGeometry";
 import {
   addLane,
@@ -24,7 +24,6 @@ import {
   recognizeCells,
   toggleCell,
   endOf,
-  hiddenPastEnd,
   lengthLabel,
   lineLength,
   CellAt,
@@ -34,7 +33,6 @@ import {
   parseCells,
   readZoom,
   resolveNotes,
-  setLineLength,
   renderCells,
   scaleOf,
   Song,
@@ -71,10 +69,10 @@ const text = (song: Song, ln: number, id: string, kind: CellKind, scale = sc(kin
   const cells = slot.get("cells") as Y.Map<string>;
   return renderCells(kind, cells.entries(), barSizes(lineLength(linesOf(song)[ln], ts), ts, scale), scale);
 };
-const lengthTo = (song: Song, ln: number, eighths: number) => change(song, () => setLineLength(linesOf(song)[ln], eighths));
+const lengthTo = (song: Song, ln: number, eighths: number, ts = "4/4") => setBars(song, ln, eighths, ts);
 const cellsJSON = (song: Song, ln: number, id: string) => (slotOf(song, ln, id).get("cells") as Y.Map<string>).toJSON();
 /** Пісня з однією доріжкою виду `kind`; `type` друкує рядок символів із кроку 0. */
-function withLane(kind: CellKind, seed = [{ words: "Ти святий" }, { words: "Господь" }]) {
+function withLane(kind: CellKind, seed = [{ chords: "| C |", words: "Ти святий" }, { chords: "| C |", words: "Господь" }]) {
   const net = makePair(seed);
   let id = "";
   change(net.A, () => (id = addLane(net.A, kind, linesOf(net.A))));
@@ -103,7 +101,7 @@ describe("сітка", () => {
     expect(["4/4", "3/4", "2/2", "6/8", "12/8", "7/8"].map(stepsPerBeat)).toEqual([4, 4, 8, 6, 6, 2]);
   });
 
-  it("довжина — рядка, у вісімках: за замовчуванням один такт, однакова в усіх доріжок; неповний такт — свої вісімки", () => {
+  it("довжина — рядка, у вісімках, з тактів його акордів; однакова в усіх доріжок; неповний такт — свої вісімки", () => {
     const { net, id, type } = withLane("cajon");
     let tab = "";
     change(net.A, () => (tab = addLane(net.A, "tab", linesOf(net.A))));
@@ -116,6 +114,9 @@ describe("сітка", () => {
     lengthTo(net.A, 0, 12); // такт і половина
     expect(text(net.B, 0, id, "cajon")[0]).toBe(`B|${d(16)}|${d(8)}|`);
     expect(lengthLabel(12, "4/4")).toBe("1 такт + 4/8");
+    lengthTo(net.A, 0, 0); // акорд без тактів — рядок часу не займає, кроків немає
+    expect(lineLength(linesOf(net.B)[0], "4/4")).toBe(0);
+    expect(text(net.B, 0, id, "cajon")[0]).toBe("B||");
   });
 
   it("укоротили — те, що за кінцем, сховане, а не стерте; подовжили — знову видно", () => {
@@ -124,10 +125,8 @@ describe("сітка", () => {
     type("T", 0, { step: 20, string: 0 });
     lengthTo(net.A, 0, 9); // такт і вісімка: 20-й крок за кінцем
     expect(text(net.B, 0, id, "cajon")[1]).toBe(`T|${d(16)}|--|`);
-    expect(hiddenPastEnd(linesOf(net.B)[0], "4/4")).toBe(true);
     lengthTo(net.A, 0, 16);
     expect(text(net.B, 0, id, "cajon")).toEqual(cajon(2, { T: [20] }));
-    expect(hiddenPastEnd(linesOf(net.B)[0], "4/4")).toBe(false);
   });
 
   it("клітинки, записані вісімками (слот без `grid`), перераховуються: крок вісімки — перша з її шістнадцятих", () => {
@@ -323,7 +322,7 @@ describe("запис у тіках, показ у масштабі людини"
 
   it("задуми в 3/4 на 1/1: такт — 288 тіків, а не повна комірка; межа такту — на рисці", () => {
     const { net } = withLane("tab");
-    lengthTo(net.A, 0, 12); // два такти 3/4
+    lengthTo(net.A, 0, 12, "3/4"); // два такти 3/4
     const g = planGeometry(linesOf(net.B)[0], "3/4", 1, 24); // такт — одна комірка 24 (риска власного місця не має)
     expect(g.width).toBe(48);
     expect([g.xOf(144), g.xOf(288), g.xOf(432)]).toEqual([9, 24, 33]);

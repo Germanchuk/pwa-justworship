@@ -33,6 +33,7 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
   if (!l || lineKind(l) !== "segment") return null;
   const { timeSignature } = readMeta(song.doc);
   const length = lineTicks(l.line, timeSignature);
+  if (!length) return null; // рядок без тактів (`SONG-131`)
   const bar = barTicks(timeSignature);
   const hits: Hit[] = [];
   songLanes(song.doc)

@@ -83,6 +83,18 @@ const layoutOf = memoOnDoc((text: Y.Text) => {
 });
 
 /**
+ * Рядок пісні за його головним маркером (`undefined` — маркер не головний або
+ * не в пісні): так довжину рядка (`lineLength`) читають за маркером.
+ * Запам'ятований на ревізію документа.
+ */
+export const rowOfLine = (line: Line): LineAt | undefined => {
+  const doc = line.doc;
+  return doc ? headsOf(doc.getText("song")).get(line) : undefined;
+};
+
+const headsOf = memoOnDoc((text: Y.Text) => new Map(layoutOf(text).map((l) => [l.line, l] as const)));
+
+/**
  * Акорди, записані ще доріжкою маркера (до перенесення, ADR-0013): читач їх
  * показує, поки скрипт не переніс їх у текст.
  */

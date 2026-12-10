@@ -72,6 +72,8 @@ const OCTAVE_EDGE = "inset 0 -1px 0 rgba(120, 95, 50, 0.22)";
 function StepRowsView({ kind, slot, line, timeSignature, zoom, marks, selected, here, clickable, rows, end = true, draft, editNotes = false }: Props) {
   const ROW_PX = rowPxOf(kind);
   const { scale, stepPx, sizes } = stepGeometry(kind, line, timeSignature, zoom);
+  // Рядок без тактів кроків не має (`SONG-133`).
+  if (!sizes.length) return null;
   const steps = scale.cells;
   // Доля — у кроках запису: смуги лягають за часом, а не за номером комірки.
   const beatTicks = (stepsPerBeat(timeSignature) * scale.grid) / 16;
