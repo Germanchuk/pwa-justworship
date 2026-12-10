@@ -15,6 +15,7 @@
  */
 import { PlusIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import type { CSSProperties } from "react";
+import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -226,11 +227,11 @@ function Edge({ side, onPointerDown }: { side: "start" | "end"; onPointerDown: (
 
 /**
  * Квадратик довжини рядка — у правці, на таймлайні на початку рядка
- * (`SONG-116`), як у вертикальному перед прямокутниками (`SONG-93`): у пісні
+ * (`SONG-116`) і у вертикальному перед лінією поля (`SONG-93`): у пісні
  * без клітинкових доріжок інакше довжину не задати, а задуми стоять на ній.
  * Меню — два лічильники: цілими тактами й вісімками (Герман 2026-12-09).
  */
-export function LineLengthButton({ line, timeSignature, onChange }: { line: Line; timeSignature: string; onChange: (eighths: number) => void }) {
+export function LineLengthButton({ line, timeSignature, onChange, className }: { line: Line; timeSignature: string; onChange: (eighths: number) => void; className?: string }) {
   const length = lineLength(line, timeSignature);
   const label = lengthLabel(length, timeSignature);
   const per = eighthsPerBar(timeSignature);
@@ -240,7 +241,10 @@ export function LineLengthButton({ line, timeSignature, onChange }: { line: Line
       <DropdownMenuTrigger
         aria-label={`Довжина рядка: ${label}`}
         title={`Довжина рядка: ${label}`}
-        className="flex h-3.5 min-w-3.5 items-center justify-center whitespace-nowrap rounded-sm border border-stone-500 bg-white px-0.5 font-sans text-[10px] font-bold leading-none tracking-tight text-stone-800 hover:border-stone-800"
+        className={cn(
+          "flex h-3.5 min-w-3.5 items-center justify-center whitespace-nowrap rounded-sm border border-stone-500 bg-white px-0.5 font-sans text-[10px] font-bold leading-none tracking-tight text-stone-800 hover:border-stone-800",
+          className,
+        )}
       >
         {rest ? `${full}.${rest}` : `${full}`}
       </DropdownMenuTrigger>
