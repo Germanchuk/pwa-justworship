@@ -419,8 +419,8 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, 
 /**
  * Записати правку слів чи акордів зі смуги: рядок тексту знаходимо за маркером
  * (поки правили, рядки могли зсунутись), пишемо лише різницю (`replaceIn`).
- * Структурну примітку («/» на початку) тут не почати — як і в вертикальному
- * редакторі не з непорожнього рядка (`slashAllowed`).
+ * Структурну примітку («/» на початку) тут не почати (`SONG-130`) — це у
+ * вертикальному редакторі.
  */
 function writeLineText(song: Song, target: Line, text: string) {
   const ln = textLines(song).findIndex((t) => t.line === target);

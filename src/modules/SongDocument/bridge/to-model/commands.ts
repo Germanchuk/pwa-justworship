@@ -34,7 +34,7 @@ export function installCommands(s: ViewState, history: History) {
     const sel = view.selection;
     if (!sel) return;
     if (Range.isExpanded(sel)) return command((a, f) => insertText(song, collapsed(a, f), text));
-    if (slashAllowed(song, toModel(s, sel.anchor), text)) Transforms.insertText(view, text);
+    if (slashAllowed(song, toModel(s, sel.anchor))) Transforms.insertText(view, text);
   };
   view.insertBreak = () => command((a, f) => splitLine(song, collapsed(a, f)));
   // На межі рядка — склеїти з сусіднім. Правка бачить усі рядки тексту (`MODE-30`).
