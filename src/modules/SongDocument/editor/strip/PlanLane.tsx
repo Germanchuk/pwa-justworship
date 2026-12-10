@@ -178,11 +178,23 @@ export function PlanBlock({ song, view, moving, swapping, span, row, gutter, edi
   );
 }
 
-/** Кроки динаміки й «без кольору» — під полем коментаря; фокус лишається в полі. */
+/**
+ * Кроки динаміки й «без кольору» — під полем коментаря; фокус лишається в полі (`SONG-109`). Пальцем
+ * браузер після дотику шле ще й мишачий `mousedown`, який `preventDefault` на `pointerdown` не скасовує:
+ * він забрав би фокус у поля, поле закрилося б разом із кольорами ще до кліку — тож і його скасовуємо.
+ * Під палець кружечки більші.
+ */
 function Swatches({ color, onPick, onRemove }: { color: DynamicsStepKey | null; onPick: (color: DynamicsStepKey | null) => void; onRemove: () => void }) {
   const ring = (on: boolean) => (on ? "ring-2 ring-offset-1 ring-stone-700" : "");
+  const size = "size-7 pointer-coarse:size-10";
   return (
-    <div role="toolbar" aria-label="Динаміка задуму" className="flex w-max items-center gap-1 rounded-md border border-stone-200 bg-white p-1 shadow" onPointerDown={(e) => e.preventDefault()}>
+    <div
+      role="toolbar"
+      aria-label="Динаміка задуму"
+      className="flex w-max items-center gap-1.5 rounded-lg border border-stone-200 bg-white p-1.5 shadow pointer-coarse:gap-2"
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+    >
       {DYNAMICS_STEPS.map((step) => (
         <button
           key={step.key}
@@ -191,18 +203,29 @@ function Swatches({ color, onPick, onRemove }: { color: DynamicsStepKey | null; 
           aria-label={step.label}
           aria-pressed={color === step.key}
           onClick={() => onPick(step.key)}
-          className={`flex size-5 items-center justify-center rounded-full ${ring(color === step.key)}`}
+          className={`flex ${size} shrink-0 items-center justify-center rounded-full ${ring(color === step.key)}`}
           style={step.key === SILENCE ? STRIKE_SWATCH_STYLE : { background: step.color }}
         >
           {step.key === SILENCE && <StrikeGlyph />}
         </button>
       ))}
-      <button type="button" aria-pressed={color === null} onClick={() => onPick(null)} className={`h-5 rounded-full border border-stone-300 px-1.5 text-[10px] ${ring(color === null)}`}>
+      <button
+        type="button"
+        aria-pressed={color === null}
+        onClick={() => onPick(null)}
+        className={`h-7 shrink-0 rounded-full border border-stone-300 px-2 text-xs pointer-coarse:h-10 pointer-coarse:px-3 ${ring(color === null)}`}
+      >
         без кольору
       </button>
       {/* Пальцем хрестика на блоці не видно (він — під наведенням миші), тож видалити — і тут. */}
-      <button type="button" aria-label="Видалити задум" title="Видалити задум" onClick={onRemove} className="ml-0.5 flex size-5 items-center justify-center rounded text-stone-500 hover:bg-stone-100 hover:text-red-600">
-        <XMarkIcon className="size-4" />
+      <button
+        type="button"
+        aria-label="Видалити задум"
+        title="Видалити задум"
+        onClick={onRemove}
+        className={`flex ${size} shrink-0 items-center justify-center rounded text-stone-500 hover:bg-stone-100 hover:text-red-600`}
+      >
+        <XMarkIcon className="size-5" />
       </button>
     </div>
   );
