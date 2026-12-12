@@ -44,6 +44,7 @@ import { AutoscrollFollow } from "../autoscroll/Autoscroll";
 import { useDocVersion, useLinesDoc } from "./useLinesDoc";
 import { useSongSession } from "./useSongSession";
 import { StripSong } from "./strip/StripSong";
+import { AkimSong } from "./akim/AkimSong";
 import { chooseSongEditor, useSongFormat } from "./useSongFormat";
 // Вигляд записничка — спільний зі статичним показом (зібрання), що ще на
 // старому редакторі. Газетних колонок, як там, тут немає: одна колонка на всю
@@ -68,6 +69,8 @@ export function SongEditor({ songId }: { songId: string | number }) {
   // Телефон лежачи — пісня однією смугою, окремим виглядом (`SONG-98`); ПК — та
   // сама смуга, розрізана по рядках (`SONG-97`). Обидва поки лише показують.
   // ПК і лежачи — той самий горизонтальний редактор (`SONG-120`).
+  // Редактор для Акіма — лише з «⋯», таби (`SONG-135`).
+  if (format === "akim") return <AkimSong song={song} />;
   if (format === "landscape" || format === "desktop") return <StripSong song={song} format={format} />;
   return <LoadedEditor song={song} simple={format === "phone"} />;
 }

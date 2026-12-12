@@ -18,12 +18,15 @@
  * редактор; яким із двох його видів показати, вирішують ті самі правила
  * екрана: горизонтальний — миша чи дотик (`desktop` / `landscape`),
  * вертикальний — вузьке вікно чи ні (`phone` / `tablet`).
+ *
+ * - `akim` — **редактор для Акіма** (`SONG-135`): лише з «⋯», за екраном не
+ *   вибирається ніколи. Завжди вертикальний, один вигляд на будь-якому екрані.
  */
 import { useSyncExternalStore } from "react";
 
-export type SongFormat = "landscape" | "desktop" | "tablet" | "phone";
+export type SongFormat = "landscape" | "desktop" | "tablet" | "phone" | "akim";
 /** Назви — за положенням, у якому редактор зручний, а не в якому він обов'язково. */
-export type SongEditorKind = "horizontal" | "vertical";
+export type SongEditorKind = "horizontal" | "vertical" | "akim";
 
 const LANDSCAPE = "(orientation: landscape) and (max-height: 500px) and (pointer: coarse)";
 /** Як телефон стоячи: вужче за 640 px (iPad mini стоячи — 744) і вище, ніж ширше. */
@@ -42,9 +45,11 @@ export function chooseSongEditor(next: SongEditorKind | null) {
   listeners.forEach((fn) => fn());
 }
 
-const kindOf = (format: SongFormat): SongEditorKind => (format === "landscape" || format === "desktop" ? "horizontal" : "vertical");
+const kindOf = (format: SongFormat): SongEditorKind =>
+  format === "akim" ? "akim" : format === "landscape" || format === "desktop" ? "horizontal" : "vertical";
 
 const formatNow = (): SongFormat => {
+  if (chosen === "akim") return "akim";
   const byScreen: SongFormat = media(LANDSCAPE)?.matches
     ? "landscape"
     : media(NARROW)?.matches
@@ -69,5 +74,5 @@ function subscribe(fn: () => void) {
 
 export const useSongFormat = () => useSyncExternalStore(subscribe, formatNow);
 
-/** Який із двох редакторів зараз показано — для перемикача в «⋯». */
+/** Який редактор зараз показано — для перемикача в «⋯». */
 export const useSongEditorKind = () => kindOf(useSongFormat());

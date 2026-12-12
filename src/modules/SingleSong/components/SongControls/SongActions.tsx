@@ -14,7 +14,7 @@ import {buttonVariants} from "@/components/ui/button";
 import {cn} from "@/lib/utils";
 import {AudienceItems, useAudience} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {setDynamicsPanel, useDynamicsPanel} from "#modules/SongDocument/editor/dynamics/panel";
-import {chooseSongEditor, useSongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
+import {chooseSongEditor, useSongEditorKind, type SongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
 import {createDocument} from "../../services";
 import {useCanEditContent} from "../../mode";
 import {getActiveSongEditor} from "../SlateLyricsPlayground/songEditorRegistry";
@@ -29,7 +29,8 @@ import {MENU_TILE} from "./tile";
  * випадними списками збоку: на вузькому екрані тим нема куди стати, і вони
  * закривались від найменшого руху.
  *
- *   Відкрити горизонтальний / вертикальний редактор   ← інший із двох, хоч би як стоїть екран (`SONG-124`)
+ *   Відкрити … редактор      ← кожен, якого зараз не видно: горизонтальний,
+ *                              вертикальний, для Акіма (`SONG-124`, `SONG-135`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
  *   Завантажити .docx
  *   Показ ▸ Від іншого користувача ▸ учасники з галочками
@@ -56,9 +57,11 @@ export const SongActions = () => {
           <EllipsisHorizontalIcon className="size-7" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="left" align="start" className="min-w-52">
-          <DropdownMenuItem onSelect={() => chooseSongEditor(editor === "vertical" ? "horizontal" : "vertical")}>
-            {editor === "vertical" ? "Відкрити горизонтальний редактор" : "Відкрити вертикальний редактор"}
-          </DropdownMenuItem>
+          {EDITORS.filter((e) => e.kind !== editor).map((e) => (
+            <DropdownMenuItem key={e.kind} onSelect={() => chooseSongEditor(e.kind)}>
+              {e.label}
+            </DropdownMenuItem>
+          ))}
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem checked={dynamics} onCheckedChange={(on) => setDynamicsPanel(!!on)}>
             Динаміка
@@ -101,6 +104,13 @@ export const SongActions = () => {
     </>
   );
 };
+
+/** Редактори пісні в «⋯» — у меню ті, яких зараз не видно. */
+const EDITORS: {kind: SongEditorKind; label: string}[] = [
+  {kind: "horizontal", label: "Відкрити горизонтальний редактор"},
+  {kind: "vertical", label: "Відкрити вертикальний редактор"},
+  {kind: "akim", label: "Відкрити редактор для Акіма"},
+];
 
 /** Пункт, що розгортає підменю під собою; меню при цьому лишається відкритим. */
 const Unfold = ({open, onToggle, children}: {open: boolean; onToggle: () => void; children: React.ReactNode}) => (

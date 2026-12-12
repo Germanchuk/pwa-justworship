@@ -53,6 +53,7 @@
     - [key-and-capo](entities/band/song/features/key-and-capo/requirements.md) — тональність і капо
     - [display-filters](entities/band/song/features/display-filters/requirements.md) — фільтри показу
     - [strip](entities/band/song/features/strip/requirements.md) — смуга: телефон лежачи й ПК
+    - [akim-editor](entities/band/song/features/akim-editor/requirements.md) — редактор для Акіма: таби з телефона
     - [copy-paste](entities/band/song/features/copy-paste/requirements.md) — копіювання й вставка
     - [drone](entities/band/song/features/drone/requirements.md) — дрон; метроном — під автоскрол
     - [lane-playback](entities/band/song/features/lane-playback/requirements.md) — програвання доріжок

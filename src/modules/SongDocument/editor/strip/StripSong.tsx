@@ -141,7 +141,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
 }
 
 /** Перемикач режимів — у рядок: панель низька. */
-function ModeToggle() {
+export function ModeToggle() {
   const mode = useSongMode();
   const setMode = useSetSongMode();
   return (
@@ -165,7 +165,7 @@ function ModeToggle() {
 }
 
 /** «Назад» — як у нижньому барі, якого тут не видно. */
-function BackButton() {
+export function BackButton() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const fallback = barSpot(pathname).back;

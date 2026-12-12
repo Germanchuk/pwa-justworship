@@ -76,6 +76,8 @@ export function newSlot(kind: LaneKind, chords = ""): Y.Map<unknown> {
   else if (kind !== "words") {
     slot.set("cells", new Y.Map());
     slot.set("grid", gridOf(kind as CellKind));
+    // Тривалості нот табів (ADR-0015) — разом зі слотом, щоб двоє не створили карту одночасно.
+    if (kind === "tab") slot.set("lengths", new Y.Map());
   }
   slot.set("notes", new Y.Map());
   return slot;
