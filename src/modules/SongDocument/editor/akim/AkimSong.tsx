@@ -3,16 +3,18 @@
  * телефона: та сама пісня, а правиться в ній доріжка табів. Відкривається з
  * «⋯» (`SONG-124`) і стоїть, як горизонтальний, поверх звичайних барів.
  *
- *   [←] [Назва]                 [⋯] [📖|✏️]   ← шапка — лише на початку, гортається
+ *   [←] [Назва]                 [⋯] [📖|✏️]   ← шапка — завжди згори
  *   [Таби|Таби 2]                              ← кілька доріжок табів — вибір
- *   ┌ Приспів (8) ───────────────────────┐
- *   │ | Am      | F       |              │    ← «де ми»: частина, скільки в ній тактів,
- *   │ Ти святий, Господь                 │      рядок, чий такт зараз згори (`SONG-141`)
- *   └────────────────────────────────────┘
+ *   Приспів (8)                                ← «де ми»: частина, скільки в ній тактів,
+ *   | Am | F |                                   рядок, чий такт зараз згори (`SONG-141`);
+ *   Ти святий, Господь                           липне під шапкою
+ *   ────────────────────────────────────
  *   1 e ┤──10──8───────── │                  ← такти пісні підряд, такт — стан на
  *   2 e ┤──────────────── │                    всю ширину (`SONG-137`)
- *   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━       ← межа частин
+ *   - - - - - - - - - - - - - - - - - -        ← межа рядків
  *   3 e ┤──────────────── │
+ *   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━       ← межа частин
+ *   4 e ┤──────────────── │
  *   [клавіатура]                               ← лише в правці (`TabKeypad`)
  *
  * Пише в доріжку табів пісні (ADR-0008) — ту саму, що показує смуга; тривалість
@@ -55,11 +57,6 @@ import { useSongSession } from "../useSongSession";
 import { TabKeypad } from "./TabKeypad";
 import { PAPER, TabStaff } from "./TabStaff";
 
-/**
- * Висота зони «де ми» — стала, щоб пісня під нею не стрибала, коли міняється
- * рядок: частина, рядок акордів і два рядки слів.
- */
-const NOW_PX = 92;
 /** Кнопки меню пісні в шапці менші, як у горизонтальному. */
 const SMALL_TILES = "[&_.size-13]:size-10 [&_.size-13]:rounded-[14px] [&_svg]:max-h-6 [&_svg]:max-w-6";
 const DEFAULT_DUR = 48;
@@ -179,38 +176,6 @@ export function AkimSong({ song }: { song: Song }) {
     return () => void (html.style.overflow = was);
   }, []);
 
-  // «Де ми» (`SONG-141`): рядок, чий такт першим видно під зоною. Вимір — лише при прокрутці й після перемальовування.
-  const scroller = useRef<HTMLDivElement>(null);
-  const zone = useRef<HTMLDivElement>(null);
-  const [nowRow, setNowRow] = useState(0);
-  const measure = () => {
-    const bottom = zone.current?.getBoundingClientRect().bottom;
-    if (bottom === undefined) return;
-    const staves = scroller.current?.querySelectorAll<HTMLElement>("[data-tab-row]") ?? [];
-    for (const el of staves) {
-      const r = el.getBoundingClientRect();
-      // Перший такт, що здебільшого видно під зоною.
-      if (r.top + r.height / 2 > bottom) return setNowRow(Number(el.dataset.tabRow));
-    }
-  };
-  useLayoutEffect(measure);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    let frame = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-  const now = rows[Math.min(nowRow, rows.length - 1)] ?? null;
-  const nowPart = now ? parts[now.part] : null;
-
   const hint = !rows.length
     ? "У пісні немає тактів, а таби пишуться в такти рядка акордів. Розмітьте такти «|» в акордах у вертикальному редакторі."
     : canEdit && !lane
@@ -221,53 +186,45 @@ export function AkimSong({ song }: { song: Song }) {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingTop: "env(safe-area-inset-top)", paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {/* Шапка — завжди згори, поза прокруткою (Герман 2026-12-13). */}
+      <header className="mx-auto w-full max-w-xl shrink-0 border-b border-stone-300">
+        <div className={cn("flex items-center gap-1.5 px-1.5 py-1", SMALL_TILES)}>
+          <BackButton />
+          <span className="min-w-0 flex-1 truncate text-base font-bold text-[#1e3a8a]">{meta.name || "Без назви"}</span>
+          <SongActions />
+          <ModeToggle />
+        </div>
+        {tabLanes.length > 1 && (
+          <div className="flex gap-1 overflow-x-auto px-1.5 pb-1" role="radiogroup" aria-label="Доріжка табів">
+            {tabLanes.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                role="radio"
+                aria-checked={l.id === lane?.id}
+                onClick={() => (setLaneId(l.id), setCursor(null))}
+                className={cn("shrink-0 rounded-lg px-2.5 py-1 text-sm", l.id === lane?.id ? "bg-primary text-primary-foreground" : "text-stone-600 hover:bg-black/5")}
+              >
+                {l.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+      <div data-akim-scroller="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-xl pb-8">
-          {/* Шапка — лише на початку пісні: гортається разом із нею. */}
-          <header className={cn("flex items-center gap-1.5 px-1.5 py-1", SMALL_TILES)}>
-            <BackButton />
-            <span className="min-w-0 flex-1 truncate text-base font-bold text-[#1e3a8a]">{meta.name || "Без назви"}</span>
-            <SongActions />
-            <ModeToggle />
-          </header>
-          {tabLanes.length > 1 && (
-            <div className="flex gap-1 overflow-x-auto px-1.5 pb-1" role="radiogroup" aria-label="Доріжка табів">
-              {tabLanes.map((l) => (
-                <button
-                  key={l.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={l.id === lane?.id}
-                  onClick={() => (setLaneId(l.id), setCursor(null))}
-                  className={cn("shrink-0 rounded-lg px-2.5 py-1 text-sm", l.id === lane?.id ? "bg-primary text-primary-foreground" : "text-stone-600 hover:bg-black/5")}
-                >
-                  {l.name}
-                </button>
-              ))}
-            </div>
-          )}
-          {now && nowPart && (
-            <div
-              ref={zone}
-              data-akim-now=""
-              aria-live="polite"
-              className="sticky top-0 z-20 overflow-hidden border-y border-stone-300 px-3 py-1"
-              style={{ height: NOW_PX, background: PAPER }}
-            >
-              <div className="truncate text-sm font-bold leading-5 text-stone-700">
-                {nowPart.label ?? " "}
-                {nowPart.label !== null && <span className="font-semibold text-stone-500"> ({lengthShort(nowPart.ticks / EIGHTH_TICKS, ts)})</span>}
-              </div>
-              <div className="truncate whitespace-pre text-[15px] font-bold leading-5">{chordsInk(now.at.chords)}</div>
-              <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-medium leading-5 text-[#1e3a8a]">{now.at.words}</div>
-            </div>
-          )}
+          {rows.length > 0 && <NowZone rows={rows} parts={parts} ts={ts} />}
           {hint && <p className="mx-3 my-2 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
           <div className="pl-1 pr-2 pt-1">
             {rows.map((row, i) => (
               <Fragment key={`${row.at.first}:${row.at.at}`}>
-                {/* Межа частин пісні — риска між їхніми тактами. */}
-                {i > 0 && rows[i - 1].part !== row.part && <div aria-hidden className="mx-1 my-1.5 h-0.5 rounded-full bg-stone-500/70" />}
+                {/* Межі між тактами різних рядків — пунктир, різних частин — товста риска. */}
+                {i > 0 &&
+                  (rows[i - 1].part !== row.part ? (
+                    <div aria-hidden data-akim-part-rule="" className="mx-1 my-2 h-[3px] rounded-full bg-stone-600" />
+                  ) : (
+                    <div aria-hidden data-akim-line-rule="" className="mx-3 my-0.5 border-t border-dashed border-stone-400" />
+                  ))}
                 <RowStaves
                   index={i}
                   row={row}
@@ -298,6 +255,65 @@ export function AkimSong({ song }: { song: Song }) {
           onUndo={() => undo(song)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Зона «де ми» (`SONG-141`): частина й рядок, чий такт першим видно під нею.
+ * Стан — тут, а не в `AkimSong`: прокрутка перемальовує лише зону, а не всі
+ * такти пісні (інакше на зміні рядка кадр ішов до 100 мс і шапка рвалась).
+ * Рядки зони однорядкові — висота стала, пісня під нею не стрибає; рядка
+ * частин чи слів немає, коли в пісні немає жодної частини чи жодного слова.
+ */
+function NowZone({ rows, parts, ts }: { rows: Row[]; parts: Part[]; ts: string }) {
+  const zone = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const measure = () => {
+    const el = zone.current;
+    if (!el) return;
+    const bottom = el.getBoundingClientRect().bottom;
+    const staves = el.closest("[data-akim-scroller]")?.querySelectorAll<HTMLElement>("[data-tab-row]") ?? [];
+    // Перший такт, що здебільшого видно під зоною: такти йдуть згори вниз — двійковий пошук.
+    let [lo, hi] = [0, staves.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const r = staves[mid].getBoundingClientRect();
+      if (r.top + r.height / 2 > bottom) hi = mid;
+      else lo = mid + 1;
+    }
+    const hit = staves[Math.min(lo, staves.length - 1)];
+    if (hit) setIndex(Number(hit.dataset.tabRow));
+  };
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const scroller = zone.current?.closest("[data-akim-scroller]");
+    if (!scroller) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  const now = rows[Math.min(index, rows.length - 1)];
+  const part = parts[now.part];
+  const labels = parts.some((p) => p.label !== null && p.ticks > 0);
+  const words = rows.some((r) => r.at.words.trim());
+  return (
+    <div ref={zone} data-akim-now="" aria-live="polite" className="sticky top-0 z-20 border-b border-stone-300 px-3 py-1" style={{ background: PAPER }}>
+      {labels && (
+        <div className="truncate text-base font-bold leading-6 text-stone-700">
+          {part.label ?? "\u00a0"}
+          {part.label !== null && <span className="font-semibold text-stone-500"> ({lengthShort(part.ticks / EIGHTH_TICKS, ts)})</span>}
+        </div>
+      )}
+      <div className="truncate text-lg font-bold leading-6">{chordsInk(now.at.chords)}</div>
+      {words && <div className="truncate text-lg font-medium leading-6 text-[#1e3a8a]">{now.at.words || "\u00a0"}</div>}
     </div>
   );
 }
