@@ -14,12 +14,15 @@ import { barRhythm, TAB_STRINGS, type TabColumn } from "../../model";
 const GUT = 18;
 const PAD = 8;
 const HALF = 9;
-/** Висота смуги номера такту, крок між струнами, висота штиля. */
-const TOP = 24;
-const GAP = 17;
-const STEM_TOP = TOP + 5 * GAP + 8;
-const STEM = 26;
-const HEIGHT = STEM_TOP + STEM + 14;
+/**
+ * Висота смуги номера такту, крок між струнами, висота штиля. Стан щільний
+ * (Герман 2026-12-12: «зменш відстань між тактами, щоб більше влазило»).
+ */
+const TOP = 13;
+const GAP = 14;
+const STEM_TOP = TOP + 5 * GAP + 5;
+const STEM = 18;
+const HEIGHT = STEM_TOP + STEM + 10;
 export const PAPER = "#f8f5eb";
 /** Курсор — як на скріні Германа: помаранчевий стовпчик. */
 export const CURSOR = "#f3b443";
@@ -90,20 +93,20 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
       style={{ height: HEIGHT, width: ticks < perBar ? `calc(${GUT}px + (100% - ${GUT}px) * ${ticks / perBar})` : "100%", cursor: onPick ? "pointer" : undefined }}
       onClick={onClick}
     >
-      <span className="absolute text-[11px] leading-none text-slate-400" style={{ left: GUT + 2, top: 6 }}>
-        {label}
-      </span>
       {cursor && (
         <div
           data-tab-cursor=""
           aria-hidden
           className="absolute rounded-[2px]"
-          style={{ left: x(cursor.time, ticks), width: w(cursor.span, ticks), minWidth: 12, top: TOP - 12, bottom: 4, background: CURSOR, scrollMarginTop: 150, scrollMarginBottom: 12 }}
+          style={{ left: x(cursor.time, ticks), width: w(cursor.span, ticks), minWidth: 12, top: 0, bottom: 2, background: CURSOR, scrollMarginTop: 110, scrollMarginBottom: 12 }}
         />
       )}
+      <span className="absolute text-[10px] leading-none text-slate-400" style={{ left: GUT + 2, top: 1 }}>
+        {label}
+      </span>
       {TAB_STRINGS.map((name, s) => (
         <div key={name + s}>
-          <span className="absolute w-3 text-center font-mono text-[10px] leading-none text-stone-500" style={{ left: 2, top: TOP + s * GAP - 5 }}>
+          <span className="absolute w-3 text-center font-mono text-[9px] leading-none text-stone-500" style={{ left: 2, top: TOP + s * GAP - 4 }}>
             {name}
           </span>
           <div className="absolute right-0 h-px bg-stone-400/70" style={{ left: GUT, top: TOP + s * GAP }} />
@@ -117,7 +120,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           return (
             <span
               key={n.key}
-              className="absolute -translate-x-1/2 -translate-y-1/2 px-px font-mono text-[15px] font-medium leading-none tabular-nums"
+              className="absolute -translate-x-1/2 -translate-y-1/2 px-px font-mono text-[13px] font-medium leading-none tabular-nums"
               style={{ left: x(c.time, ticks, HALF), top: TOP + n.string * GAP, color: INK, background: inCursor ? CURSOR : PAPER }}
             >
               {n.fret}
@@ -159,7 +162,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
         <span
           key={`t${from}`}
           className="absolute -translate-x-1/2 text-[9px] italic leading-none text-stone-600"
-          style={{ left: `calc(${x(from, ticks, HALF)} / 2 + ${x(to, ticks, HALF)} / 2)`, top: STEM_TOP + STEM + 2 }}
+          style={{ left: `calc(${x(from, ticks, HALF)} / 2 + ${x(to, ticks, HALF)} / 2)`, top: STEM_TOP + STEM + 1 }}
         >
           3
         </span>
