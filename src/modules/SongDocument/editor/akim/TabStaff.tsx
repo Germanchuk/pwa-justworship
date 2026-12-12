@@ -1,14 +1,16 @@
 /**
  * Такт табів у редакторі для Акіма (`SONG-137`, `SONG-138`) — нотний стан на
  * всю ширину, як у табулатурних редакторах: шість струн (e згори), лади на
- * лініях, під станом — ритм (штилі, ребра, крапки, тріолі). Час іде пропорційно
- * ширині: такт — уся ширина, неповний останній — своя частка.
+ * лініях, під станом — ритм (штилі, ребра, крапки, тріолі й квінтолі). Над
+ * станом і на ньому — прийоми нот і знаки повтору (`SONG-144`, `SONG-145`).
+ * Час іде пропорційно ширині: такт — уся ширина, неповний останній — своя
+ * частка.
  *
  * Геометрія — CSS (`calc` від частки такту), без вимірів: JS лише переводить
  * тап у час такту.
  */
 import { memo, type CSSProperties, type MouseEvent } from "react";
-import { barRhythm, TAB_STRINGS, type TabColumn } from "../../model";
+import { barRhythm, TAB_STRINGS, tabSnap, type TabColumn, type TabEffect } from "../../model";
 
 /** Поле назв струн ліворуч, відступи всередині такту, зсув знака від початку його часу. */
 const GUT = 18;
@@ -26,6 +28,8 @@ const HEIGHT = STEM_TOP + STEM + 10;
 export const PAPER = "#f8f5eb";
 /** Курсор — як на скріні Германа: помаранчевий стовпчик. */
 export const CURSOR = "#f3b443";
+/** Вибрана нота (струна) в курсорі — темніша. */
+const PICK = "#de8f14";
 const INK = "#292524";
 /** Тап у межах стількох px від знака — це його колонка. */
 const HIT_PX = 13;
@@ -44,14 +48,16 @@ type Props = {
   beat: number;
   /** Колонки такту, час — від початку такту. */
   columns: readonly TabColumn[];
-  /** Курсор у цьому такті: час від початку такту і скільки він займає. */
-  cursor: { time: number; span: number } | null;
-  /** Правка: тап — курсор сюди (час від початку такту), прилиплий до колонки чи кратний `dur`. */
-  onPick?: (time: number) => void;
+  /** Курсор у цьому такті: час від початку такту, скільки він займає, вибрана струна. */
+  cursor: { time: number; span: number; string: number | null } | null;
+  /** Знаки повтору такту. */
+  repeats?: { start: boolean; end: boolean };
+  /** Правка: тап — курсор сюди (час від початку такту, прилиплий до колонки чи межі `dur`) і на струну під пальцем. */
+  onPick?: (time: number, string: number) => void;
   dur: number;
 };
 
-export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, columns, cursor, onPick, dur }: Props) {
+export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, columns, cursor, repeats, onPick, dur }: Props) {
   const { notes, groups } = barRhythm(columns, ticks, beat);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -59,15 +65,17 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
     const r = e.currentTarget.getBoundingClientRect();
     const width = r.width - GUT - 2 * PAD;
     const px = e.clientX - r.left;
+    const string = Math.min(5, Math.max(0, Math.round((e.clientY - r.top - TOP) / GAP)));
     const centre = (t: number) => GUT + PAD + (t / ticks) * width + HALF;
     const hit = columns.reduce<TabColumn | null>((best, c) => {
       const d = Math.abs(centre(c.time) - px);
       return d <= HIT_PX && (!best || d < Math.abs(centre(best.time) - px)) ? c : best;
     }, null);
-    if (hit) return onPick(hit.time);
-    const exact = Math.max(0, ((px - GUT - PAD) / width) * ticks);
-    onPick(Math.min(Math.floor(exact / dur) * dur, Math.floor((ticks - 1) / dur) * dur));
+    if (hit) return onPick(hit.time, string);
+    onPick(tabSnap(((px - GUT - PAD) / width) * ticks, dur, ticks), string);
   };
+  /** Звучить на екрані: від колонки до наступної чи кінця такту. */
+  const shownOf = (i: number) => notes[i]?.shown ?? 0;
 
   const beamsAt = (k: number) => {
     const out: { from: number; to?: number; side?: -1 | 1 }[] = [];
@@ -101,6 +109,13 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           style={{ left: x(cursor.time, ticks), width: w(cursor.span, ticks), minWidth: 12, top: 0, bottom: 2, background: CURSOR, scrollMarginTop: 110, scrollMarginBottom: 12 }}
         />
       )}
+      {cursor && cursor.string !== null && (
+        <div
+          aria-hidden
+          className="absolute rounded-[2px]"
+          style={{ left: x(cursor.time, ticks), width: w(cursor.span, ticks), minWidth: 12, top: TOP + (cursor.string - 0.5) * GAP, height: GAP, background: PICK }}
+        />
+      )}
       <span className="absolute text-[10px] leading-none text-slate-400" style={{ left: GUT + 2, top: 1 }}>
         {label}
       </span>
@@ -114,20 +129,31 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
       ))}
       <div className="absolute w-px bg-stone-500" style={{ left: GUT, top: TOP, height: 5 * GAP + 1 }} />
       <div className="absolute right-0 w-px bg-stone-500" style={{ top: TOP, height: 5 * GAP + 1 }} />
-      {columns.flatMap((c) =>
+      {repeats?.start && <RepeatSign side="start" />}
+      {repeats?.end && <RepeatSign side="end" />}
+      {columns.flatMap((c, i) =>
         c.notes.map((n) => {
           const inCursor = !!cursor && cursor.time === c.time;
+          const next = columns.slice(i + 1).find((o) => o.notes.some((m) => m.string === n.string))?.time ?? c.time + shownOf(i);
           return (
-            <span
-              key={n.key}
-              className="absolute -translate-x-1/2 -translate-y-1/2 px-px font-mono text-[13px] font-medium leading-none tabular-nums"
-              style={{ left: x(c.time, ticks, HALF), top: TOP + n.string * GAP, color: INK, background: inCursor ? CURSOR : PAPER }}
-            >
-              {n.fret}
+            <span key={n.key}>
+              {n.effects && <NoteEffects effects={n.effects} string={n.string} left={x(c.time, ticks, HALF)} slide={w(next - c.time, ticks)} />}
+              <span
+                className="absolute -translate-x-1/2 -translate-y-1/2 px-px font-mono text-[13px] font-medium leading-none tabular-nums"
+                style={{ left: x(c.time, ticks, HALF), top: TOP + n.string * GAP, color: INK, background: inCursor ? (cursor.string === n.string ? PICK : CURSOR) : PAPER }}
+              >
+                {n.fret}
+              </span>
             </span>
           );
         }),
       )}
+      {palmMutes(columns, shownOf).map(({ from, to }) => (
+        <div key={`pm${from}`} aria-hidden className="absolute flex items-center gap-0.5" style={{ left: x(from, ticks, HALF - 7), width: `calc(${w(to - from, ticks)} + 7px)`, top: 0, height: 10 }}>
+          <span className="text-[8px] font-semibold leading-none text-stone-700">P.M.</span>
+          <span className="flex-1 border-t border-dashed border-stone-500" />
+        </div>
+      ))}
       {notes.map((n) =>
         n.base >= 384 ? null : (
           <div key={`s${n.time}`}>
@@ -158,13 +184,13 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
             <div key={`f${notes[i].time}-${k}`} className="absolute origin-left" style={{ ...beam, height: 2, width: 8, left: x(notes[i].time, ticks, HALF), top: beamY(k + 1), transform: "rotate(-35deg)" }} />
           )),
         )}
-      {tripletMarks(notes, groups).map(({ from, to }) => (
+      {tupletMarks(notes, groups).map(({ from, to, n }) => (
         <span
           key={`t${from}`}
           className="absolute -translate-x-1/2 text-[9px] italic leading-none text-stone-600"
           style={{ left: `calc(${x(from, ticks, HALF)} / 2 + ${x(to, ticks, HALF)} / 2)`, top: STEM_TOP + STEM + 1 }}
         >
-          3
+          {n}
         </span>
       ))}
     </div>
@@ -174,11 +200,78 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
 const stem: CSSProperties = { width: 1.25, background: INK };
 const beam: CSSProperties = { height: 3, background: INK };
 
-/** Де писати «3»: під групою, у якій усі — тріолі, чи під окремою тріольною нотою. */
-function tripletMarks(notes: ReturnType<typeof barRhythm>["notes"], groups: number[][]) {
+/** Де писати «3» чи «5»: під групою, у якій усі — одна тріоль чи квінтоль, чи під окремою такою нотою. */
+function tupletMarks(notes: ReturnType<typeof barRhythm>["notes"], groups: number[][]) {
   const inGroup = new Set(groups.flat());
   return [
-    ...groups.filter((g) => g.every((i) => notes[i].triplet)).map((g) => ({ from: notes[g[0]].time, to: notes[g[g.length - 1]].time })),
-    ...notes.filter((n, i) => n.triplet && !inGroup.has(i)).map((n) => ({ from: n.time, to: n.time })),
+    ...groups.filter((g) => notes[g[0]].tuplet && g.every((i) => notes[i].tuplet === notes[g[0]].tuplet)).map((g) => ({ from: notes[g[0]].time, to: notes[g[g.length - 1]].time, n: notes[g[0]].tuplet })),
+    ...notes.filter((n, i) => n.tuplet && !inGroup.has(i)).map((n) => ({ from: n.time, to: n.time, n: n.tuplet })),
   ];
+}
+
+/** Поспіль колонки з P.M. на будь-якій ноті — одна позначка «P.M. - - -» над ними. */
+function palmMutes(columns: readonly TabColumn[], shownOf: (i: number) => number) {
+  const out: { from: number; to: number }[] = [];
+  columns.forEach((c, i) => {
+    if (!c.notes.some((n) => n.effects?.includes("pm"))) return;
+    const last = out[out.length - 1];
+    const prev = columns[i - 1];
+    if (last && prev && last.to === prev.time + shownOf(i - 1) && prev.notes.some((n) => n.effects?.includes("pm"))) last.to = c.time + shownOf(i);
+    else out.push({ from: c.time, to: c.time + shownOf(i) });
+  });
+  return out;
+}
+
+/** Хвиля вібрато — повторюваний візерунок. */
+const WAVE = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path d='M0 2.5 Q2 0 4 2.5 T8 2.5' fill='none' stroke='${INK}' stroke-width='1.2'/></svg>`)}")`;
+
+/**
+ * Прийоми ноти: бенд — стрілка вгору над стан з «full», реліз — стрілка вниз,
+ * вібрато — хвиля над станом, слайд — коса риска до наступної ноти на цій
+ * струні (`slide` — ширина до неї). `left` — центр знака ноти.
+ */
+function NoteEffects({ effects, string, left, slide }: { effects: readonly TabEffect[]; string: number; left: string; slide: string }) {
+  const has = (e: TabEffect) => effects.includes(e);
+  const y = TOP + string * GAP;
+  const h = y - (TOP - 9);
+  const bend = has("bend");
+  const release = has("release");
+  const up = has("slide-up");
+  return (
+    <>
+      {(bend || release) && (
+        <svg aria-hidden className="absolute overflow-visible" style={{ left: `calc(${left} + 6px)`, top: TOP - 9, width: 18, height: h }} fill="none" stroke={INK} strokeWidth="1.2">
+          {bend && <path d={`M0 ${h - 2} Q7 ${h - 2} 7 2`} />}
+          {bend && <polygon points="4.5,5 7,0 9.5,5" fill={INK} stroke="none" />}
+          {release && <path d={bend ? `M7 2 Q14 2 14 ${h - 3}` : `M0 2 Q7 2 7 ${h - 3}`} />}
+          {release && <polygon points={bend ? `11.5,${h - 5} 14,${h} 16.5,${h - 5}` : `4.5,${h - 5} 7,${h} 9.5,${h - 5}`} fill={INK} stroke="none" />}
+        </svg>
+      )}
+      {bend && (
+        <span aria-hidden className="absolute text-[7px] font-semibold leading-none text-stone-700" style={{ left: `calc(${left} + 15px)`, top: 0 }}>
+          full
+        </span>
+      )}
+      {has("vibrato") && <div aria-hidden className="absolute" style={{ left: `calc(${left} - 4px)`, width: `max(${slide}, 16px)`, top: TOP - 8, height: 5, backgroundImage: WAVE, backgroundRepeat: "repeat-x" }} />}
+      {(up || has("slide-down")) && (
+        <svg aria-hidden className="absolute" preserveAspectRatio="none" viewBox="0 0 10 8" style={{ left: `calc(${left} + 7px)`, width: `max(calc(${slide} - 14px), 6px)`, top: y - 4, height: 8 }}>
+          <line x1="0" y1={up ? 8 : 0} x2="10" y2={up ? 0 : 8} stroke={INK} strokeWidth="1.3" vectorEffect="non-scaling-stroke" />
+        </svg>
+      )}
+    </>
+  );
+}
+
+/** Знак повтору на краю такту: товста й тонка риски, дві крапки всередину. */
+function RepeatSign({ side }: { side: "start" | "end" }) {
+  const at = (px: number): CSSProperties => (side === "start" ? { left: GUT + px } : { right: px });
+  return (
+    <>
+      <div aria-hidden className="absolute" style={{ ...at(0), width: 3, top: TOP, height: 5 * GAP + 1, background: INK }} />
+      <div aria-hidden className="absolute" style={{ ...at(4.5), width: 1, top: TOP, height: 5 * GAP + 1, background: INK }} />
+      {[1.5, 3.5].map((k) => (
+        <div key={k} aria-hidden className="absolute size-[4px] rounded-full" style={{ ...at(7), top: TOP + k * GAP - 2, background: INK }} />
+      ))}
+    </>
+  );
 }

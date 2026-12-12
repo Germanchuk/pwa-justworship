@@ -1,15 +1,19 @@
 /**
- * Клавіатура редактора для Акіма (`SONG-139`, `SONG-140`) — знизу, лише в
- * правці, у стилі табулатурних редакторів (скрін Германа 2026-12-12):
+ * Клавіатура редактора для Акіма (`SONG-139`, `SONG-140`, `SONG-143`) — знизу,
+ * лише в правці, у стилі табулатурних редакторів (скріни Германа 2026-12-12 і
+ * 2026-12-13). Дві панелі над нижнім рядом, перемикає «≡»:
  *
- *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³        ← тривалість ноти, що поставить тап по ладу
- *   0 1 2 3 4 5 6 7 8 …  x      ← шість рядів — шість струн, e згори; лад 0–24 і x;
- *   …                             ряди гортаються вбік разом
- *   ⌄  ↶  DEL  ←  →             ← сховати клавіатуру, скасувати, стерти колонку, курсор
+ *   лади:                                 функції:
+ *   0 1 2 3 4 5 6 7 8 …  x                Копіювати · Вставити · Очистити · Повторити
+ *   … (шість рядів — шість струн)         такт        такт       такт       попередній
+ *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵             бенд  реліз  вібрато  |:  :|
+ *                                         P.M.  /  \
+ *   ⌄  ≡  ↶  DEL  ←  →                    ← сховати, панель, скасувати, стерти колонку, курсор
  */
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Menu, Undo2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { noteShape, TAB_STRINGS } from "../../model";
+import { noteShape, QUINT, TAB_STRINGS, type TabEffect } from "../../model";
 import { CURSOR } from "./TabStaff";
 
 /** Тривалості на клавіатурі — тіки `TICKS` (1/4 — 96). */
@@ -23,12 +27,33 @@ const DURATIONS: { ticks: number; name: string }[] = [
   { ticks: 72, name: "1/8 з крапкою" },
   { ticks: 32, name: "1/8 тріоль" },
   { ticks: 16, name: "1/16 тріоль" },
+  { ticks: QUINT, name: "1/16 квінтоль" },
 ];
 const FRETS = [...Array.from({ length: 25 }, (_, n) => String(n)), "x"];
 const PAD_BG = "#e4e6f3";
 /** Лінія струни через ряд ладів — як на стані. */
 const STRING_LINE = "linear-gradient(transparent calc(50% - 0.5px), rgb(120 113 108 / 0.45) calc(50% - 0.5px), rgb(120 113 108 / 0.45) calc(50% + 0.5px), transparent calc(50% + 0.5px))";
 const ACTION = "flex h-11 flex-1 touch-manipulation items-center justify-center rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35";
+/** Висота панелі — як у ладів із тривалостями: перемикання не зсуває пісню. */
+const PANEL_PX = 6 * 36 + 45;
+
+/** Що вміє панель функцій зараз і що на ній натиснули (`SONG-143`–`SONG-145`). */
+export type TabTools = {
+  /** Курсор є — дії з тактом можна. */
+  bar: boolean;
+  canPaste: boolean;
+  canRepeatPrev: boolean;
+  /** Прийоми вибраної ноти; `null` — ноти під курсором на вибраній струні немає. */
+  effects: readonly TabEffect[] | null;
+  /** Повтори такту курсора. */
+  repeats: { start: boolean; end: boolean };
+  onCopy: () => void;
+  onPaste: () => void;
+  onClear: () => void;
+  onRepeatPrev: () => void;
+  onEffect: (effect: TabEffect) => void;
+  onRepeat: (side: "start" | "end") => void;
+};
 
 type Props = {
   open: boolean;
@@ -42,13 +67,15 @@ type Props = {
   onLeft: () => void;
   onRight: () => void;
   onUndo: () => void;
+  tools: TabTools;
 };
 
-export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onLeft, onRight, onUndo }: Props) {
+export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onLeft, onRight, onUndo, tools }: Props) {
+  const [panel, setPanel] = useState<"frets" | "tools">("frets");
   const picked = frets !== null;
   return (
     <div className="shrink-0 border-t border-stone-300" style={{ background: PAD_BG, paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Клавіатура табів">
-      {open && (
+      {open && panel === "frets" && (
         <>
           <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
             <div className="w-max min-w-full">
@@ -86,7 +113,7 @@ export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onL
                 aria-label={name}
                 title={name}
                 onClick={() => onDur(ticks)}
-                className="flex h-11 flex-1 touch-manipulation items-center justify-center rounded-md"
+                className="flex h-11 min-w-0 flex-1 touch-manipulation items-center justify-center rounded-md"
                 style={{ background: dur === ticks ? CURSOR : undefined }}
               >
                 <NoteIcon ticks={ticks} />
@@ -95,9 +122,21 @@ export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onL
           </div>
         </>
       )}
+      {open && panel === "tools" && <ToolsPanel tools={tools} />}
       <div className="flex items-center gap-1 border-t border-stone-300/70 px-1">
         <button type="button" className={ACTION} onClick={() => setOpen(!open)} aria-label={open ? "Сховати клавіатуру" : "Показати клавіатуру"}>
           {open ? <ChevronDown className="size-6" /> : <ChevronUp className="size-6" />}
+        </button>
+        <button
+          type="button"
+          className={ACTION}
+          onClick={() => (setPanel(panel === "tools" ? "frets" : "tools"), setOpen(true))}
+          aria-label="Функції"
+          aria-pressed={open && panel === "tools"}
+          title="Функції"
+          style={{ background: open && panel === "tools" ? CURSOR : undefined }}
+        >
+          <Menu className="size-6" />
         </button>
         <button type="button" className={ACTION} onClick={onUndo} aria-label="Скасувати" title="Скасувати">
           <Undo2 className="size-5" />
@@ -116,9 +155,84 @@ export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onL
   );
 }
 
-/** Нота тривалості: голівка, штиль, прапорці; половинна — порожня голівка; крапка; тріоль — «3». */
+/** Функції (`SONG-143`–`SONG-145`): дії з тактом курсора, прийоми вибраної ноти, повтори такту. */
+function ToolsPanel({ tools: t }: { tools: TabTools }) {
+  const effect = (e: TabEffect, label: string, icon: ReactNode) => (
+    <Tool key={e} label={label} on={!!t.effects?.includes(e)} disabled={!t.effects} onClick={() => t.onEffect(e)}>
+      {icon}
+    </Tool>
+  );
+  return (
+    <div className="grid grid-rows-3" style={{ height: PANEL_PX }}>
+      <div className="grid grid-cols-4">
+        <Tool label="Копіювати такт" disabled={!t.bar} onClick={t.onCopy} text />
+        <Tool label="Вставити такт" disabled={!t.bar || !t.canPaste} onClick={t.onPaste} text />
+        <Tool label="Очистити такт" disabled={!t.bar} onClick={t.onClear} text />
+        <Tool label="Повторити попередній такт" disabled={!t.canRepeatPrev} onClick={t.onRepeatPrev} text>
+          Повторити попередній
+        </Tool>
+      </div>
+      <div className="grid grid-cols-5">
+        {effect("bend", "Бенд", <Glyph d="M5 24 Q15 24 15 6 M11 11 L15 5 L19 11" />)}
+        {effect("release", "Реліз", <Glyph d="M5 6 Q15 6 15 24 M11 19 L15 25 L19 19" />)}
+        {effect("vibrato", "Вібрато", <Glyph d="M2 15 q3 -4 6 0 t6 0 t6 0 t6 0" />)}
+        <Tool label="Початок повтору" on={t.repeats.start} disabled={!t.bar} onClick={() => t.onRepeat("start")}>
+          <RepeatIcon side="start" />
+        </Tool>
+        <Tool label="Кінець повтору" on={t.repeats.end} disabled={!t.bar} onClick={() => t.onRepeat("end")}>
+          <RepeatIcon side="end" />
+        </Tool>
+      </div>
+      <div className="grid grid-cols-5">
+        {effect("pm", "Глушіння долонею (P.M.)", <span className="text-xl font-medium">P.M.</span>)}
+        {effect("slide-up", "Слайд угору", <Glyph d="M4 24 L26 6" />)}
+        {effect("slide-down", "Слайд униз", <Glyph d="M4 6 L26 24" />)}
+      </div>
+    </div>
+  );
+}
+
+/** Кнопка панелі функцій: значок чи напис; натиснута — під кольором курсора. */
+function Tool({ label, on, disabled, onClick, text, children }: { label: string; on?: boolean; disabled?: boolean; onClick: () => void; text?: boolean; children?: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={on}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn("m-0.5 flex touch-manipulation items-center justify-center rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35", text && "whitespace-pre-line px-1 text-center text-[15px] leading-tight")}
+      style={{ background: on ? CURSOR : undefined }}
+    >
+      {children ?? (text ? label.replace(" ", "\n") : null)}
+    </button>
+  );
+}
+
+const Glyph = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 30 30" className="size-8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+
+function RepeatIcon({ side }: { side: "start" | "end" }) {
+  const flip = side === "end" ? "translate(30 0) scale(-1 1)" : undefined;
+  return (
+    <svg viewBox="0 0 30 30" className="size-8" aria-hidden>
+      <g transform={flip} fill="currentColor">
+        <rect x="8" y="4" width="3.5" height="22" />
+        <rect x="14" y="4" width="1.4" height="22" />
+        <circle cx="19.5" cy="11.5" r="2" />
+        <circle cx="19.5" cy="18.5" r="2" />
+      </g>
+    </svg>
+  );
+}
+
+/** Нота тривалості: голівка, штиль, прапорці; половинна — порожня голівка; крапка; тріоль — «3», квінтоль — «5». */
 function NoteIcon({ ticks }: { ticks: number }) {
-  const { base, dotted, triplet } = noteShape(ticks);
+  const { base, dotted, tuplet } = noteShape(ticks);
   const flags = base >= 96 ? 0 : Math.round(Math.log2(96 / base));
   return (
     <svg viewBox="0 0 24 28" className="h-7 w-6 text-stone-800" aria-hidden>
@@ -128,9 +242,9 @@ function NoteIcon({ ticks }: { ticks: number }) {
         <path key={k} d={`M12.3 ${3 + k * 4.5} q 5 3 4.5 8`} fill="none" stroke="currentColor" strokeWidth="1.6" />
       ))}
       {dotted && <circle cx="17.5" cy="22" r="1.7" fill="currentColor" />}
-      {triplet && (
+      {tuplet > 0 && (
         <text x="19" y="9" fontSize="8" fontStyle="italic" fill="currentColor">
-          3
+          {tuplet}
         </text>
       )}
     </svg>

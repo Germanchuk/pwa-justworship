@@ -27,6 +27,7 @@ import { SongActions } from "#modules/SingleSong/components/SongControls/SongAct
 import {
   addLane,
   clearTabColumn,
+  clearTabRange,
   EIGHTH_TICKS,
   layout,
   lengthShort,
@@ -34,21 +35,30 @@ import {
   linesOf,
   lineTicks,
   readMeta,
+  readTabRange,
   setTabColumnLength,
   Song,
   songLanes,
   tabBarTicks,
   tabBeatTicks,
   tabColumns,
+  tabDurOf,
+  tabLengthAt,
+  tabRepeats,
   tabSlotForWrite,
   tabStepLeft,
   tabStepRight,
   tapTabFret,
+  toggleTabEffect,
+  toggleTabRepeat,
   undo,
   undoable,
+  writeTabRange,
   type Line,
   type LineAt,
+  type TabClip,
   type TabColumn,
+  type TabEffect,
 } from "../../model";
 import { chordRuns, chordInk } from "../chordInk";
 import { BackButton, ModeToggle } from "../strip/StripSong";
@@ -61,11 +71,16 @@ import { PAPER, TabStaff } from "./TabStaff";
 const SMALL_TILES = "[&_.size-13]:size-10 [&_.size-13]:rounded-[14px] [&_svg]:max-h-6 [&_svg]:max-w-6";
 const DEFAULT_DUR = 48;
 
-/** Рядок пісні з тактами: `ticks` — довжина, `start` — початок у пісні (тіки), `part` — частина пісні. */
-type Row = { at: LineAt; ticks: number; start: number; columns: TabColumn[]; part: number };
+/** Рядок пісні з тактами: `ticks` — довжина, `start` — початок у пісні (тіки), `part` — частина пісні, `repeats` — повтори його тактів. */
+type Row = { at: LineAt; ticks: number; start: number; columns: TabColumn[]; part: number; repeats: ReturnType<typeof tabRepeats> };
 /** Частина пісні — від структурної примітки до наступної; `ticks` — скільки тривають її рядки. */
 type Part = { label: string | null; ticks: number };
-type Cursor = { line: Line; pos: number };
+/** Курсор: рядок, тік від його початку, вибрана струна (з 0; `null` — не вибрана). */
+type Cursor = { line: Line; pos: number; string: number | null };
+
+/** Скопійований такт — на весь застосунок, до перезавантаження: вставляється й в іншу пісню. */
+let copiedBar: TabClip | null = null;
+const NO_REPEATS = { start: false, end: false };
 
 export function AkimSong({ song }: { song: Song }) {
   const canEdit = useCanEditContent();
@@ -83,6 +98,7 @@ export function AkimSong({ song }: { song: Song }) {
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [dur, setDur] = useState(DEFAULT_DUR);
   const [keypad, setKeypad] = useState(true);
+  const [clip, setClip] = useState(copiedBar);
 
   // Рядки з тактами — підряд (`SONG-137`); структурна примітка відкриває частину, рядки без тактів тактів не дають.
   const parts: Part[] = [{ label: null, ticks: 0 }];
@@ -95,7 +111,8 @@ export function AkimSong({ song }: { song: Song }) {
     if (!ticks) return;
     const part = parts.length - 1;
     parts[part].ticks += ticks;
-    rows.push({ at, ticks, start, part, columns: lane ? tabColumns(at.line.get(lane.id), ts, ticks) : [] });
+    const slot = lane ? at.line.get(lane.id) : undefined;
+    rows.push({ at, ticks, start, part, columns: tabColumns(slot, ts, ticks), repeats: tabRepeats(slot) });
     start += ticks;
   });
   const rowOf = (line: Line) => rows.find((r) => r.at.line === line) ?? null;
@@ -105,10 +122,11 @@ export function AkimSong({ song }: { song: Song }) {
   const live = cursor && cursorRow && cursor.pos < cursorRow.ticks ? cursor : null;
   const column = live && cursorRow ? (cursorRow.columns.find((c) => c.time === live.pos) ?? null) : null;
 
-  const moveTo = (next: Cursor | null) => {
-    setCursor(next);
-    const length = next && rowOf(next.line)?.columns.find((c) => c.time === next.pos)?.length;
-    if (length) setDur(length); // стали на ноту — клавіатура показує її тривалість
+  /** Курсор сюди; струна — та сама, якщо не сказано іншої. */
+  const moveTo = (next: { line: Line; pos: number; string?: number | null }) => {
+    setCursor({ ...next, string: next.string === undefined ? (cursor?.string ?? null) : next.string });
+    const length = rowOf(next.line)?.columns.find((c) => c.time === next.pos)?.length;
+    if (length) setDur(tabDurOf(length)); // стали на ноту — клавіатура показує її тривалість
   };
   // Поза правкою курсора немає.
   useEffect(() => {
@@ -140,11 +158,47 @@ export function AkimSong({ song }: { song: Song }) {
     });
     if (!lane) setLaneId(id);
   };
-  const onFret = (string: number, fret: string) => write((slot, pos) => tapTabFret(slot, ts, pos, string, fret, dur));
+  const onFret = (string: number, fret: string) => {
+    write((slot, pos) => tapTabFret(slot, ts, pos, string, fret, tabLengthAt(dur, pos, perBar)));
+    if (live) setCursor({ ...live, string }); // струна ладу — вибрана нота для прийомів
+  };
   const onDel = () => column && write((slot, pos) => clearTabColumn(slot, ts, pos));
   const onDur = (ticks: number) => {
     setDur(ticks);
-    if (column) write((slot, pos) => setTabColumnLength(slot, ts, pos, ticks));
+    if (column) write((slot, pos) => setTabColumnLength(slot, ts, pos, tabLengthAt(ticks, pos, perBar)));
+  };
+
+  // Функції (`SONG-143`–`SONG-145`): такт курсора — `[from, to)` його рядка, `bar` — номер у рядку з 0.
+  const bar = live ? Math.floor(live.pos / perBar) : 0;
+  const from = bar * perBar;
+  const to = cursorRow ? Math.min(from + perBar, cursorRow.ticks) : from;
+  const prevRow = cursorRow ? rows[rows.indexOf(cursorRow) - 1] : undefined;
+  /** Попередній такт пісні: у цьому рядку чи останній — у попередньому. */
+  const prevBar = !live ? null : bar > 0 ? { line: live.line, from: from - perBar, to: from } : prevRow ? { line: prevRow.at.line, from: Math.floor((prevRow.ticks - 1) / perBar) * perBar, to: prevRow.ticks } : null;
+  const picked = live && live.string !== null ? (column?.notes.find((n) => n.string === live.string) ?? null) : null;
+  const tools = {
+    bar: !!live,
+    canPaste: !!clip,
+    canRepeatPrev: !!prevBar && !!lane,
+    effects: picked ? (picked.effects ?? []) : null,
+    repeats: cursorRow?.repeats.get(bar) ?? NO_REPEATS,
+    onCopy: () => {
+      if (!live) return;
+      copiedBar = readTabRange(lane ? live.line.get(lane.id) : undefined, ts, from, to);
+      setClip(copiedBar);
+    },
+    onPaste: () => clip && write((slot) => writeTabRange(slot, ts, from, to - from, clip)),
+    onClear: () => lane && write((slot) => clearTabRange(slot, ts, from, to)),
+    onRepeatPrev: () => {
+      if (!prevBar || !lane) return;
+      const copy = readTabRange(prevBar.line.get(lane.id), ts, prevBar.from, prevBar.to);
+      write((slot) => writeTabRange(slot, ts, from, to - from, copy));
+    },
+    onEffect: (effect: TabEffect) => {
+      const string = live?.string;
+      if (string != null) write((slot, pos) => toggleTabEffect(slot, ts, pos, string, effect));
+    },
+    onRepeat: (side: "start" | "end") => write((slot) => toggleTabRepeat(slot, bar, side)),
   };
 
   // Клавіші на ПК: стрілки й стирання (undo/redo — `useSongSession`).
@@ -234,7 +288,8 @@ export function AkimSong({ song }: { song: Song }) {
                   canEdit={canEdit}
                   cursor={live && live.line === row.at.line ? live.pos : null}
                   cursorSpan={column?.length ?? dur}
-                  onPick={(pos) => moveTo({ line: row.at.line, pos })}
+                  cursorString={live?.string ?? null}
+                  onPick={(pos, string) => moveTo({ line: row.at.line, pos, string })}
                 />
               </Fragment>
             ))}
@@ -253,6 +308,7 @@ export function AkimSong({ song }: { song: Song }) {
           onLeft={left}
           onRight={right}
           onUndo={() => undo(song)}
+          tools={tools}
         />
       )}
     </div>
@@ -329,11 +385,12 @@ type StavesProps = {
   /** Курсор у цьому рядку — тік від його початку. */
   cursor: number | null;
   cursorSpan: number;
-  onPick: (pos: number) => void;
+  cursorString: number | null;
+  onPick: (pos: number, string: number) => void;
 };
 
 /** Такти рядка — стан за станом, без слів: їх показує зона «де ми». */
-function RowStaves({ index, row, perBar, beat, dur, canEdit, cursor, cursorSpan, onPick }: StavesProps) {
+function RowStaves({ index, row, perBar, beat, dur, canEdit, cursor, cursorSpan, cursorString, onPick }: StavesProps) {
   const { ticks, start, columns } = row;
   const bars = Array.from({ length: Math.ceil(ticks / perBar) }, (_, b) => ({ from: b * perBar, ticks: Math.min(perBar, ticks - b * perBar) }));
   return bars.map((bar) => {
@@ -348,8 +405,9 @@ function RowStaves({ index, row, perBar, beat, dur, canEdit, cursor, cursorSpan,
           beat={beat}
           dur={dur}
           columns={columns.filter((c) => c.time >= bar.from && c.time < bar.from + bar.ticks).map((c) => ({ ...c, time: c.time - bar.from }))}
-          cursor={cursor !== null && cursor >= bar.from && cursor < bar.from + bar.ticks ? { time: cursor - bar.from, span: Math.min(cursorSpan, bar.ticks - (cursor - bar.from)) } : null}
-          onPick={canEdit ? (time) => onPick(bar.from + time) : undefined}
+          cursor={cursor !== null && cursor >= bar.from && cursor < bar.from + bar.ticks ? { time: cursor - bar.from, span: Math.min(cursorSpan, bar.ticks - (cursor - bar.from)), string: cursorString } : null}
+          repeats={row.repeats.get(bar.from / perBar)}
+          onPick={canEdit ? (time, string) => onPick(bar.from + time, string) : undefined}
         />
       </div>
     );

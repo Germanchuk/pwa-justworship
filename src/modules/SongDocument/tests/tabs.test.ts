@@ -1,4 +1,4 @@
-/** Таби з тривалістю — модель редактора для Акіма (`SONG-135`–`SONG-142`, ADR-0015). */
+/** Таби з тривалістю — модель редактора для Акіма (`SONG-135`–`SONG-146`, ADR-0015, ADR-0016). */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { change, makePair } from "./harness";
@@ -6,20 +6,30 @@ import {
   addLane,
   barRhythm,
   clearTabColumn,
+  clearTabRange,
+  isQuint,
   layout,
   lineTicks,
   linesOf,
   noteShape,
+  QUINT,
+  readTabRange,
   renderCells,
   setTabColumnLength,
   tabBarTicks,
   tabBeatTicks,
   tabColumns,
+  tabLengthAt,
+  tabRepeats,
   tabSlotForWrite,
+  tabSnap,
   tabStepLeft,
   tabStepRight,
   tapTabFret,
   timedCells,
+  toggleTabEffect,
+  toggleTabRepeat,
+  writeTabRange,
   type TabColumn,
 } from "../model";
 
@@ -159,16 +169,18 @@ describe("курсор", () => {
 
 describe("ритм під станом", () => {
   it("тривалість нотою: основа, з крапкою, тріоль; довільна — найближча коротша", () => {
-    expect([96, 48, 24, 12, 144, 72, 32, 16, 40].map(noteShape)).toEqual([
-      { base: 96, dotted: false, triplet: false },
-      { base: 48, dotted: false, triplet: false },
-      { base: 24, dotted: false, triplet: false },
-      { base: 12, dotted: false, triplet: false },
-      { base: 96, dotted: true, triplet: false },
-      { base: 48, dotted: true, triplet: false },
-      { base: 48, dotted: false, triplet: true },
-      { base: 24, dotted: false, triplet: true },
-      { base: 24, dotted: false, triplet: false },
+    expect([96, 48, 24, 12, 144, 72, 32, 16, 40, 19, 20].map(noteShape)).toEqual([
+      { base: 96, dotted: false, tuplet: 0 },
+      { base: 48, dotted: false, tuplet: 0 },
+      { base: 24, dotted: false, tuplet: 0 },
+      { base: 12, dotted: false, tuplet: 0 },
+      { base: 96, dotted: true, tuplet: 0 },
+      { base: 48, dotted: true, tuplet: 0 },
+      { base: 48, dotted: false, tuplet: 3 },
+      { base: 24, dotted: false, tuplet: 3 },
+      { base: 24, dotted: false, tuplet: 0 },
+      { base: 24, dotted: false, tuplet: 5 },
+      { base: 24, dotted: false, tuplet: 5 },
     ]);
   });
 
@@ -190,3 +202,123 @@ describe("ритм під станом", () => {
     expect(barRhythm(cols, 288, 144).groups).toEqual([[0, 1, 2], [3]]);
   });
 });
+
+describe("квінтоль шістнадцятих", () => {
+  const per = tabBarTicks(TS);
+
+  it("п'ять нот на чверть: на найближчих тіках сітки, тривалості 19 і 20, разом — рівно чверть", () => {
+    const steps = [0];
+    for (let i = 0; i < 5; i++) steps.push(tabStepRight([], steps[i], QUINT, per, 768)!);
+    expect(steps).toEqual([0, 19, 38, 58, 77, 96]);
+    expect([0, 19, 38, 58, 77].map((t) => tabLengthAt(QUINT, t, per))).toEqual([19, 19, 20, 19, 19]);
+    expect([19, 20].every(isQuint)).toBe(true);
+    // Друга чверть — від її початку, без накопиченої похибки; назад — так само.
+    expect(tabStepRight([], 96, QUINT, per, 768)).toBe(115);
+    expect(tabStepLeft([], 96, QUINT, per)).toBe(77);
+    expect(tabStepLeft([], 58, QUINT, per)).toBe(38);
+  });
+
+  it("тап по такту з квінтоллю — на ноту квінтолі ліворуч", () => {
+    expect([0, 18, 19, 57, 95, 100].map((t) => tabSnap(t, QUINT, 384))).toEqual([0, 0, 19, 38, 77, 96]);
+    expect(tabSnap(100, 48, 384)).toBe(96);
+    expect(tabSnap(500, 48, 384)).toBe(336);
+  });
+
+  it("під станом — одна група з п'яти шістнадцятих", () => {
+    const cols = [0, 19, 38, 58, 77].map((time) => ({ time, length: tabLengthAt(QUINT, time, per) }));
+    const { notes, groups } = barRhythm(cols, 384, tabBeatTicks(TS));
+    expect(notes.map((n) => [n.tuplet, n.beams])).toEqual(Array(5).fill([5, 2]));
+    expect(groups).toEqual([[0, 1, 2, 3, 4]]);
+  });
+});
+
+describe("прийоми нот", () => {
+  it("ставляться й знімаються вибраній ноті; слайд угору й униз — один замість другого", () => {
+    const { tap, cols, net, line, lane } = withTabs();
+    tap(0, 3, "7", 48);
+    tap(0, 2, "5", 48);
+    const fx = (effect: Parameters<typeof toggleTabEffect>[4], string = 3) =>
+      change(net.A, () => toggleTabEffect(tabSlotForWrite(line(), lane), TS, 0, string, effect));
+    fx("vibrato");
+    fx("bend");
+    fx("slide-up");
+    fx("slide-down");
+    const effectsOn = (string: number) => cols()[0].notes.find((n) => n.string === string)?.effects;
+    expect(effectsOn(3)).toEqual(["bend", "vibrato", "slide-down"]);
+    expect(effectsOn(2)).toBeUndefined();
+    fx("bend");
+    expect(effectsOn(3)).toEqual(["vibrato", "slide-down"]);
+    fx("pm", 0); // на e ноти немає — нічого
+    expect(cols()[0].notes.map((n) => n.string).sort()).toEqual([2, 3]);
+  });
+
+  it("стерта нота забирає прийоми: тапом того самого ладу й DEL колонки", () => {
+    const { tap, cols, slot, net, line, lane } = withTabs();
+    tap(0, 3, "7", 48);
+    change(net.A, () => toggleTabEffect(tabSlotForWrite(line(), lane), TS, 0, 3, "pm"));
+    tap(0, 3, "7", 48);
+    expect((slot(net.B).get("effects") as Y.Map<string>).size).toBe(0);
+    tap(0, 3, "7", 48);
+    expect(cols()[0].notes[0].effects).toBeUndefined();
+    change(net.A, () => toggleTabEffect(tabSlotForWrite(line(), lane), TS, 0, 3, "pm"));
+    change(net.A, () => clearTabColumn(tabSlotForWrite(line(), lane), TS, 0));
+    expect((slot(net.B).get("effects") as Y.Map<string>).size).toBe(0);
+  });
+
+  it("слот, створений до прийомів (без карти), отримує її з першим прийомом", () => {
+    const { tap, cols, slot, net, line, lane } = withTabs();
+    tap(0, 1, "8", 48);
+    change(net.A, () => slot().delete("effects"));
+    change(net.A, () => toggleTabEffect(tabSlotForWrite(line(), lane), TS, 0, 1, "release"));
+    expect(slot(net.B).get("effects")).toBeInstanceOf(Y.Map);
+    expect(cols()[0].notes[0].effects).toEqual(["release"]);
+  });
+});
+
+describe("повтори й дії з тактами", () => {
+  it("початок і кінець повтору такту — ставляться й знімаються окремо", () => {
+    const { slot, net, line, lane } = withTabs();
+    const rep = (bar: number, side: "start" | "end") => change(net.A, () => toggleTabRepeat(tabSlotForWrite(line(), lane), bar, side));
+    rep(0, "start");
+    rep(1, "end");
+    rep(1, "start");
+    expect([...tabRepeats(slot(net.B)).entries()]).toEqual([
+      [0, { start: true, end: false }],
+      [1, { start: true, end: true }],
+    ]);
+    rep(0, "start");
+    expect([...tabRepeats(slot(net.B)).keys()]).toEqual([1]);
+  });
+
+  it("копія такту з тривалостями й прийомами вставляється в інший такт замість його нот; очищення — стирає все", () => {
+    const { tap, cols, net, line, lane } = withTabs();
+    tap(0, 3, "10", 48);
+    tap(48, 2, "8", 96);
+    change(net.A, () => toggleTabEffect(tabSlotForWrite(line(), lane), TS, 48, 2, "bend"));
+    tap(400, 0, "1", 24); // у другому такті — зникне під вставкою
+    const clip = readTabRange(line().get(lane), TS, 0, 384);
+    expect(clip.notes).toEqual([
+      { time: 0, string: 3, fret: "10", length: 48, effects: undefined },
+      { time: 48, string: 2, fret: "8", length: 96, effects: ["bend"] },
+    ]);
+    change(net.A, () => writeTabRange(tabSlotForWrite(line(), lane), TS, 384, 384, clip));
+    expect(cols().map((c) => [c.time, c.notes.map((n) => [n.fret, n.length, n.effects])])).toEqual([
+      [0, [["10", 48, undefined]]],
+      [48, [["8", 96, ["bend"]]]],
+      [384, [["10", 48, undefined]]],
+      [432, [["8", 96, ["bend"]]]],
+    ]);
+    change(net.A, () => clearTabRange(tabSlotForWrite(line(), lane), TS, 0, 384));
+    expect(cols().map((c) => c.time)).toEqual([384, 432]);
+  });
+
+  it("у коротший такт — лише те, що влазить", () => {
+    const { tap, cols, net, line, lane } = withTabs([{ chords: "| C | G . |", words: "x" }]);
+    tap(0, 0, "3", 96);
+    tap(288, 0, "5", 96);
+    const clip = readTabRange(line().get(lane), TS, 0, 384);
+    change(net.A, () => writeTabRange(tabSlotForWrite(line(), lane), TS, 384, 96, clip));
+    expect(cols().map((c) => c.time)).toEqual([0, 288, 384]);
+  });
+});
+
