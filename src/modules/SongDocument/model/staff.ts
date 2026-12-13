@@ -284,14 +284,6 @@ export function snapTime(time: number, dur: number, barTicks: number) {
   return g + quintPoint([1, 2, 3, 4].filter((k) => quintPoint(k) <= t - g).length);
 }
 
-/**
- * Крок блідих ліній такту (`SONG-154`) для вибраної тривалості `dur`: лінії —
- * на `k · крок` від початку такту, там, куди стає курсор від тапу
- * (`snapTime`). Квінтоль — п'ять у кожній чверті (на сітці вони округлені до
- * тіку, на екрані — рівно).
- */
-export const gridPeriod = (dur: number) => (isQuint(dur) ? QUINT_SPAN / 5 : dur);
-
 /** Тривалості нот: ціла — 384, половинна — 192, … 1/64 — 6. */
 const BASES = [384, 192, 96, 48, 24, 12, 6] as const;
 

@@ -5,7 +5,7 @@
  */
 import { useRef, type PointerEvent } from "react";
 import * as Y from "yjs";
-import { allLanes, barRhythm, isStaffKind, songLanes, type LaneDef, type StaffKind } from "../../model";
+import { allLanes, barRhythm, isStaffKind, songLanes, TICKS, type LaneDef, type StaffKind } from "../../model";
 
 /** Такт: поле назв ліній ліворуч, відступи всередині такту, зсув знака від початку його часу. */
 export const GUT = 18;
@@ -29,8 +29,20 @@ export const CURSOR = "#f3b443";
 export const PICK = "#de8f14";
 /** Виділений такт — блакитний. */
 export const SELECTED = "rgba(59, 130, 246, 0.16)";
-/** Бліді лінії вибраної тривалості (`SONG-154`). */
+/** Сітка такту (`SONG-154`): бліді лінії 1/32 і фон кожної другої долі (непрозорий — ним же підкладки ладів). */
 export const GRID_LINE = "rgba(120, 113, 108, 0.14)";
+export const SHADE = "#efe9da";
+/** Крок ліній сітки — 1/32. */
+export const GRID_STEP = TICKS / 32;
+
+/** Тоновані частини такту з `ticks` тіків — кожна друга доля `beat` (друга, четверта…), неповна — до кінця такту. */
+export function shadedParts(ticks: number, beat: number) {
+  const out: { from: number; to: number }[] = [];
+  for (let from = beat; from < ticks; from += 2 * beat) out.push({ from, to: Math.min(from + beat, ticks) });
+  return out;
+}
+/** Чи час `t` такту в тонованій долі. */
+export const inShade = (t: number, beat: number) => Math.floor(t / beat) % 2 === 1;
 
 /** Тап у межах стількох px від знака — це його колонка. */
 export const HIT_PX = 13;

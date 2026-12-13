@@ -15,8 +15,8 @@
 import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { barRhythm, snapTime, TAB_STRINGS, type StaffColumn, type TabEffect } from "../../model";
-import { BeatLines, Beams, RepeatSign, RestGlyph } from "./parts";
-import { barWidth, CURSOR, GUT, HALF, HIT_PX, INK, PAD, PAPER, PICK, SELECTED, tupletMarks, useLongPress, w, x } from "./shared";
+import { BarGrid, Beams, RepeatSign, RestGlyph } from "./parts";
+import { barWidth, CURSOR, GUT, HALF, HIT_PX, inShade, INK, PAD, PAPER, PICK, SELECTED, SHADE, tupletMarks, useLongPress, w, x } from "./shared";
 
 /**
  * Висота смуги номера такту, крок між струнами, висота штиля. Стан щільний
@@ -43,7 +43,7 @@ type Props = {
   repeats?: { start: boolean; end: boolean };
   /** Правка: тап — курсор сюди (час від початку такту, прилиплий до колонки чи межі `dur`) і на струну під пальцем. */
   onPick?: (time: number, line: number) => void;
-  /** Вибрана тривалість — бліді лінії такту (`SONG-154`), лише в правці. */
+  /** Вибрана тривалість — межі тапу (`snapTime`), лише в правці. */
   dur: number;
   /** Такт виділений (`SONG-147`). */
   selected?: boolean;
@@ -81,6 +81,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
       onClick={onClick}
       {...press.handlers}
     >
+      <BarGrid ticks={ticks} beat={beat} top={TOP} height={5 * GAP} />
       {cursor && (
         <div
           data-staff-cursor=""
@@ -107,7 +108,6 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           <div className="absolute right-0 h-px bg-stone-400/70" style={{ left: GUT, top: TOP + s * GAP }} />
         </div>
       ))}
-      {onPick && <BeatLines ticks={ticks} dur={dur} top={TOP} height={5 * GAP} />}
       <div className="absolute w-px bg-stone-500" style={{ left: GUT, top: TOP, height: 5 * GAP + 1 }} />
       <div className="absolute right-0 w-px bg-stone-500" style={{ top: TOP, height: 5 * GAP + 1 }} />
       {repeats?.start && <RepeatSign side="start" top={TOP} height={5 * GAP + 1} dots={REPEAT_DOTS} />}
@@ -121,7 +121,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
               {n.effects && <NoteEffects effects={n.effects} string={n.line} left={x(c.time, ticks, HALF)} slide={w(next - c.time, ticks)} />}
               <span
                 className="absolute -translate-x-1/2 -translate-y-1/2 px-px font-mono text-[13px] font-medium leading-none tabular-nums"
-                style={{ left: x(c.time, ticks, HALF), top: TOP + n.line * GAP, color: INK, background: inCursor ? (cursor.line === n.line ? PICK : CURSOR) : PAPER }}
+                style={{ left: x(c.time, ticks, HALF), top: TOP + n.line * GAP, color: INK, background: inCursor ? (cursor.line === n.line ? PICK : CURSOR) : inShade(c.time, beat) ? SHADE : PAPER }}
               >
                 {n.value}
               </span>

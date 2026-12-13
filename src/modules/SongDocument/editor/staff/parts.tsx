@@ -1,36 +1,52 @@
 /**
- * Знаки, спільні для станів табів і ударних: бліді лінії вибраної тривалості,
+ * Знаки, спільні для станів табів і ударних: сітка такту (лінії й долі),
  * ребра й прапорці ритму, знак повтору, паузи. Кожен стан дає їм свою
  * геометрію (де лінії, куди штилі).
  */
 import type { CSSProperties } from "react";
-import { gridPeriod, type RhythmNote } from "../../model";
-import { GRID_LINE, GUT, INK, w, x } from "./shared";
+import type { RhythmNote } from "../../model";
+import { GRID_LINE, GRID_STEP, GUT, INK, SHADE, shadedParts, w, x } from "./shared";
 
 /**
- * Бліді лінії такту (`SONG-154`) — ділять такт на клітинки вибраної тривалості
- * `dur`, там, куди стає курсор від тапу; на краях такту ліній немає. Лише в
- * правці: поза нею тривалості не вибирають.
+ * Сітка такту (`SONG-154`), завжди — і в правці, і в читанні: бліді лінії на
+ * кожну 1/32 від початку такту (на краях — риски такту) і кожна друга доля
+ * тонованим фоном, щоб око ловило, де в такті нота. `top`/`height` — стан;
+ * фон виходить за крайні лінії на `BLEED`, щоб підкладки ладів на них не
+ * стирчали латками. Іде першою в такті — під курсором і знаками.
  */
-export function BeatLines({ ticks, dur, top, height }: { ticks: number; dur: number; top: number; height: number }) {
-  const period = gridPeriod(dur);
-  if (period >= ticks) return null;
-  // Візерунок — з першої межі: лінія на початку кожної клітинки, а остання межа (кінець такту) за краєм.
+export function BarGrid({ ticks, beat, top, height }: { ticks: number; beat: number; top: number; height: number }) {
   return (
-    <div
-      aria-hidden
-      data-staff-grid=""
-      className="pointer-events-none absolute"
-      style={{
-        left: x(period, ticks),
-        width: w(ticks - period, ticks),
-        top,
-        height,
-        backgroundImage: `repeating-linear-gradient(to right, ${GRID_LINE} 0 1px, transparent 1px ${(100 * period) / (ticks - period)}%)`,
-      }}
-    />
+    <>
+      {shadedParts(ticks, beat).map(({ from, to }) => (
+        <div
+          key={from}
+          aria-hidden
+          data-staff-shade=""
+          className="pointer-events-none absolute"
+          style={{ left: x(from, ticks), ...(to < ticks ? { width: w(to - from, ticks) } : { right: 0 }), top: top - BLEED, height: height + 2 * BLEED, background: SHADE }}
+        />
+      ))}
+      {ticks > GRID_STEP && (
+        // Візерунок — з першої межі: лінія на початку кожної клітинки, а остання межа (кінець такту) за краєм.
+        <div
+          aria-hidden
+          data-staff-grid=""
+          className="pointer-events-none absolute"
+          style={{
+            left: x(GRID_STEP, ticks),
+            width: w(ticks - GRID_STEP, ticks),
+            top,
+            height,
+            backgroundImage: `repeating-linear-gradient(to right, ${GRID_LINE} 0 1px, transparent 1px ${(100 * GRID_STEP) / (ticks - GRID_STEP)}%)`,
+          }}
+        />
+      )}
+    </>
   );
 }
+
+/** Скільки фон виходить за крайні лінії стану — пів підкладки ладу. */
+const BLEED = 7;
 
 const beam: CSSProperties = { height: 3, background: INK };
 

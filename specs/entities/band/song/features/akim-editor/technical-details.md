@@ -18,8 +18,9 @@
   ішов до 98 мс, з окремим станом — до 26 мс. `StaffKeypad` — клавіатура
   (поле введення виду, тривалості, нижній ряд, панель функцій `ToolsPanel`;
   ряди прийомів — лише коли вид їх має), `StaffPlay` — програвання,
-  `parts.tsx` — бліді лінії (`BeatLines`, `SONG-154`: один `div` з
-  `repeating-linear-gradient` від першої межі, крок — `gridPeriod`), ребра
+  `parts.tsx` — сітка такту (`BarGrid`, `SONG-154`: лінії 1/32 — один `div`
+  з `repeating-linear-gradient` від першої межі, крок `GRID_STEP`; тоновані
+  долі — `shadedParts`, підкладки ладів у них — того ж `SHADE`), ребра
   (`Beams`), знаки повтору й пауз (`RepeatSign`, `RestGlyph`), `shared.ts` —
   геометрія (CSS `calc` від частки такту, JS лише переводить тап у час),
   кольори, довгий тап (`useLongPress`: таймер на `pointerdown`, рух далі
@@ -40,16 +41,15 @@
 - Модель — `model/staff.ts` (до 2.15 — `model/tabs.ts`), спільна з ударними:
   читання колонок (`staffColumns`), запис (`tapNote`, `clearColumn`,
   `setColumnLength`, `writeRest` — у `undoable`; слот готує
-  `staffSlotForWrite`), курсор (`stepRight`, `stepLeft`, `snapTime`), бліді
-  лінії (`gridPeriod`), ритм (`barRhythm`, `noteShape`), прийоми
-  (`toggleTabEffect`), повтори (`barRepeats`, `toggleRepeat`), такти
+  `staffSlotForWrite`), курсор (`stepRight`, `stepLeft`, `snapTime`), ритм
+  (`barRhythm`, `noteShape`), прийоми (`toggleTabEffect`), повтори (`barRepeats`, `toggleRepeat`), такти
   (`readRange`, `writeRange`, `clearRange`, `clipFits`), квінтоль (`QUINT`,
   `lengthAt`, `durOf`). Нота — `StaffNote`: `line` (струна) і `value` (лад).
   Тести — `tests/staff.test.ts`, звук табів — `tests/playback.test.ts`.
 - DOM для перевірок: `[data-staff-scroller]`, `[data-staff-row]`,
   `[data-staff-bar]`, `[data-staff-column]`, `[data-staff-cursor]`,
-  `[data-staff-rest]`, `[data-staff-selected]`, `[data-staff-grid]` (бліді
-  лінії), `[data-staff-now]` (зона «де ми»).
+  `[data-staff-rest]`, `[data-staff-selected]`, `[data-staff-grid]` (лінії
+  1/32), `[data-staff-shade]` (тоновані долі), `[data-staff-now]` (зона «де ми»).
 
 ## Дані
 

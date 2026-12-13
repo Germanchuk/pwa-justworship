@@ -17,7 +17,7 @@ import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { barRhythm, snapTime, type StaffColumn } from "../../model";
 import type { Kit, Voice } from "./kits";
-import { BeatLines, Beams, RepeatSign, RestGlyph } from "./parts";
+import { BarGrid, Beams, RepeatSign, RestGlyph } from "./parts";
 import { barWidth, CURSOR, GUT, HALF, HIT_PX, INK, PAD, SELECTED, tupletMarks, useLongPress, w, x } from "./shared";
 
 /** Пів проміжку між лініями стану — крок місця удару. */
@@ -53,7 +53,7 @@ type Props = {
   repeats?: { start: boolean; end: boolean };
   /** Правка: тап — курсор сюди (час від початку такту, прилиплий до колонки чи межі `dur`). */
   onPick?: (time: number) => void;
-  /** Вибрана тривалість — бліді лінії такту (`SONG-154`), лише в правці. */
+  /** Вибрана тривалість — межі тапу (`snapTime`), лише в правці. */
   dur: number;
   selected?: boolean;
   onSelect?: () => void;
@@ -86,6 +86,7 @@ export const DrumStaff = memo(function DrumStaff({ kit, label, ticks, perBar, be
       onClick={onClick}
       {...press.handlers}
     >
+      <BarGrid ticks={ticks} beat={beat} top={staffTop} height={staffH} />
       {cursor && (
         <div
           data-staff-cursor=""
@@ -105,7 +106,6 @@ export const DrumStaff = memo(function DrumStaff({ kit, label, ticks, perBar, be
       {[0, 2, 4, 6, 8].map((pos) => (
         <div key={pos} className="absolute right-0 h-px bg-stone-400/70" style={{ left: GUT, top: y(pos) }} />
       ))}
-      {onPick && <BeatLines ticks={ticks} dur={dur} top={staffTop} height={staffH} />}
       <div className="absolute w-px bg-stone-500" style={{ left: GUT, top: staffTop, height: staffH + 1 }} />
       <div className="absolute right-0 w-px bg-stone-500" style={{ top: staffTop, height: staffH + 1 }} />
       {repeats?.start && <RepeatSign side="start" top={staffTop} height={staffH + 1} dots={[y(3), y(5)]} />}

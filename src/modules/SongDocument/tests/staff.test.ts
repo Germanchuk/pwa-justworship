@@ -32,12 +32,11 @@ import {
   toggleRepeat,
   writeRange,
   writeRest,
-  gridPeriod,
   removeLane,
   type StaffColumn,
 } from "../model";
 import { linePlan } from "../playback/timeline";
-import { staffLane } from "../editor/staff/shared";
+import { GRID_STEP, inShade, shadedParts, staffLane } from "../editor/staff/shared";
 
 const TS = "4/4";
 
@@ -508,8 +507,14 @@ describe("кахон на стані (редактор ударних)", () => {
   });
 });
 
-describe("бліді лінії такту (`SONG-154`)", () => {
-  it("крок — вибрана тривалість; квінтоль — п'ята частина чверті", () => {
-    expect([96, 48, 144, 32, QUINT].map(gridPeriod)).toEqual([96, 48, 144, 32, 19.2]);
+describe("сітка такту (`SONG-154`)", () => {
+  it("тонована кожна друга доля розміру; неповний такт — до свого кінця", () => {
+    expect(GRID_STEP).toBe(12);
+    expect(shadedParts(384, staffBeatTicks("4/4"))).toEqual([{ from: 96, to: 192 }, { from: 288, to: 384 }]);
+    expect(shadedParts(288, staffBeatTicks("3/4"))).toEqual([{ from: 96, to: 192 }]);
+    expect(shadedParts(576, staffBeatTicks("12/8"))).toEqual([{ from: 144, to: 288 }, { from: 432, to: 576 }]);
+    expect(shadedParts(240, 96)).toEqual([{ from: 96, to: 192 }]);
+    expect(shadedParts(320, 96)).toEqual([{ from: 96, to: 192 }, { from: 288, to: 320 }]);
+    expect([0, 95, 96, 191, 192, 300].map((t) => inShade(t, 96))).toEqual([false, false, true, true, false, true]);
   });
 });
