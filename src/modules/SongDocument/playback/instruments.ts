@@ -5,8 +5,8 @@
  * наперед.
  *
  *  - таби — семпли електрогітари, трохи овердрайву й кімнати, по семплеру на
- *    струну: новий щипок тієї ж струни глушить попередній, як на гітарі; `x` —
- *    глухий клац;
+ *    струну: новий щипок тієї ж струни глушить попередній, як на гітарі; нота
+ *    з тривалістю (редактор для Акіма) глушиться в її кінці; `x` — глухий клац;
  *  - кахон — семпли справжнього кахона: бас, тон (снейр), закритий хет, том; під
  *    кожним — тихіший синтезований шар (щільніше);
  *  - прямокутники — акорд м'яким синтом, розкладений як піаніст (`voiceChord`);
@@ -64,7 +64,8 @@ function trimLead(buffer: Tone.ToneAudioBuffer) {
 }
 
 export type Kit = {
-  tab: (string: number, fret: number | "x", time: number) => void;
+  /** `seconds` — скільки звучить; 0 — до наступного щипка струни чи поки не згасне. */
+  tab: (string: number, fret: number | "x", time: number, seconds?: number) => void;
   cajon: (hit: CajonHit, time: number) => void;
   chord: (name: string, seconds: number, time: number) => void;
   /** `seconds` — скільки тримати; 0 — ваншот, згасає сам. */
@@ -175,13 +176,14 @@ export function createKit(samples: Samples | null): Kit {
   const hz = (midi: number) => Tone.Frequency(midi, "midi").toFrequency();
 
   return {
-    tab: (string, fret, time) =>
+    tab: (string, fret, time, seconds = 0) =>
       safely(() => {
         if (fret === "x") return mute.triggerAttackRelease(0.04, at(mute, time));
         const s = strings[string - 1];
         if (!s) return;
         s.releaseAll(time);
-        s.triggerAttack(hz(OPEN[string - 1] + fret), time);
+        if (seconds > 0) s.triggerAttackRelease(hz(OPEN[string - 1] + fret), seconds, time);
+        else s.triggerAttack(hz(OPEN[string - 1] + fret), time);
       }),
     cajon: (hit, time) =>
       safely(() => {

@@ -8,13 +8,17 @@
  *   … (шість рядів — шість струн)         такт        такт       такт       попередній
  *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵             бенд  реліз  вібрато  |:  :|
  *                                         P.M.  /  \
- *   ⌄  ≡  ↶  DEL  ←  →                    ← сховати, панель, скасувати, стерти колонку, курсор
+ *   ⌄  ≡  ↶  𝄾  DEL  ←  →                 ← сховати, панель, скасувати, пауза, стерти колонку, курсор
+ *
+ * Виділені такти (`SONG-147`) — дії з ними замість такту курсора; вставка
+ * поверх нот перепитує тут же, у панелі (`SONG-148`).
  */
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Menu, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { noteShape, QUINT, TAB_STRINGS, type TabEffect } from "../../model";
-import { CURSOR } from "./TabStaff";
+import { barsWord } from "./shared";
+import { CURSOR, RestGlyph } from "./TabStaff";
 
 /** Тривалості на клавіатурі — тіки `TICKS` (1/4 — 96). */
 const DURATIONS: { ticks: number; name: string }[] = [
@@ -37,10 +41,14 @@ const ACTION = "flex h-11 flex-1 touch-manipulation items-center justify-center 
 /** Висота панелі — як у ладів із тривалостями: перемикання не зсуває пісню. */
 const PANEL_PX = 6 * 36 + 45;
 
-/** Що вміє панель функцій зараз і що на ній натиснули (`SONG-143`–`SONG-145`). */
+/** Що вміє панель функцій зараз і що на ній натиснули (`SONG-143`–`SONG-145`, `SONG-147`, `SONG-148`). */
 export type TabTools = {
   /** Курсор є — дії з тактом можна. */
   bar: boolean;
+  /** Скільки тактів виділено: копіювати й очистити — їх, а не такт курсора. */
+  selected: number;
+  /** Скільки тактів скопійовано. */
+  clipBars: number;
   canPaste: boolean;
   canRepeatPrev: boolean;
   /** Прийоми вибраної ноти; `null` — ноти під курсором на вибраній струні немає. */
@@ -53,6 +61,8 @@ export type TabTools = {
   onRepeatPrev: () => void;
   onEffect: (effect: TabEffect) => void;
   onRepeat: (side: "start" | "end") => void;
+  /** Вставка поверх нот чи не вся влазить — перепитати замість панелі. */
+  confirm: { text: string; onYes: () => void; onNo: () => void } | null;
 };
 
 type Props = {
@@ -63,6 +73,10 @@ type Props = {
   /** Лад на кожній струні в колонці курсора (`null` — порожньо); курсора немає — `null`. */
   frets: (string | null)[] | null;
   onFret: (string: number, fret: string) => void;
+  /** Колонка курсора — пауза (DEL її стирає). */
+  rest: boolean;
+  /** Пауза вибраної тривалості в колонку курсора (`SONG-149`). */
+  onRest: () => void;
   onDel: () => void;
   onLeft: () => void;
   onRight: () => void;
@@ -70,7 +84,7 @@ type Props = {
   tools: TabTools;
 };
 
-export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onLeft, onRight, onUndo, tools }: Props) {
+export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, rest, onRest, onDel, onLeft, onRight, onUndo, tools }: Props) {
   const [panel, setPanel] = useState<"frets" | "tools">("frets");
   const picked = frets !== null;
   return (
@@ -141,7 +155,10 @@ export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onL
         <button type="button" className={ACTION} onClick={onUndo} aria-label="Скасувати" title="Скасувати">
           <Undo2 className="size-5" />
         </button>
-        <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!picked || frets.every((f) => f === null)} onClick={onDel} aria-label="Стерти колонку">
+        <button type="button" className={ACTION} disabled={!picked} onClick={onRest} aria-label="Пауза" title="Пауза вибраної тривалості">
+          <RestIcon ticks={dur} />
+        </button>
+        <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!picked || (!rest && frets.every((f) => f === null))} onClick={onDel} aria-label="Стерти колонку">
           DEL
         </button>
         <button type="button" className={ACTION} onClick={onLeft} aria-label="Курсор ліворуч">
@@ -155,19 +172,34 @@ export function TabKeypad({ open, setOpen, dur, onDur, frets, onFret, onDel, onL
   );
 }
 
-/** Функції (`SONG-143`–`SONG-145`): дії з тактом курсора, прийоми вибраної ноти, повтори такту. */
+/** Функції (`SONG-143`–`SONG-145`): дії з тактом курсора чи виділеними, прийоми вибраної ноти, повтори такту. */
 function ToolsPanel({ tools: t }: { tools: TabTools }) {
   const effect = (e: TabEffect, label: string, icon: ReactNode) => (
     <Tool key={e} label={label} on={!!t.effects?.includes(e)} disabled={!t.effects} onClick={() => t.onEffect(e)}>
       {icon}
     </Tool>
   );
+  if (t.confirm)
+    return (
+      <div role="alertdialog" aria-label="Вставити поверх?" className="flex flex-col justify-center gap-3 px-4" style={{ height: PANEL_PX }}>
+        <p className="text-[15px] leading-snug text-stone-800">{t.confirm.text}</p>
+        <div className="flex gap-2">
+          <button type="button" className="h-11 flex-1 touch-manipulation rounded-lg bg-primary font-semibold text-primary-foreground active:opacity-80" onClick={t.confirm.onYes}>
+            Вставити
+          </button>
+          <button type="button" className="h-11 flex-1 touch-manipulation rounded-lg bg-black/5 text-stone-700 active:bg-black/10" onClick={t.confirm.onNo}>
+            Залишити як є
+          </button>
+        </div>
+      </div>
+    );
+  const some = t.bar || t.selected > 0;
   return (
     <div className="grid grid-rows-3" style={{ height: PANEL_PX }}>
       <div className="grid grid-cols-4">
-        <Tool label="Копіювати такт" disabled={!t.bar} onClick={t.onCopy} text />
-        <Tool label="Вставити такт" disabled={!t.bar || !t.canPaste} onClick={t.onPaste} text />
-        <Tool label="Очистити такт" disabled={!t.bar} onClick={t.onClear} text />
+        <Tool label={t.selected ? `Копіювати ${barsWord(t.selected)}` : "Копіювати такт"} disabled={!some} onClick={t.onCopy} text />
+        <Tool label={t.clipBars > 1 ? `Вставити ${barsWord(t.clipBars)}` : "Вставити такт"} disabled={!t.bar || !t.canPaste} onClick={t.onPaste} text />
+        <Tool label={t.selected ? `Очистити ${barsWord(t.selected)}` : "Очистити такт"} disabled={!some} onClick={t.onClear} text />
         <Tool label="Повторити попередній такт" disabled={!t.canRepeatPrev} onClick={t.onRepeatPrev} text>
           Повторити попередній
         </Tool>
@@ -227,6 +259,17 @@ function RepeatIcon({ side }: { side: "start" | "end" }) {
         <circle cx="19.5" cy="18.5" r="2" />
       </g>
     </svg>
+  );
+}
+
+/** Пауза вибраної тривалості — значок кнопки «пауза»; тріоль — «3», квінтоль — «5». */
+function RestIcon({ ticks }: { ticks: number }) {
+  const { base, dotted, tuplet } = noteShape(ticks);
+  return (
+    <span className="relative inline-flex">
+      <RestGlyph base={base} dotted={dotted} ledger />
+      {tuplet > 0 && <span className="absolute -right-2 -top-1 text-[10px] italic text-stone-700">{tuplet}</span>}
+    </span>
   );
 }
 

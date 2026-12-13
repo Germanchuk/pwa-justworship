@@ -1,4 +1,4 @@
-/** Таби з тривалістю — модель редактора для Акіма (`SONG-135`–`SONG-146`, ADR-0015, ADR-0016). */
+/** Таби з тривалістю — модель редактора для Акіма (`SONG-135`–`SONG-150`, ADR-0015–ADR-0017). */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { change, makePair } from "./harness";
@@ -7,6 +7,7 @@ import {
   barRhythm,
   clearTabColumn,
   clearTabRange,
+  clipFits,
   isQuint,
   layout,
   lineTicks,
@@ -30,6 +31,7 @@ import {
   toggleTabEffect,
   toggleTabRepeat,
   writeTabRange,
+  writeTabRest,
   type TabColumn,
 } from "../model";
 
@@ -322,3 +324,96 @@ describe("повтори й дії з тактами", () => {
   });
 });
 
+describe("паузи", () => {
+  const rest = (t: ReturnType<typeof withTabs>, time: number, length: number, ln = 0) =>
+    change(t.net.A, () => writeTabRest(tabSlotForWrite(t.line(t.net.A, ln), t.lane), TS, time, length));
+
+  it("пауза — колонка без нот зі своєю тривалістю; смуга її не бачить", () => {
+    const t = withTabs();
+    t.tap(0, 3, "10", 48);
+    rest(t, 48, 48);
+    expect(t.cols()).toEqual([
+      { time: 0, length: 48, notes: [{ key: "1.1/4", string: 3, fret: "10", length: 48 }] },
+      { time: 48, length: 48, notes: [], rest: true },
+    ]);
+    expect(timedCells("tab", t.slot(t.net.B), TS).map((c) => c.time)).toEqual([0]);
+  });
+
+  it("пауза замість нот колонки — з тривалостями й прийомами; лад у паузу — пауза геть", () => {
+    const t = withTabs();
+    t.tap(96, 3, "10", 48);
+    t.tap(96, 1, "8", 48);
+    change(t.net.A, () => toggleTabEffect(tabSlotForWrite(t.line(), t.lane), TS, 96, 1, "bend"));
+    rest(t, 96, 96);
+    expect(t.cols()).toEqual([{ time: 96, length: 96, notes: [], rest: true }]);
+    const maps = (name: string) => [...(t.slot(t.net.B).get(name) as Y.Map<unknown>).keys()];
+    expect([maps("lengths"), maps("effects"), maps("rests")]).toEqual([[], [], ["1.97"]]);
+    t.tap(96, 0, "3", 24);
+    expect(t.cols()).toEqual([{ time: 96, length: 24, notes: [{ key: "1.97/1", string: 0, fret: "3", length: 24 }] }]);
+    expect(maps("rests")).toEqual([]);
+  });
+
+  it("тривалість паузи міняється, DEL стирає; ноти в тій самій колонці (одночасні правки) перемагають", () => {
+    const t = withTabs();
+    rest(t, 0, 48);
+    change(t.net.A, () => setTabColumnLength(tabSlotForWrite(t.line(), t.lane), TS, 0, 144));
+    expect(t.cols()).toEqual([{ time: 0, length: 144, notes: [], rest: true }]);
+    change(t.net.A, () => clearTabColumn(tabSlotForWrite(t.line(), t.lane), TS, 0));
+    expect(t.cols()).toEqual([]);
+    rest(t, 0, 48);
+    change(t.net.A, () => (t.slot().get("cells") as Y.Map<string>).set("1.1/2", "5")); // смуга, що про паузи не знає
+    expect(t.cols()).toEqual([{ time: 0, notes: [{ key: "1.1/2", string: 1, fret: "5", length: undefined, effects: undefined }] }]);
+  });
+
+  it("курсор → крокує паузою на її тривалість; пауза рве ребро, сама без штиля", () => {
+    const t = withTabs();
+    t.tap(0, 3, "10", 48);
+    rest(t, 48, 48);
+    t.tap(96, 3, "8", 48);
+    t.tap(144, 3, "7", 48);
+    expect(tabStepRight(t.cols(), 48, 24, 384, 768)).toBe(96);
+    const { notes, groups } = barRhythm(t.cols(), 384, tabBeatTicks(TS));
+    expect(notes.map((n) => [n.time, n.base, n.beams, n.rest])).toEqual([
+      [0, 48, 1, false],
+      [48, 48, 0, true],
+      [96, 48, 1, false],
+      [144, 48, 1, false],
+    ]);
+    expect(groups).toEqual([[0], [2, 3]]);
+  });
+
+  it("копія такту несе й паузи; у коротший такт — що влазить (`clipFits`)", () => {
+    const t = withTabs();
+    t.tap(0, 3, "10", 96);
+    rest(t, 96, 96);
+    rest(t, 288, 96);
+    const clip = readTabRange(t.line().get(t.lane), TS, 0, 384);
+    expect(clip.ticks).toBe(384);
+    expect(clip.rests).toEqual([
+      { time: 96, length: 96 },
+      { time: 288, length: 96 },
+    ]);
+    expect([clipFits(clip, 384), clipFits(clip, 288)]).toEqual([true, false]);
+    change(t.net.A, () => writeTabRange(tabSlotForWrite(t.line(), t.lane), TS, 384, 288, clip));
+    expect(t.cols().filter((c) => c.time >= 384).map((c) => [c.time - 384, c.rest ?? false])).toEqual([
+      [0, false],
+      [96, true],
+    ]);
+    change(t.net.A, () => clearTabRange(tabSlotForWrite(t.line(), t.lane), TS, 0, 768));
+    expect(t.cols()).toEqual([]);
+  });
+
+  it("слот 2.12 без `rests` — карта з'являється з першою паузою, і другий її бачить", () => {
+    const t = withTabs();
+    t.tap(0, 3, "10", 48);
+    change(t.net.A, () => t.slot().delete("rests")); // слот, народжений до 2.13
+    expect(t.slot(t.net.B).has("rests")).toBe(false);
+    expect(t.cols().map((c) => c.time)).toEqual([0]);
+    rest(t, 48, 48);
+    expect(t.slot(t.net.B).get("rests")).toBeInstanceOf(Y.Map);
+    expect(t.cols().map((c) => [c.time, c.rest ?? false])).toEqual([
+      [0, false],
+      [48, true],
+    ]);
+  });
+});

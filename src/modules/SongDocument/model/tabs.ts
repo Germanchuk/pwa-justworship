@@ -22,6 +22,13 @@
  *     effects: Y.Map  «такт.тік/струна» → «bend,vibrato» (прийоми через кому)
  *     repeats: Y.Map  «такт» (з 1, у рядку) → «start», «end» чи «start,end»
  *
+ * **Паузи** — явні, з тривалістю, як ноти (`SONG-149`): карта `rests`
+ * (ADR-0017) під ключем колонки «такт.тік», без струни. Колонка — або ноти, або
+ * пауза; є в ній ноти — паузи немає. Незаписане місце в такті лишається
+ * порожнім, без пауз (Герман 2026-12-13: так гнучкіше писати).
+ *
+ *     rests: Y.Map  «такт.тік» → тіки
+ *
  * **Квінтоль** шістнадцятих — п'ять нот на чверть (96 тіків). Сітка `TICKS` на
  * 5 не ділиться, тож ноти квінтолі стоять на найближчих тіках — 0, 19, 38, 58,
  * 77 від початку чверті (тривалості 19 і 20), а показуються квінтоллю за
@@ -41,16 +48,28 @@ export const tabBarTicks = (timeSignature: string) => scaleOf("tab", timeSignatu
 /** Тіків у долі — межа групи нот під одним ребром (`4/4` — чверть, `6/8` — три вісімки). */
 export const tabBeatTicks = (timeSignature: string) => (stepsPerBeat(timeSignature) * TICKS) / 16;
 
+/** Ключ колонки — і паузи: «такт.тік» (з 1) для тіку `time` від початку рядка. */
+export const restKey = (perBar: number, time: number) => `${Math.floor(time / perBar) + 1}.${(time % perBar) + 1}`;
 /** Ключ клітинки ноти: тік `time` від початку рядка, струна `string` (з 0, e — 0). */
-export const tabKey = (perBar: number, time: number, string: number) => `${Math.floor(time / perBar) + 1}.${(time % perBar) + 1}/${string + 1}`;
+export const tabKey = (perBar: number, time: number, string: number) => `${restKey(perBar, time)}/${string + 1}`;
+/** Тік від початку рядка за ключем паузи; чужий ключ — `null`. */
+function restTime(perBar: number, key: string) {
+  const m = /^(\d+)\.(\d+)$/.exec(key);
+  if (!m) return null;
+  const [bar, tick] = [Number(m[1]), Number(m[2])];
+  return bar >= 1 && tick >= 1 && tick <= perBar ? (bar - 1) * perBar + tick - 1 : null;
+}
 
 /** Прийоми ноти — порядок і є порядком запису. */
 export const TAB_EFFECTS = ["bend", "release", "vibrato", "pm", "slide-up", "slide-down"] as const;
 export type TabEffect = (typeof TAB_EFFECTS)[number];
 
 export type TabNote = { key: string; string: number; fret: string; length?: number; effects?: TabEffect[] };
-/** Колонка: `time` — від початку рядка; `length` — записана тривалість (найдовша з нот колонки). */
-export type TabColumn = { time: number; notes: TabNote[]; length?: number };
+/**
+ * Колонка: `time` — від початку рядка; `length` — записана тривалість (найдовша
+ * з нот колонки); `rest` — пауза: нот немає, `length` — її тривалість.
+ */
+export type TabColumn = { time: number; notes: TabNote[]; length?: number; rest?: boolean };
 
 /**
  * Ноти слота колонками за часом — лише ті, що в межах рядка (`lineTicks`):
@@ -77,6 +96,13 @@ export function tabColumns(slot: unknown, timeSignature: string, lineTicks: numb
     if (note.length) col.length = Math.max(col.length ?? 0, note.length);
     byTime.set(time, col);
   }
+  const rests = slot.get("rests");
+  if (rests instanceof Y.Map)
+    rests.forEach((length, key) => {
+      const time = restTime(perBar, key);
+      if (time === null || time >= lineTicks || byTime.has(time) || typeof length !== "number" || !(length > 0)) return;
+      byTime.set(time, { time, notes: [], length, rest: true });
+    });
   return Array.from(byTime.values()).sort((a, b) => a.time - b.time);
 }
 
@@ -98,7 +124,7 @@ export function tabSlotForWrite(line: Line, lane: string): Y.Map<unknown> {
 
 const cellsOf = (slot: Y.Map<unknown>) => slot.get("cells") as Y.Map<string>;
 /** Карта слота `name`; немає — створюється (у слотах до неї вона не народжувалась). */
-function mapOf<T>(slot: Y.Map<unknown>, name: "lengths" | "effects" | "repeats"): Y.Map<T> {
+function mapOf<T>(slot: Y.Map<unknown>, name: "lengths" | "effects" | "repeats" | "rests"): Y.Map<T> {
   let map = slot.get(name);
   if (!(map instanceof Y.Map)) {
     map = new Y.Map<T>();
@@ -111,6 +137,12 @@ const lengthsOf = (slot: Y.Map<unknown>) => mapOf<number>(slot, "lengths");
 const dropKeys = (slot: Y.Map<unknown>, name: "lengths" | "effects", keys: string[]) => {
   const map = slot.get(name);
   if (map instanceof Y.Map) keys.forEach((key) => map.delete(key));
+};
+
+/** Стерти паузу колонки `time`, якщо є. */
+const dropRest = (slot: Y.Map<unknown>, perBar: number, time: number) => {
+  const rests = slot.get("rests");
+  if (rests instanceof Y.Map) rests.delete(restKey(perBar, time));
 };
 
 /** Прийоми з запису «bend,vibrato»; невідомі — геть; порожньо — `undefined`. */
@@ -126,9 +158,9 @@ const columnKeys = (slot: Y.Map<unknown>, perBar: number, time: number) =>
 
 /**
  * Лад `fret` на струну `string` у колонку `time` тривалістю `length` (тіки):
- * тривалість стає тривалістю всієї колонки. Той самий лад на тій самій
- * струні — стерти ноту (тап ще раз). Слот — `tabSlotForWrite`, на сітці
- * `TICKS`. Викликати в транзакції.
+ * тривалість стає тривалістю всієї колонки, пауза колонки — геть. Той самий
+ * лад на тій самій струні — стерти ноту (тап ще раз). Слот —
+ * `tabSlotForWrite`, на сітці `TICKS`. Викликати в транзакції.
  */
 export function tapTabFret(slot: Y.Map<unknown>, timeSignature: string, time: number, string: number, fret: string, length: number) {
   if (gridOf("tab") !== Number(slot.get("grid"))) throw new Error("tabs: слот не на сітці запису");
@@ -142,25 +174,45 @@ export function tapTabFret(slot: Y.Map<unknown>, timeSignature: string, time: nu
     return;
   }
   cells.set(key, fret);
+  dropRest(slot, perBar, time);
   const lengths = lengthsOf(slot);
   columnKeys(slot, perBar, time).forEach((k) => lengths.set(k, length));
 }
 
-/** Стерти колонку `time` — усі струни. Викликати в транзакції. */
+/** Стерти колонку `time` — усі струни чи паузу. Викликати в транзакції. */
 export function clearTabColumn(slot: Y.Map<unknown>, timeSignature: string, time: number) {
   const perBar = tabBarTicks(timeSignature);
   const keys = columnKeys(slot, perBar, time);
   keys.forEach((key) => cellsOf(slot).delete(key));
   dropKeys(slot, "lengths", keys);
   dropKeys(slot, "effects", keys);
+  dropRest(slot, perBar, time);
 }
 
-/** Тривалість колонки `time` — усім її нотам; порожня колонка — нічого. Викликати в транзакції. */
+/**
+ * Явна пауза тривалістю `length` у колонку `time` (`SONG-149`): ноти колонки
+ * стираються з тривалостями й прийомами. Слот — `tabSlotForWrite`. Викликати
+ * в транзакції.
+ */
+export function writeTabRest(slot: Y.Map<unknown>, timeSignature: string, time: number, length: number) {
+  const perBar = tabBarTicks(timeSignature);
+  const keys = columnKeys(slot, perBar, time);
+  keys.forEach((key) => cellsOf(slot).delete(key));
+  dropKeys(slot, "lengths", keys);
+  dropKeys(slot, "effects", keys);
+  mapOf<number>(slot, "rests").set(restKey(perBar, time), length);
+}
+
+/** Тривалість колонки `time` — усім її нотам чи паузі; порожня колонка — нічого. Викликати в транзакції. */
 export function setTabColumnLength(slot: Y.Map<unknown>, timeSignature: string, time: number, length: number) {
-  const keys = columnKeys(slot, tabBarTicks(timeSignature), time);
-  if (!keys.length) return;
-  const lengths = lengthsOf(slot);
-  keys.forEach((key) => lengths.set(key, length));
+  const perBar = tabBarTicks(timeSignature);
+  const keys = columnKeys(slot, perBar, time);
+  if (keys.length) {
+    const lengths = lengthsOf(slot);
+    return keys.forEach((key) => lengths.set(key, length));
+  }
+  const rests = slot.get("rests");
+  if (rests instanceof Y.Map && rests.has(restKey(perBar, time))) rests.set(restKey(perBar, time), length);
 }
 
 /**
@@ -245,20 +297,21 @@ export function noteShape(ticks: number): { base: number; dotted: boolean; tuple
 /** Ребер (прапорців) у ноти основи `base`: восьма — 1, шістнадцята — 2…; чверть і довше — 0. */
 export const beamsOf = (base: number) => (base >= 96 ? 0 : Math.round(Math.log2(96 / base)));
 
-/** Нота такту на екрані: `time` — від початку такту, `shown` — як довго звучить на екрані. */
-export type RhythmNote = { time: number; shown: number; base: number; dotted: boolean; tuplet: 0 | 3 | 5; beams: number };
+/** Нота такту на екрані: `time` — від початку такту, `shown` — як довго звучить на екрані; `rest` — пауза (без штиля й ребер). */
+export type RhythmNote = { time: number; shown: number; base: number; dotted: boolean; tuplet: 0 | 3 | 5; beams: number; rest: boolean };
 
 /**
  * Ритм такту під станом (`SONG-138`): кожна колонка звучить свою тривалість,
  * але не довше, ніж до наступної колонки чи кінця такту; без тривалості — саме
- * до них. Групи — ноти з ребрами в межах однієї долі (`beat`), під одним ребром.
+ * до них. Групи — ноти з ребрами в межах однієї долі (`beat`), під одним ребром;
+ * пауза групу рве.
  */
-export function barRhythm(columns: readonly { time: number; length?: number }[], barTicks: number, beat: number) {
+export function barRhythm(columns: readonly { time: number; length?: number; rest?: boolean }[], barTicks: number, beat: number) {
   const notes: RhythmNote[] = columns.map((c, i) => {
     const gap = (columns[i + 1]?.time ?? barTicks) - c.time;
     const shown = Math.max(1, Math.min(c.length ?? gap, gap));
     const shape = noteShape(shown);
-    return { time: c.time, shown, ...shape, beams: beamsOf(shape.base) };
+    return { time: c.time, shown, ...shape, beams: c.rest ? 0 : beamsOf(shape.base), rest: !!c.rest };
   });
   const groups: number[][] = [];
   notes.forEach((n, i) => {
@@ -310,25 +363,35 @@ export function toggleTabRepeat(slot: Y.Map<unknown>, bar: number, side: "start"
   else repeats.delete(String(bar + 1));
 }
 
-/** Скопійований такт: ноти з часом від початку такту. */
-export type TabClip = { notes: { time: number; string: number; fret: string; length?: number; effects?: TabEffect[] }[] };
+/**
+ * Скопійований такт (`SONG-143`, `SONG-148`): скільки він тривав і його ноти й
+ * паузи з часом від його початку.
+ */
+export type TabClip = {
+  ticks: number;
+  notes: { time: number; string: number; fret: string; length?: number; effects?: TabEffect[] }[];
+  rests: { time: number; length: number }[];
+};
 
-/** Ноти слота в межах `[from, to)` тіків рядка — для копіювання такту (`SONG-143`). */
+/** Ноти й паузи слота в межах `[from, to)` тіків рядка — копія такту. */
 export function readTabRange(slot: unknown, timeSignature: string, from: number, to: number): TabClip {
-  const notes = tabColumns(slot, timeSignature, to)
-    .filter((c) => c.time >= from)
-    .flatMap((c) => c.notes.map(({ string, fret, length, effects }) => ({ time: c.time - from, string, fret, length, effects })));
-  return { notes };
+  const columns = tabColumns(slot, timeSignature, to).filter((c) => c.time >= from);
+  return {
+    ticks: to - from,
+    notes: columns.flatMap((c) => c.notes.map(({ string, fret, length, effects }) => ({ time: c.time - from, string, fret, length, effects }))),
+    rests: columns.flatMap((c) => (c.rest && c.length ? [{ time: c.time - from, length: c.length }] : [])),
+  };
 }
 
-/** Стерти всі ноти слота в `[from, to)` — з тривалостями й прийомами. Викликати в транзакції. */
+/** Стерти все в `[from, to)` слота — ноти з тривалостями й прийомами, паузи. Викликати в транзакції. */
 export function clearTabRange(slot: Y.Map<unknown>, timeSignature: string, from: number, to: number) {
-  const keys = tabColumns(slot, timeSignature, to)
-    .filter((c) => c.time >= from)
-    .flatMap((c) => c.notes.map((n) => n.key));
+  const perBar = tabBarTicks(timeSignature);
+  const columns = tabColumns(slot, timeSignature, to).filter((c) => c.time >= from);
+  const keys = columns.flatMap((c) => c.notes.map((n) => n.key));
   keys.forEach((key) => cellsOf(slot).delete(key));
   dropKeys(slot, "lengths", keys);
   dropKeys(slot, "effects", keys);
+  columns.forEach((c) => dropRest(slot, perBar, c.time));
 }
 
 /**
@@ -347,4 +410,8 @@ export function writeTabRange(slot: Y.Map<unknown>, timeSignature: string, at: n
       if (n.length) lengthsOf(slot).set(key, n.length);
       if (n.effects?.length) mapOf<string>(slot, "effects").set(key, n.effects.join(","));
     });
+  clip.rests.filter((r) => r.time < ticks).forEach((r) => mapOf<number>(slot, "rests").set(restKey(perBar, at + r.time), r.length));
 }
+
+/** Чи вміщається такт `clip` у такт завдовжки `ticks`: усе, що в ньому записано, — раніше за кінець. */
+export const clipFits = (clip: TabClip, ticks: number) => [...clip.notes, ...clip.rests].every((n) => n.time < ticks);

@@ -12,6 +12,10 @@
  * кахона (`loadSamples`), без них таби й кахон мовчать. Програвання глушить мій локальний дрон
  * (у навушниках був би другий клік); хоста звуку не чіпає.
  *
+ * Редактор для Акіма грає не рядками, а **послідовністю** проміжків (тактів,
+ * `Sequence`): по черзі, раз чи по колу; що грати далі, міняє `setSequence` —
+ * з кінця такту, що звучить.
+ *
  * Синглтон: звук один на пристрій, а кнопки й голка живуть у різних місцях.
  */
 import * as Tone from "tone";
@@ -23,6 +27,8 @@ import { createKit, loadSamples, type Kit } from "./instruments";
 import { linePlan, nextLine, Span, tickSeconds } from "./timeline";
 
 export type PlayState = "idle" | "count" | "playing";
+/** Проміжки по черзі (такти редактора для Акіма); `cycle` — по колу, без нього — раз. */
+export type Sequence = { spans: Span[]; cycle: boolean };
 /** Де зараз голка: рядок і тік від його початку. */
 export type Needle = { line: number; tick: number };
 
@@ -41,6 +47,8 @@ type Start = {
    * вперед, як записали, так і лягло.
    */
   onSpan?: (span: PlayedSpan, line: Line) => void;
+  /** Грати лише ці проміжки (`from` тоді — перший з них); повтор (↻) смуги їх не чіпає. */
+  sequence?: Sequence;
 };
 
 /** Скільки секунд наперед планувати. */
@@ -59,6 +67,9 @@ class LanePlayer {
     /** Коли починається ще не запланований рядок. */
     cursor: number;
     next: Span | null;
+    /** Послідовність, що грає, і котрий її проміжок запланований останнім. */
+    seq: Sequence | null;
+    seqAt: number;
     played: Played[];
     /** Коли закінчується відлік. */
     countEnd: number;
@@ -98,18 +109,21 @@ class LanePlayer {
     const kit = createKit(samples);
     for (let i = 0; i < beats; i++) kit.click(t0 + i * unitTicks * spt);
     const countEnd = t0 + beats * unitTicks * spt;
+    const seq = start.sequence?.spans.length ? start.sequence : null;
     this.session = {
       start,
       kit,
       timer: setInterval(() => this.schedule(), TICK_MS),
       cursor: countEnd,
-      next: start.from,
+      next: seq ? seq.spans[0] : start.from,
+      seq,
+      seqAt: 0,
       played: [],
       countEnd,
       beat: unitTicks * spt,
       beats,
     };
-    this.loopSpan = this.repeat && !start.onSpan ? (start.loop ?? { ...start.from, from: 0 }) : null;
+    this.loopSpan = this.repeat && !start.onSpan && !seq ? (start.loop ?? { ...start.from, from: 0 }) : null;
     this.setState("count");
     this.schedule();
   };
@@ -154,6 +168,22 @@ class LanePlayer {
     this.notify();
   };
 
+  /**
+   * Редактор для Акіма: далі грати `seq` — з кінця проміжку, вже запланованого
+   * (такту, що звучить); порожня — на ньому й кінець. Лише для програвання,
+   * почату з послідовністю.
+   */
+  setSequence = (seq: Sequence) => {
+    const s = this.session;
+    if (!s?.seq) return;
+    s.seq = seq;
+    s.seqAt = 0;
+    s.next = seq.spans[0] ?? null;
+  };
+
+  /** Проміжок, запланований останнім (звучить чи от-от); до кінця відліку — `null`. */
+  lastSpan = (): Span | null => this.session?.played[this.session.played.length - 1]?.span ?? null;
+
   /** Голка зараз; `null` — не грає або йде відлік. */
   needle = (): Needle | null => {
     const s = this.session;
@@ -181,20 +211,22 @@ class LanePlayer {
     if (!s) return;
     const now = Tone.getContext().currentTime;
     if (this.state === "count" && now >= s.countEnd) this.setState("playing");
+    let skipped = 0;
     while (s.next && s.cursor < now + LOOKAHEAD) {
       const span = s.next;
       const plan = linePlan(s.start.song, span.line, s.start.hidden());
       const to = plan ? Math.min(span.to, plan.length) : 0;
       if (!plan || to <= span.from) {
-        // Рядок зник чи вкоротився під ногами — далі, а повтор без часу — кінець.
-        s.next = this.loopSpan ? null : nextLine(s.start.song, span.line, s.start.hidden());
+        // Рядок зник чи вкоротився під ногами — далі, а повтор без часу — кінець; послідовність, де часу немає ніде, — теж.
+        if (s.seq) s.next = ++skipped > s.seq.spans.length ? null : this.afterSeq(s);
+        else s.next = this.loopSpan ? null : nextLine(s.start.song, span.line, s.start.hidden());
         continue;
       }
       const spt = this.spt(s.start);
       plan.hits.forEach((hit) => {
         if (hit.tick < span.from || hit.tick >= to) return;
         const time = s.cursor + (hit.tick - span.from) * spt;
-        if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time);
+        if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else if (hit.kind === "cajon") s.kit.cajon(hit.hit, time);
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);
@@ -205,9 +237,20 @@ class LanePlayer {
       if (s.start.onSpan && line) s.start.onSpan({ line: span.line, from: span.from, to, at: s.cursor, end, spt }, line);
       s.played = s.played.filter((p) => p.end > now - 1);
       s.cursor = end;
-      s.next = this.loopSpan ?? nextLine(s.start.song, span.line, s.start.hidden());
+      s.next = s.seq ? this.afterSeq(s) : (this.loopSpan ?? nextLine(s.start.song, span.line, s.start.hidden()));
     }
     if (!s.next && now >= s.cursor) this.stop(); // пісня скінчилась
+  }
+
+  /** Наступний проміжок послідовності; скінчилась без кола — `null`. */
+  private afterSeq(s: { seq: Sequence | null; seqAt: number }): Span | null {
+    if (!s.seq) return null;
+    s.seqAt += 1;
+    if (s.seqAt >= s.seq.spans.length) {
+      if (!s.seq.cycle) return null;
+      s.seqAt = 0;
+    }
+    return s.seq.spans[s.seqAt];
   }
 
   private setState(state: PlayState) {

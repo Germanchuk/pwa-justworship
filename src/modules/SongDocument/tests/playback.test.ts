@@ -45,6 +45,29 @@ describe("програвання: що звучить у рядку", () => {
     ]);
   });
 
+  it("таби з тривалістю звучать її, але не довше, ніж до наступної колонки й кінця такту; паузи — тиша", () => {
+    const { net, tab } = song();
+    setBars(net.A, 0, 16);
+    change(net.A, () => {
+      const slot = linesOf(net.A)[0].get(tab) as Y.Map<unknown>;
+      cellsAt(net, 0, tab).set("1.1/4", "10");
+      cellsAt(net, 0, tab).set("1.49/4", "8");
+      cellsAt(net, 0, tab).set("1.289/1", "3");
+      cellsAt(net, 0, tab).set("2.1/2", "5"); // ваншот
+      const lengths = slot.get("lengths") as Y.Map<number>;
+      lengths.set("1.1/4", 96); // четверть, але за вісімку — наступна колонка
+      lengths.set("1.49/4", 48);
+      lengths.set("1.289/1", 192); // половинна в кінці такту — до кінця такту
+      (slot.get("rests") as Y.Map<number>).set("1.97", 96);
+    });
+    expect(linePlan(net.B, 0, [])!.hits.map(({ tick, kind, ...h }) => [tick, kind, "length" in h ? h.length : null])).toEqual([
+      [0, "tab", 48],
+      [48, "tab", 48],
+      [288, "tab", 96],
+      [384, "tab", null],
+    ]);
+  });
+
   it("сховане людиною не звучить; записане за кінцем рядка — теж", () => {
     const { net, tab, cajon } = song();
     setBars(net.A, 0, 16);

@@ -11,13 +11,17 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { barTicks, CAJON_ROWS, noteLength, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, lineTicks, readMeta, songLanes, Song, timedCells, TICKS } from "../model";
+import { barTicks, CAJON_ROWS, noteLength, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, lineTicks, readMeta, songLanes, Song, tabBarTicks, tabColumns, timedCells, TICKS } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
 /** Подія рядка: `tick` — від початку рядка. */
 export type Hit = { tick: number; lane: string } & (
-  | { kind: "tab"; string: number; fret: number | "x" }
+  /**
+   * Нота табів: `length` — записана тривалість (редактор для Акіма, тіки), не
+   * довше, ніж до наступної колонки й кінця такту, як на стані; немає — ваншот.
+   */
+  | { kind: "tab"; string: number; fret: number | "x"; length?: number }
   | { kind: "cajon"; hit: CajonHit }
   /** Нота піаніно: `length` — тіки, скільки звучить; 0 — ваншот, як удар. */
   | { kind: "note"; midi: number; length: number }
@@ -41,13 +45,21 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
     .forEach(({ id, kind }) => {
       const slot = l.line.get(id);
       if (!(slot instanceof Y.Map) || !slot.has("cells")) return;
-      const cells = timedCells(kind as CellKind, slot as Y.Map<unknown>, timeSignature).filter((c) => c.time < length);
       if (kind === "tab") {
-        cells.forEach(({ time, string, value }) => {
-          const fret = value === "x" || value === "X" ? "x" : Number(value);
-          if (fret === "x" || Number.isFinite(fret)) hits.push({ tick: time, lane: id, kind: "tab", string, fret });
+        // Колонками (`tabColumns`): тривалість ноти — до наступної колонки й кінця такту; паузи не звучать.
+        const perBar = tabBarTicks(timeSignature);
+        const columns = tabColumns(slot, timeSignature, length);
+        return columns.forEach((c, i) => {
+          const end = Math.min(columns[i + 1]?.time ?? length, (Math.floor(c.time / perBar) + 1) * perBar);
+          c.notes.forEach(({ string, fret: value, length: written }) => {
+            const fret = value === "x" || value === "X" ? "x" : Number(value);
+            if (fret !== "x" && !Number.isFinite(fret)) return;
+            hits.push({ tick: c.time, lane: id, kind: "tab", string: string + 1, fret, ...(written ? { length: Math.min(written, end - c.time) } : {}) });
+          });
         });
-      } else if (kind === "piano") {
+      }
+      const cells = timedCells(kind as CellKind, slot as Y.Map<unknown>, timeSignature).filter((c) => c.time < length);
+      if (kind === "piano") {
         cells.forEach(({ time, string, value }) => hits.push({ tick: time, lane: id, kind: "note", midi: pianoMidi(string - 1), length: Math.min(noteLength(value), length - time) }));
       } else if (kind === "cajon") {
         cells.forEach(({ time, string }) => {
