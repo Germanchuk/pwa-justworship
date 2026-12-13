@@ -3,57 +3,42 @@ import React, {useEffect} from "react";
 import DronePlayer from "../../services/DronePlayer/DronePlayer";
 import {useCanPlay} from "../../mode";
 import {ViewingAsTile} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
-import {ModeSwitch} from "./ModeSwitch/ModeSwitch";
 import {PlaybackControls} from "./PlaybackControls";
 import {AutoscrollButton, CountInToggle} from "#modules/SongDocument/autoscroll/Autoscroll";
 import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
-import {SongActions} from "./SongActions";
 import {SongMenuSlot} from "./menuSlot";
-import {useSongMenuOpen} from "./menuOpen";
 
 /**
- * Меню сторінки пісні (`APP-24`, `APP-26`–`APP-29`), що висить у правому
- * верхньому куті поверх пісні. Кнопка, яка його відкриває, і «назад» — у
- * нижньому барі; стан «відкрите» спільний з нею (`useSongMenuOpen`). Окрема
- * кнопка — скляна плитка (`MENU_TILE`); кнопки, що діють разом (перемикач
- * режимів), — одна плашка зі спільним фоном (`MENU_GROUP`).
+ * Плитки Аркуша під шапкою пісні, справа стовпчиком (`APP-27`). Назад, назва,
+ * «⋯» і режим — у самій шапці (`SongTopBar`, `SONG-151`); тут — те, що
+ * діє в пісні:
  *
- *   закрито:  [📖]   ← лише поточний режим
+ *   ─── шапка ───────────────────────────
+ *                                   [⏻]    ← кнопки режиму: пед у читанні, у редагуванні нічого
+ *                                   [⌄⌄]   ← під педом — автоскрол гурту з кліком (лише в читанні)
+ *                                   [⏱]    ← відлік перед автоскролом: так / ні (поки не йде)
  *
- *   відкрито: [📖]
- *             [✏️]   ← той самий перемикач, розгорнутий
+ *                                   [В]    ← дивлюсь очима інших
+ *                                   [🖍]   ← слот: палітра / меню позначки (`SongMenuSlot`)
  *
- *             [⋯]    ← дії з піснею (меню з підменю)
- *             [⏻]    ← кнопки режиму: пед у читанні, у редагуванні нічого
- *             [⌄⌄]   ← під педом — автоскрол гурту з кліком (лише в читанні)
- *             [⏱]    ← відлік перед автоскролом: так / ні (поки не йде)
- *
- *             [В]    ← дивлюсь очима інших — видно й при закритому меню
- *             [🖍]   ← слот: палітра / меню позначки (`SongMenuSlot`)
- *
- * Меню закривається ЛИШЕ своєю кнопкою (`APP-28`): вибір режиму, дія чи тап
- * повз нього панель не згортають — хто керує звуком, тримає її відкритою.
+ * Смуга й редактор для Акіма стоять поверх і мають свої кнопки.
  */
 export const SongControls = () => {
-  const [open] = useSongMenuOpen();
   const canPlay = useCanPlay();
 
   // Вийшли з режиму читання — глушимо СВІЙ звук. Хоста не чіпаємо: він грає
-  // для всього гурту, а не для цього екрана. Живе тут, а не біля кнопок
-  // програвання: ті змонтовані лише у відкритому меню.
+  // для всього гурту, а не для цього екрана.
   useEffect(() => {
     if (!canPlay) DronePlayer.getInstance().stop();
   }, [canPlay]);
 
   return (
     <div
-      // Один проміжок між усіма групами кнопок — і в рядку, і в стовпчику.
+      // Один проміжок між усіма групами кнопок. Висота шапки — 42 px кнопок + 4 px знизу + риска.
       className="fixed right-2 z-40 flex flex-col items-end gap-2"
-      style={{ top: "max(0.5rem, env(safe-area-inset-top))" }}
+      style={{ top: "calc(max(0.25rem, env(safe-area-inset-top)) + 47px + 0.5rem)" }}
     >
-      <ModeSwitch expanded={open} />
-      {open && <SongActions />}
-      {open && <ModeActions />}
+      <ModeActions />
       <ViewingAsTile />
 
       <SongMenuSlot />
@@ -62,9 +47,8 @@ export const SongControls = () => {
 };
 
 /**
- * Кнопки поточного режиму — плитки під «⋯»: у читанні пед (`PLAY-2`), під
- * ним автоскрол гурту (`SCROLL-4`) і вмикач відліку (`SCROLL-37`), у
- * редагуванні нічого.
+ * Кнопки поточного режиму: у читанні пед (`PLAY-2`), під ним автоскрол гурту
+ * (`SCROLL-4`) і вмикач відліку (`SCROLL-37`), у редагуванні нічого.
  */
 const ModeActions = () => {
   const song = useActiveSong();

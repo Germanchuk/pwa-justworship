@@ -15,25 +15,22 @@
  * Правка — задуми динаміки й довжина рядка (`usePlanEdit`), ноти піаніно, як
  * у FL Studio (`usePianoEdit`), лежачи ще таби — дошкою ладів справа
  * (`StripCellEditor`); слова й акорди наявних рядків — на місці, тапом
- * (`SONG-130`, `Strip`); структура — у вертикальному редакторі.
+ * (`SONG-130`, `Strip`); структура — в Аркуші (вертикальному редакторі).
  * Примітки — в обох режимах, на кроках (`useStripSteps`: лежачи — довгим
  * натиском, на ПК — затримкою кнопки чи протягом): палітра й меню позначки —
  * панеллю справа (`StripNotes`). Лежачи у правці виділені кроки ще копіюють і
  * переносять (`clip.ts`).
  */
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { barSpot } from "#layout/BottomBar/path";
-import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies, useSetSongMode, useSongMode } from "#modules/SingleSong/mode";
-import { MODES } from "#modules/SingleSong/components/SongControls/ModeSwitch/ModeSwitch";
+import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies } from "#modules/SingleSong/mode";
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { readMeta, Song, songLanes } from "../../model";
 import { AutoscrollButton, AutoscrollFollow, CountInToggle } from "../../autoscroll/Autoscroll";
 import { SongHeader } from "../header/SongHeader";
+import { BackButton, ModeToggle, SMALL_TILES } from "../header/SongTopBar";
 import { Strip } from "./Strip";
 import { STRIP_BUTTON, StripTransport } from "./StripTransport";
 import { useDynamicsLanes, useStripView } from "./useStripView";
@@ -43,17 +40,15 @@ import { usePianoEdit } from "./usePianoEdit";
 import { usePlanEdit } from "./usePlanEdit";
 import { useStripSteps } from "./useStripSteps";
 
-/** Кнопки меню пісні в панелі менші: висота екрана лежачи — на вагу золота, а на ПК — місце доріжкам. */
-const SMALL_TILES = "[&_.size-13]:size-10 [&_.size-13]:rounded-[14px] [&_svg]:max-h-6 [&_svg]:max-w-6";
 /** Кнопки палітри й меню позначки — теж менші. */
 const SMALL_ITEMS = "[&_.size-11]:size-9 [&_.size-11]:rounded-[11px] [&_svg]:max-h-5 [&_svg]:max-w-5";
 const PAPER = "#f8f5eb";
 
 const HINT = {
   desktop:
-    "На ПК правляться задуми динаміки (клік по доріжці — новий задум, краї тягнуться, клік по тексту — коментар і колір), довжина рядка (квадратик на початку рядка на таймлайні) і піаніно — як у FL Studio: клік ставить ноту, протяг переносить, край — довжина, правий клік стирає. Слова й акорди — клік по них (Enter — записати, Esc — скасувати); структуру — у вертикальному редакторі (⋯ → «Відкрити вертикальний редактор»).",
+    "На ПК правляться задуми динаміки (клік по доріжці — новий задум, краї тягнуться, клік по тексту — коментар і колір), довжина рядка (квадратик на початку рядка на таймлайні) і піаніно — як у FL Studio: клік ставить ноту, протяг переносить, край — довжина, правий клік стирає. Слова й акорди — клік по них (Enter — записати, Esc — скасувати); структуру — в Аркуші (⋯ → «Редактор» → «Аркуш»).",
   landscape:
-    "Лежачи правляться задуми динаміки (тап по доріжці — новий задум, краї тягнуться, тап по тексту — коментар і колір), довжина рядка (квадратик на початку рядка на таймлайні), таби (дошка справа) і піаніно: тап ставить ноту, тап по ноті стирає, протяг ноти переносить, край — довжина. Слова й акорди — тап по них; структуру — у вертикальному редакторі (⋯ → «Відкрити вертикальний редактор»).",
+    "Лежачи правляться задуми динаміки (тап по доріжці — новий задум, краї тягнуться, тап по тексту — коментар і колір), довжина рядка (квадратик на початку рядка на таймлайні), таби (дошка справа) і піаніно: тап ставить ноту, тап по ноті стирає, протяг ноти переносить, край — довжина. Слова й акорди — тап по них; структуру — в Аркуші (⋯ → «Редактор» → «Аркуш»).",
 };
 
 export function StripSong({ song, format }: { song: Song; format: "desktop" | "landscape" }) {
@@ -140,43 +135,3 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
   );
 }
 
-/** Перемикач режимів — у рядок: панель низька. */
-export function ModeToggle() {
-  const mode = useSongMode();
-  const setMode = useSetSongMode();
-  return (
-    <div role="radiogroup" aria-label="Режим пісні" className="glass flex items-center gap-0.5 rounded-[14px] p-0.5">
-      {MODES.map(({ key, label, Icon }) => (
-        <button
-          key={key}
-          type="button"
-          role="radio"
-          aria-checked={mode === key}
-          aria-label={label}
-          title={label}
-          onClick={() => setMode(key)}
-          className={cn("inline-flex size-9 items-center justify-center rounded-[11px]", mode === key ? "bg-primary text-primary-foreground" : "text-muted-foreground")}
-        >
-          <Icon className="size-5" />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** «Назад» — як у нижньому барі, якого тут не видно. */
-export function BackButton() {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const fallback = barSpot(pathname).back;
-  return (
-    <button
-      type="button"
-      aria-label="Назад"
-      className={STRIP_BUTTON}
-      onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : fallback && navigate(fallback))}
-    >
-      <ArrowLeftIcon className="size-5" />
-    </button>
-  );
-}

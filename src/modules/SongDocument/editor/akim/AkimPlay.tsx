@@ -1,5 +1,5 @@
 /**
- * Програвання табів у редакторі для Акіма (`SONG-150`) — кнопки в шапці пісні:
+ * Програвання табів у редакторі для Акіма (`SONG-150`) — плитки під шапкою справа, стовпчиком:
  *
  *   не грає:  [↻] [▶]
  *   грає:     [⌖] [↻] [70 %] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
@@ -161,7 +161,7 @@ export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props
       >
         <Repeat className="size-5" />
       </button>
-      {playing && <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="bottom" />}
+      {playing && <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="left" />}
       <button
         type="button"
         className={cn(STRIP_BUTTON, playing && "bg-primary text-primary-foreground")}

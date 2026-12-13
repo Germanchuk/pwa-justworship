@@ -5,8 +5,8 @@ import { Routes, bandPath } from "#constants/routes";
  * Місце екрана в шляху нижнього бару (`APP-30`, `APP-31`). Шлях має не
  * більше трьох рівнів — `🏠 · Гурт · Екран`, — тож пункти не складаються
  * списком, а займають три фіксовані місця, і кожне або відкрите, або ні.
- * На головній шляху немає зовсім — там бар показує пошук і профіль; на
- * пісні й у зібранні — лише «назад» (`back`).
+ * На головній шляху немає зовсім — там бар показує пошук і профіль; у
+ * зібранні — лише «назад» (`back`); на пісні бару немає (`song`).
  */
 export type BarSpot = {
   /** Гурт у шляху — `:bandId` з адреси; поза гуртом `null`. */
@@ -23,13 +23,13 @@ export type BarSpot = {
    * у список, якщо пісню відкрили з нього (`APP-37`), інакше в пісні гурту.
    */
   back: string | null;
-  /** Пісня: поруч із «назад» — кнопка меню пісні (`APP-26`). У зібранні меню немає. */
-  songMenu: boolean;
+  /** Пісня: свій верх із «назад» (`SONG-151`), бару немає. Зібрання — бар з «назад». */
+  song: boolean;
 };
 
 /**
- * Сценічні екрани — пісня й зібрання. Бар на них — «назад» (а на пісні ще
- * кнопка меню), друга колонка — куди «назад» веде, коли історії немає.
+ * Сценічні екрани — пісня й зібрання. У зібранні бар — «назад», на пісні бару
+ * немає: «назад» у її шапці. Друга колонка — куди «назад» веде, коли історії немає.
  * `songs/new` теж підпадає під шаблон пісні, тож його відсіюємо окремо.
  */
 const STAGE_SCREENS: [string, (p: Record<string, string>) => string][] = [
@@ -40,13 +40,13 @@ const STAGE_SCREENS: [string, (p: Record<string, string>) => string][] = [
   [Routes.SingleSongMode, (p) => bandPath.songs(p.bandId)],
 ];
 
-function stageScreen(pathname: string): { back: string; songMenu: boolean } | null {
+function stageScreen(pathname: string): { back: string; song: boolean } | null {
   for (const [pattern, fallback] of STAGE_SCREENS) {
     const match = matchPath(pattern, pathname);
     if (match && match.params.songId !== "new") {
       return {
         back: fallback(match.params as Record<string, string>),
-        songMenu: pattern !== Routes.Gathering,
+        song: pattern !== Routes.Gathering,
       };
     }
   }
@@ -89,7 +89,7 @@ export function barSpot(pathname: string): BarSpot {
   // Раніше за гурт: `/bands/new` і `/bands/join` підпадають і під `:bandId`.
   const outside = find(OUTSIDE_SCREENS, pathname);
   if (outside) {
-    return { bandId: null, screen: outside, active: "screen", back: null, songMenu: false };
+    return { bandId: null, screen: outside, active: "screen", back: null, song: false };
   }
 
   const stage = stageScreen(pathname);
@@ -103,9 +103,9 @@ export function barSpot(pathname: string): BarSpot {
       screen,
       active: screen ? "screen" : "band",
       back: null,
-      songMenu: false,
+      song: false,
     };
   }
 
-  return { bandId: null, screen: null, active: "home", back: null, songMenu: false };
+  return { bandId: null, screen: null, active: "home", back: null, song: false };
 }

@@ -1,11 +1,12 @@
 /**
- * Редактор для Акіма (`SONG-135`–`SONG-142`) — завжди вертикальний, для
- * телефона: та сама пісня, а правиться в ній доріжка табів. Відкривається з
- * «⋯» (`SONG-124`) і стоїть, як горизонтальний, поверх звичайних барів.
+ * Редактор для Акіма — редактор доріжки табів (`SONG-135`–`SONG-142`) — завжди
+ * вертикальний, для телефона: та сама пісня, а правиться в ній доріжка табів,
+ * вибрана в «⋯» → «Редактор» (`SONG-124`). Стоїть, як горизонтальний, поверх
+ * звичайних барів.
  *
- *   [←] [Назва]        [↻] [▶] [⋯] [📖|✏️]   ← шапка — завжди згори; ↻ ▶ — програвання табів (`AkimPlay`)
- *   [Таби|Таби 2]                              ← кілька доріжок табів — вибір
- *   Приспів (8)                                ← «де ми»: частина, скільки в ній тактів,
+ *   [←] [Назва ⌄ / Таби · Акім]  [⋯] [📖|✏️]  ← шапка, як у кожного редактора (`SongTopBar`, `SONG-151`)
+ *   Приспів (8)                          [↻]   ← «де ми»: частина, скільки в ній тактів,
+ *                                        [▶]     ↻ ▶ — програвання табів, плитками справа (`AkimPlay`)
  *   | Am | F |                                   рядок, чий такт зараз згори (`SONG-141`);
  *   Ти святий, Господь                           липне під шапкою
  *   ────────────────────────────────────
@@ -24,12 +25,10 @@
  * Пише в доріжку табів пісні (ADR-0008) — ту саму, що показує смуга; тривалість
  * нот — `lengths` слота, паузи — `rests` (`model/tabs.ts`, ADR-0015, ADR-0017).
  */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
-import { useCanEditContent } from "#modules/SingleSong/mode";
-import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
+import { useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
 import {
   addLane,
   clearTabColumn,
@@ -71,7 +70,8 @@ import {
 import { lanePlayer } from "../../playback/player";
 import type { Span } from "../../playback/timeline";
 import { chordRuns, chordInk } from "../chordInk";
-import { BackButton, ModeToggle } from "../strip/StripSong";
+import { SongTopBar } from "../header/SongTopBar";
+import { chooseSongEditor, useChosenTabLane } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
 import { useSongSession } from "../useSongSession";
 import { AkimPlay, type AkimPlan } from "./AkimPlay";
@@ -80,7 +80,6 @@ import { TabKeypad } from "./TabKeypad";
 import { PAPER, TabStaff } from "./TabStaff";
 
 /** Кнопки меню пісні в шапці менші, як у горизонтальному. */
-const SMALL_TILES = "[&_.size-13]:size-10 [&_.size-13]:rounded-[14px] [&_svg]:max-h-6 [&_svg]:max-w-6";
 const DEFAULT_DUR = 48;
 
 /**
@@ -108,18 +107,30 @@ export function AkimSong({ song }: { song: Song }) {
   const me = useCurrentUsername() ?? null;
   useDocVersion(song.doc);
   useSongSession(song);
-  const playing = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState) !== "idle";
+  const capoApplies = useCapoApplies();
   const meta = readMeta(song.doc);
   const ts = meta.timeSignature;
   const perBar = tabBarTicks(ts);
   const beat = tabBeatTicks(ts);
 
   const tabLanes = songLanes(song.doc).filter((l) => l.kind === "tab");
-  const [laneId, setLaneId] = useState<string | null>(null);
+  // Яку доріжку табів правити — з вибору редактора (`SONG-136`); не вибрано чи її прибрали — першу.
+  const laneId = useChosenTabLane();
   const lane = tabLanes.find((l) => l.id === laneId) ?? tabLanes[0] ?? null;
   // Програвач читає доріжку на кожному такті — бере ту, що на екрані зараз.
   const laneRef = useRef(lane?.id);
   laneRef.current = lane?.id;
+  // Іншу доріжку вибрали в «⋯» → «Редактор» — курсор і звук тієї, що була, не переносяться.
+  // Перша доріжка, що з'явилась від першого ладу, курсора не скидає.
+  const shownLane = useRef(lane?.id);
+  useEffect(() => {
+    if (shownLane.current === lane?.id) return;
+    if (shownLane.current !== undefined) {
+      setCursor(null);
+      lanePlayer.stop();
+    }
+    shownLane.current = lane?.id;
+  }, [lane?.id]);
 
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [dur, setDur] = useState(DEFAULT_DUR);
@@ -191,7 +202,7 @@ export function AkimSong({ song }: { song: Song }) {
       const laneId = id;
       fn((line) => tabSlotForWrite(line, laneId));
     });
-    if (!lane) setLaneId(id);
+    if (!lane) chooseSongEditor("akim", id);
   };
   /** Правка в рядку курсора, на його місці. */
   const write = (fn: (slot: ReturnType<typeof tabSlotForWrite>, pos: number) => void) => {
@@ -320,7 +331,7 @@ export function AkimSong({ song }: { song: Song }) {
   }, []);
 
   const hint = !rows.length
-    ? "У пісні немає тактів, а таби пишуться в такти рядка акордів. Розмітьте такти «|» в акордах у вертикальному редакторі."
+    ? "У пісні немає тактів, а таби пишуться в такти рядка акордів. Розмітьте такти «|» в акордах в Аркуші."
     : canEdit && !lane
       ? "Торкніться такту й виберіть лад — доріжка табів з'явиться в пісні."
       : !canEdit && !lane
@@ -328,38 +339,21 @@ export function AkimSong({ song }: { song: Song }) {
         : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingTop: "env(safe-area-inset-top)", paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
-      {/* Шапка — завжди згори, поза прокруткою (Герман 2026-12-13). */}
-      <header className="mx-auto w-full max-w-xl shrink-0 border-b border-stone-300">
-        <div className={cn("flex items-center gap-1.5 px-1.5 py-1", SMALL_TILES)}>
-          <BackButton />
-          {/* Під час гри кнопок більше — назва поступається їм місцем. */}
-          <span className={cn("min-w-0 flex-1 truncate text-base font-bold text-[#1e3a8a]", playing && "invisible")}>{meta.name || "Без назви"}</span>
-          {lane && <AkimPlay song={song} me={me} perBar={perBar} plan={plan} selectionKey={selected.map(barNo).join(",")} hidden={hidden} />}
-          <SongActions />
-          <ModeToggle />
-        </div>
-        {tabLanes.length > 1 && (
-          <div className="flex gap-1 overflow-x-auto px-1.5 pb-1" role="radiogroup" aria-label="Доріжка табів">
-            {tabLanes.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                role="radio"
-                aria-checked={l.id === lane?.id}
-                onClick={() => (setLaneId(l.id), setCursor(null), lanePlayer.stop())}
-                className={cn("shrink-0 rounded-lg px-2.5 py-1 text-sm", l.id === lane?.id ? "bg-primary text-primary-foreground" : "text-stone-600 hover:bg-black/5")}
-              >
-                {l.name}
-              </button>
-            ))}
+    <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
+      {/* Шапка — завжди згори, поза прокруткою (Герман 2026-12-13), та сама, що в Аркуші (`SONG-151`). */}
+      <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} editor={lane?.name ?? "Таби"} className="mx-auto w-full max-w-xl shrink-0" />
+      {/* ↻ ▶ — плитками під шапкою справа (`SONG-150`): місце нульової висоти, плитки висять над піснею. */}
+      {lane && (
+        <div className="relative z-30 mx-auto h-0 w-full max-w-xl shrink-0">
+          <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+            <AkimPlay song={song} me={me} perBar={perBar} plan={plan} selectionKey={selected.map(barNo).join(",")} hidden={hidden} />
           </div>
-        )}
-      </header>
+        </div>
+      )}
       <div data-akim-scroller="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-xl pb-8">
           {rows.length > 0 && <NowZone rows={rows} parts={parts} ts={ts} />}
-          {hint && <p className="mx-3 my-2 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
+          {hint && <p className="my-2 mr-14 ml-3 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
           <div className="pl-1 pr-2 pt-1">
             {rows.map((row, i) => (
               <Fragment key={`${row.at.first}:${row.at.at}`}>
@@ -469,7 +463,7 @@ function NowZone({ rows, parts, ts }: { rows: Row[]; parts: Part[]; ts: string }
   const labels = parts.some((p) => p.label !== null && p.ticks > 0);
   const words = rows.some((r) => r.at.words.trim());
   return (
-    <div ref={zone} data-akim-now="" aria-live="polite" className="sticky top-0 z-20 border-b border-stone-300 px-3 py-1" style={{ background: PAPER }}>
+    <div ref={zone} data-akim-now="" aria-live="polite" className="sticky top-0 z-20 border-b border-stone-300 py-1 pr-14 pl-3" style={{ background: PAPER }}>
       {labels && (
         <div className="truncate text-base font-bold leading-6 text-stone-700">
           {part.label ?? "\u00a0"}

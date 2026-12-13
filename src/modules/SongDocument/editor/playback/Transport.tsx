@@ -231,7 +231,7 @@ function needleX(sc: HTMLElement, tick: number): number | null {
 }
 
 /** Темп програвання у відсотках — особисте в пісні (`PLAY-55`). */
-export function TempoMenu({ song, me, className, side }: { song: Song; me: string | null; className: string; side: "top" | "bottom" }) {
+export function TempoMenu({ song, me, className, side }: { song: Song; me: string | null; className: string; side: "top" | "bottom" | "left" }) {
   const tempo = me ? readTempo(song.doc, me) : 100;
   return (
     <DropdownMenu>

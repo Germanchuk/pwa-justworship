@@ -2,12 +2,11 @@ import { ReactNode, RefObject, useEffect, useLayoutEffect, useRef, useState } fr
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { ArrowLeftIcon, HomeIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
-import { Loader2, Sparkles, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { Routes, bandPath } from "#constants/routes";
 import { usePageBar } from "#layout/PageBar/hooks";
 import { useBandOrNull, type Band } from "#modules/Band/BandLayout";
-import { useSongMenuOpen } from "#modules/SingleSong/components/SongControls/menuOpen";
 import { cn } from "@/lib/utils";
 import { barSpot } from "./path";
 
@@ -36,7 +35,7 @@ type Layer = "frost" | "goo" | "buttons";
 
 /**
  * Перший кружечок — спільний для всіх видів бару: пошук на головній, 🏠 у
- * шляху, «назад» на пісні й у зібранні.
+ * шляху, «назад» у зібранні.
  */
 type Lead = "search" | "home" | "back";
 
@@ -44,10 +43,8 @@ type Lead = "search" | "home" | "back";
 type BarContent = {
   spot: ReturnType<typeof barSpot>;
   lead: Lead;
-  /** «Назад» з пісні чи зібрання (`useBack`). */
+  /** «Назад» із зібрання (`useBack`). */
   onBack: () => void;
-  /** Меню пісні (`APP-26`): відкрите чи ні й перемикач. */
-  songMenu: { open: boolean; toggle: () => void };
   band: Band | null;
   screen: string | null;
   initials: string;
@@ -58,8 +55,9 @@ type BarContent = {
 
 /**
  * Нижній бар (`APP-5`, `APP-8`, `APP-25`, `APP-30`–`APP-38`). На головній —
- * пошук і профіль; на пісні й у зібранні — лише «назад»; деінде — шлях
- * `🏠 · Гурт · Екран`. Кожен пункт — окрема кнопка, а
+ * пошук і профіль; у зібранні — лише «назад»; деінде — шлях
+ * `🏠 · Гурт · Екран`. На пісні бару немає: там своя шапка з «назад»
+ * (`SONG-151`). Кожен пункт — окрема кнопка, а
  * сусідні кнопки злипаються, як краплі. Живе ВИЩЕ роутів: гурт бере з адреси
  * (`useBandOrNull`), підпис списку — від сторінки (`ToPageBar`).
  *
@@ -80,7 +78,6 @@ export default function BottomBar() {
   const user = useSelector((state: any) => state.user);
   const isLoading = useSelector((state: any) => state.viewConfig.globalLoader);
   const typing = useTyping();
-  const [menuOpen, toggleMenu] = useSongMenuOpen();
 
   const spot = barSpot(pathname);
   // Підпис від сторінки — лише якщо його поставила саме ця адреса.
@@ -92,13 +89,15 @@ export default function BottomBar() {
     spot,
     lead,
     onBack: useBack(spot.back),
-    songMenu: { open: menuOpen, toggle: toggleMenu },
     band: useLastValue(spot.bandId && band ? band : null),
     screen: useLastValue(screenLabel),
     initials: (user?.username ?? "").slice(0, 2).toUpperCase(),
     isLoading,
-    queue: useQueue(lead, [!!spot.bandId, !!spot.screen, spot.songMenu, atHome]),
+    queue: useQueue(lead, [!!spot.bandId, !!spot.screen, atHome]),
   };
+
+  // Пісня — свій верх із «назад» (`SONG-151`), бару й місця під нього немає.
+  if (spot.song) return null;
 
   return (
     <>
@@ -187,14 +186,14 @@ function GooFilter() {
  * Ряд бару — один і той самий для всіх шарів (`Layer`), тож розмиття й
  * крапля завжди точно під кнопкою.
  *
- * На головній — пошук і профіль; на пісні й у зібранні — «назад»; деінде —
+ * На головній — пошук і профіль; у зібранні — «назад»; деінде —
  * шлях від 🏠 (`APP-8`). Перший кружечок спільний (`Lead`) і при переході
  * лишається на місці, лише міняє іконку (`LeadIcon`). Решта пунктів сидить
  * у своїх місцях (`Slot`) і зʼявляється та зникає однією анімацією.
  */
 function BarRow({ content, layer }: { content: BarContent; layer: Layer }) {
-  const { spot, lead, onBack, songMenu, band, screen, initials, isLoading, queue } = content;
-  const [bandSlot, screenSlot, menuSlot, profileSlot] = queue.slots;
+  const { spot, lead, onBack, band, screen, initials, isLoading, queue } = content;
+  const [bandSlot, screenSlot, profileSlot] = queue.slots;
   const buttons = layer === "buttons";
   const decor = !buttons;
   const item = { layer };
@@ -236,20 +235,6 @@ function BarRow({ content, layer }: { content: BarContent; layer: Layer }) {
         {/* Екран у шляху завжди поточний — тапати по ньому нікуди. */}
         <BarItem {...item} active>
           {screen}
-        </BarItem>
-      </Slot>
-
-      <Slot decor={decor} {...menuSlot}>
-        {/* Кнопка меню пісні (`APP-26`): ✦ — закрите, ✕ — відкрите; саме меню —
-            угорі над піснею. */}
-        <BarItem
-          {...item}
-          onClick={songMenu.toggle}
-          expanded={songMenu.open}
-          active={false}
-          label={songMenu.open ? "Сховати меню пісні" : "Меню пісні"}
-        >
-          {songMenu.open ? <X className="size-6" /> : <Sparkles className="size-6" />}
         </BarItem>
       </Slot>
 
@@ -360,17 +345,14 @@ function BarItem({
   layer,
   to,
   onClick,
-  expanded,
   active,
   label,
   children,
 }: {
   layer: Layer;
   to?: string;
-  /** Пункт-дія замість посилання: «назад», меню пісні. */
+  /** Пункт-дія замість посилання: «назад». */
   onClick?: () => void;
-  /** Перемикач, що щось відкриває (меню пісні): відкрите — крапля підсвічена. */
-  expanded?: boolean;
   active: boolean;
   label?: string;
   children: ReactNode;
@@ -397,7 +379,7 @@ function BarItem({
               ? "backdrop-blur-md"
               : // Крапля напівпрозора, тож поточна темніша за `--accent`:
                 // інакше крізь скло підсвітки не видно.
-                active || expanded ? "bg-[#dccb9a]" : "bg-background"
+                active ? "bg-[#dccb9a]" : "bg-background"
           )}
           style={{
             top: "var(--pill-inset)",
@@ -416,7 +398,6 @@ function BarItem({
       <button
         type="button"
         onClick={onClick}
-        aria-expanded={expanded}
         aria-label={label}
         title={label}
         className={className}

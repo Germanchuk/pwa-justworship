@@ -14,7 +14,7 @@ import {buttonVariants} from "@/components/ui/button";
 import {cn} from "@/lib/utils";
 import {AudienceItems, useAudience} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {setDynamicsPanel, useDynamicsPanel} from "#modules/SongDocument/editor/dynamics/panel";
-import {chooseSongEditor, useSongEditorKind, type SongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
+import {EditorPicker, useEditorName} from "#modules/SongDocument/editor/header/EditorPicker";
 import {createDocument} from "../../services";
 import {useCanEditContent} from "../../mode";
 import {getActiveSongEditor} from "../SlateLyricsPlayground/songEditorRegistry";
@@ -23,14 +23,14 @@ import DeleteSongDialog from "./DeleteSong/DeleteSong";
 import {MENU_TILE} from "./tile";
 
 /**
- * Дії з піснею — «⋯» під перемикачем режимів (`APP-27`). Випадне меню з
+ * Дії з піснею — «⋯» у шапці пісні (`SONG-151`, `APP-27`). Випадне меню з
  * підменю (до 2026-10-21 — нативний `<select>`, але вкладених списків він не
  * вміє). Підменю розгортаються ВСЕРЕДИНІ меню, з відступом, а не окремими
  * випадними списками збоку: на вузькому екрані тим нема куди стати, і вони
  * закривались від найменшого руху.
  *
- *   Відкрити … редактор      ← кожен, якого зараз не видно: горизонтальний,
- *                              вертикальний, для Акіма (`SONG-124`, `SONG-135`)
+ *   Редактор   Аркуш ›       ← шторка з редакторами й доріжками пісні
+ *                              (`SONG-124`, `EditorPicker`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
  *   Завантажити .docx
  *   Показ ▸ Від іншого користувача ▸ учасники з галочками
@@ -40,7 +40,8 @@ export const SongActions = () => {
   const username = useCurrentUsername();
   const canDelete = useCanEditContent();
   const dynamics = useDynamicsPanel();
-  const editor = useSongEditorKind();
+  const editor = useEditorName();
+  const [picker, setPicker] = useState(false);
   const audience = useAudience();
   const deleteDialog = useRef<HTMLDialogElement>(null);
   /** Яке підменю розгорнуте: «Показ» чи ще й «Від іншого користувача» в ньому. */
@@ -56,12 +57,14 @@ export const SongActions = () => {
         >
           <EllipsisHorizontalIcon className="size-7" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="left" align="start" className="min-w-52">
-          {EDITORS.filter((e) => e.kind !== editor).map((e) => (
-            <DropdownMenuItem key={e.kind} onSelect={() => chooseSongEditor(e.kind)}>
-              {e.label}
-            </DropdownMenuItem>
-          ))}
+        <DropdownMenuContent side="bottom" align="end" className="min-w-56">
+          {/* Шторка — після того, як меню закрилось: інакше воно забирає фокус і дотики назад собі. */}
+          <DropdownMenuItem onSelect={() => setTimeout(() => setPicker(true))}>
+            <editor.Icon className="text-[#1e3a8a]" />
+            <span className="flex-1">Редактор</span>
+            <span className="max-w-28 truncate text-muted-foreground">{editor.name}</span>
+            <ChevronRight />
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem checked={dynamics} onCheckedChange={(on) => setDynamicsPanel(!!on)}>
             Динаміка
@@ -101,16 +104,10 @@ export const SongActions = () => {
       </DropdownMenu>
       {/* Поза кнопкою: інакше діалог успадкував би її стилі тексту. */}
       {canDelete && <DeleteSongDialog dialogRef={deleteDialog} />}
+      <EditorPicker open={picker} onOpenChange={setPicker} />
     </>
   );
 };
-
-/** Редактори пісні в «⋯» — у меню ті, яких зараз не видно. */
-const EDITORS: {kind: SongEditorKind; label: string}[] = [
-  {kind: "horizontal", label: "Відкрити горизонтальний редактор"},
-  {kind: "vertical", label: "Відкрити вертикальний редактор"},
-  {kind: "akim", label: "Відкрити редактор для Акіма"},
-];
 
 /** Пункт, що розгортає підменю під собою; меню при цьому лишається відкритим. */
 const Unfold = ({open, onToggle, children}: {open: boolean; onToggle: () => void; children: React.ReactNode}) => (

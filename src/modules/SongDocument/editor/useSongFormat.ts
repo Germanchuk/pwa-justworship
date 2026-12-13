@@ -12,15 +12,16 @@
  *   (`strip/StripSong`, `SONG-120`).
  * - `tablet` — решта (планшет): редактор Slate з усіма доріжками.
  *
- * Редактор можна вибрати й руками з «⋯» (`SONG-124`), хоч би як стоїть
- * екран, — лише для цієї пісні: вибір живе, поки відкритий її редактор
- * (`SongEditor` скидає його, коли зникає). Вибір міняє лише те, ЯКИЙ
- * редактор; яким із двох його видів показати, вирішують ті самі правила
- * екрана: горизонтальний — миша чи дотик (`desktop` / `landscape`),
+ * Редактор можна вибрати й руками: «⋯» → «Редактор» (`SONG-124`), хоч би як
+ * стоїть екран. Вибір — для цієї пісні, і пристрій його пам'ятає
+ * (`rememberSongEditor`): пісня знову відкривається в ньому. Вибір міняє лише
+ * те, ЯКИЙ редактор; яким із двох його видів показати, вирішують ті самі
+ * правила екрана: горизонтальний — миша чи дотик (`desktop` / `landscape`),
  * вертикальний — вузьке вікно чи ні (`phone` / `tablet`).
  *
- * - `akim` — **редактор для Акіма** (`SONG-135`): лише з «⋯», за екраном не
- *   вибирається ніколи. Завжди вертикальний, один вигляд на будь-якому екрані.
+ * - `akim` — **редактор доріжки табів** (`SONG-135`): лише з вибору, за
+ *   екраном не вибирається ніколи. Завжди вертикальний, один вигляд на
+ *   будь-якому екрані. Разом з ним вибирається й доріжка табів (`chosenLane`).
  */
 import { useSyncExternalStore } from "react";
 
@@ -36,13 +37,62 @@ const DESKTOP = "(hover: hover) and (pointer: fine)";
 const media = (query: string) => (typeof window === "undefined" ? null : window.matchMedia(query));
 
 let chosen: SongEditorKind | null = null;
+/** Доріжка табів редактора `akim`; `null` — перша в пісні. */
+let chosenLane: string | null = null;
+/** Ключ пам'яті відкритої пісні (`rememberSongEditor`). */
+let memoryKey: string | null = null;
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((fn) => fn());
 
-/** Вибрати редактор руками; `null` — знову за екраном. */
-export function chooseSongEditor(next: SongEditorKind | null) {
-  if (next === chosen) return;
+const KINDS: readonly SongEditorKind[] = ["horizontal", "vertical", "akim"];
+
+/** Вибрати редактор руками (для `akim` — ще й доріжку табів); `null` — знову за екраном. Пристрій пам'ятає вибір для цієї пісні. */
+export function chooseSongEditor(next: SongEditorKind | null, lane: string | null = null) {
+  const nextLane = next === "akim" ? lane : null;
+  if (next === chosen && nextLane === chosenLane) return;
   chosen = next;
-  listeners.forEach((fn) => fn());
+  chosenLane = nextLane;
+  if (memoryKey) {
+    try {
+      if (next) localStorage.setItem(memoryKey, JSON.stringify({ kind: next, lane: nextLane }));
+      else localStorage.removeItem(memoryKey);
+    } catch {
+      // приватний режим / заборонене сховище — вибір просто не переживе сесію
+    }
+  }
+  notify();
+}
+
+/** Що пристрій пам'ятає для пісні `songId`; зіпсоване чи чуже — як нічого. */
+function recall(songId: string | number): { kind: SongEditorKind | null; lane: string | null } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`songEditor:${songId}`) ?? "null") as { kind?: unknown; lane?: unknown } | null;
+    const kind = KINDS.find((k) => k === raw?.kind) ?? null;
+    return { kind, lane: kind === "akim" && typeof raw?.lane === "string" ? raw.lane : null };
+  } catch {
+    return { kind: null, lane: null };
+  }
+}
+
+/**
+ * Пісня `songId` відкрилась — повернути вибраний для неї редактор. `quiet` —
+ * під час рендера, до підписників (без сповіщення). Повертає «пісню
+ * закрили»: далі знову за екраном, пам'ять лишається.
+ */
+export function rememberSongEditor(songId: string | number, quiet = false): () => void {
+  const key = `songEditor:${songId}`;
+  memoryKey = key;
+  const { kind, lane } = recall(songId);
+  chosen = kind;
+  chosenLane = lane;
+  if (!quiet) notify();
+  return () => {
+    if (memoryKey !== key) return;
+    memoryKey = null;
+    chosen = null;
+    chosenLane = null;
+    notify();
+  };
 }
 
 const kindOf = (format: SongFormat): SongEditorKind =>
@@ -76,3 +126,6 @@ export const useSongFormat = () => useSyncExternalStore(subscribe, formatNow);
 
 /** Який редактор зараз показано — для перемикача в «⋯». */
 export const useSongEditorKind = () => kindOf(useSongFormat());
+
+/** Доріжка табів, вибрана для редактора `akim`; `null` — перша в пісні. */
+export const useChosenTabLane = () => useSyncExternalStore(subscribe, () => chosenLane);

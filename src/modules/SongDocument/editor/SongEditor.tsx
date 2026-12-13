@@ -36,7 +36,7 @@ import { useDynamicsPanel } from "./dynamics/panel";
 import { useStroke, type Brush } from "./dynamics/useStroke";
 import { Leaf, NOTE_KEY } from "./elements/Leaf";
 import { renderElement } from "./elements/renderElement";
-import { SongHeader } from "./header/SongHeader";
+import { SongTopBar } from "./header/SongTopBar";
 import { LostNotes } from "./notes/LostNotes";
 import { NotesTools } from "./notes/NotesTools";
 import { Transport } from "./playback/Transport";
@@ -45,7 +45,7 @@ import { useDocVersion, useLinesDoc } from "./useLinesDoc";
 import { useSongSession } from "./useSongSession";
 import { StripSong } from "./strip/StripSong";
 import { AkimSong } from "./akim/AkimSong";
-import { chooseSongEditor, useSongFormat } from "./useSongFormat";
+import { rememberSongEditor, useSongFormat } from "./useSongFormat";
 // Вигляд записничка — спільний зі статичним показом (зібрання), що ще на
 // старому редакторі. Газетних колонок, як там, тут немає: одна колонка на всю
 // ширину, щоб влазили додані доріжки (рішення Германа 2026-10-28, поки що).
@@ -54,9 +54,11 @@ import "#modules/SingleSong/components/SlateLyricsPlayground/SlateLyricsPlaygrou
 
 export function SongEditor({ songId }: { songId: string | number }) {
   const { song, synced } = useLinesDoc(songId);
+  // Вибраний руками редактор пристрій пам'ятає для цієї пісні (`SONG-124`): одразу, ще до першого
+  // показу (інакше мигнув би редактор за екраном); вийшли — для інших пісень знову за екраном.
+  useState(() => rememberSongEditor(songId, true));
+  useEffect(() => rememberSongEditor(songId), [songId]);
   const format = useSongFormat();
-  // Вибраний руками редактор — лише для цієї пісні (`SONG-124`): вийшли чи перейшли на іншу — знову за екраном.
-  useEffect(() => () => chooseSongEditor(null), []);
   const status = useConnectionStatus();
   if (status === "error") {
     return (
@@ -76,9 +78,9 @@ export function SongEditor({ songId }: { songId: string | number }) {
 }
 
 /**
- * Вертикальний редактор — лише текст: слова, акорди, структурні примітки
- * (ADR-0013); додані доріжки — у смузі. `simple` — телефон стоячи: ще й без
- * програвання (`SONG-97`).
+ * Вертикальний редактор — «Аркуш» — лише текст: слова, акорди, структурні
+ * примітки (ADR-0013); додані доріжки — у смузі. `simple` — телефон стоячи: ще
+ * й без програвання (`SONG-97`).
  */
 function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const me = useCurrentUsername() ?? null;
@@ -191,7 +193,8 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   return (
     <Ctx.Provider value={ctx}>
       <div data-song-editor className="relative">
-        <SongHeader song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} />
+        {/* Шапка — як у кожного редактора, крім смуги (`SONG-151`); на всю ширину, поверх відступів сторінки. */}
+        <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} editor="Аркуш" className="-mx-2 -mt-2 mb-3" />
         <LostNotes song={song} notes={notes} />
         <Slate
           editor={view}
