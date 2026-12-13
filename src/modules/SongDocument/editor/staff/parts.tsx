@@ -1,14 +1,15 @@
 /**
- * Знаки, спільні для станів табів і ударних: сітка такту (лінії й долі),
- * ребра й прапорці ритму, знак повтору, паузи. Кожен стан дає їм свою
- * геометрію (де лінії, куди штилі).
+ * Знаки тактів редакторів доріжок: сітка такту табів (лінії й долі), ребра й
+ * прапорці ритму, паузи — табів (і значки клавіатури), знак повтору — і табів,
+ * і сітки ударних (`DrumGrid`). Такт дає їм свою геометрію (де стан, куди
+ * штилі).
  */
 import type { CSSProperties } from "react";
 import type { RhythmNote } from "../../model";
 import { GRID_LINE, GRID_STEP, GUT, INK, SHADE, shadedParts, w, x } from "./shared";
 
 /**
- * Сітка такту (`SONG-154`), завжди — і в правці, і в читанні: бліді лінії на
+ * Сітка такту табів (`SONG-154`), завжди — і в правці, і в читанні: бліді лінії на
  * кожну 1/32 від початку такту (на краях — риски такту) і кожна друга доля
  * тонованим фоном, щоб око ловило, де в такті нота. `top`/`height` — стан;
  * фон виходить за крайні лінії на `BLEED`, щоб підкладки ладів на них не
@@ -51,11 +52,11 @@ const BLEED = 7;
 const beam: CSSProperties = { height: 3, background: INK };
 
 /**
- * Ребра груп і прапорці окремих нот такту: `dx` — зсув штиля від початку часу
- * ноти, `beamY(k)` — верх k-го ребра (з 1); `up` — штилі вгору, прапорці
- * звисають униз від верху штиля, інакше — йдуть угору від низу.
+ * Ребра груп і прапорці окремих нот такту (штилі вниз, прапорці йдуть угору
+ * від низу штиля): `dx` — зсув штиля від початку часу ноти, `beamY(k)` — верх
+ * k-го ребра (з 1).
  */
-export function Beams({ notes, groups, ticks, dx, beamY, up }: { notes: RhythmNote[]; groups: number[][]; ticks: number; dx: number; beamY: (k: number) => number; up: boolean }) {
+export function Beams({ notes, groups, ticks, dx, beamY }: { notes: RhythmNote[]; groups: number[][]; ticks: number; dx: number; beamY: (k: number) => number }) {
   const beamsAt = (k: number) => {
     const out: { from: number; to?: number; side?: -1 | 1 }[] = [];
     groups.forEach((g) => {
@@ -94,7 +95,7 @@ export function Beams({ notes, groups, ticks, dx, beamY, up }: { notes: RhythmNo
             <div
               key={`f${notes[i].time}-${k}`}
               className="absolute origin-left"
-              style={{ ...beam, height: 2, width: 8, left: x(notes[i].time, ticks, dx), top: beamY(k + 1), transform: `rotate(${up ? 35 : -35}deg)` }}
+              style={{ ...beam, height: 2, width: 8, left: x(notes[i].time, ticks, dx), top: beamY(k + 1), transform: "rotate(-35deg)" }}
             />
           )),
         )}
@@ -118,24 +119,27 @@ export function RepeatSign({ side, top, height, dots }: { side: "start" | "end";
 
 /**
  * Пауза класичним знаком (`SONG-149`) у полі 16×28 з серединою на 14: ціла —
- * брусок під лінією на висоті `wholeY`, половинна — на лінії `halfY` (на стані
- * табів — струни G і D, на п'ятилінійному — четверта й середня лінії), чверть —
- * злам, коротші — прапорці (восьма — один); крапка — праворуч. `ledger` —
- * намалювати й ту лінію (значок на клавіатурі, де стану немає).
+ * брусок під лінією на висоті 7, половинна — на лінії 21 (на стані табів —
+ * струни G і D), чверть — злам, коротші — прапорці (восьма — один); крапка —
+ * праворуч. `ledger` — намалювати й ту лінію (значок на клавіатурі, де стану
+ * немає).
  */
-export function RestGlyph({ base, dotted, ledger, wholeY = 7, halfY = 21 }: { base: number; dotted: boolean; ledger?: boolean; wholeY?: number; halfY?: number }) {
+export function RestGlyph({ base, dotted, ledger }: { base: number; dotted: boolean; ledger?: boolean }) {
   const flags = base >= 96 ? 0 : Math.min(3, Math.round(Math.log2(96 / base)));
   return (
     <svg viewBox="0 0 16 28" width={16} height={28} className="block overflow-visible" fill={INK} stroke="none" aria-hidden>
-      {base >= 384 && <rect x={3} y={wholeY} width={9} height={4.5} />}
-      {base >= 192 && base < 384 && <rect x={3} y={halfY - 4.5} width={9} height={4.5} />}
-      {ledger && base >= 192 && <line x1={0.5} x2={14.5} y1={base >= 384 ? wholeY : halfY} y2={base >= 384 ? wholeY : halfY} stroke={INK} strokeWidth={1.2} />}
+      {base >= 384 && <rect x={3} y={WHOLE_Y} width={9} height={4.5} />}
+      {base >= 192 && base < 384 && <rect x={3} y={HALF_Y - 4.5} width={9} height={4.5} />}
+      {ledger && base >= 192 && <line x1={0.5} x2={14.5} y1={base >= 384 ? WHOLE_Y : HALF_Y} y2={base >= 384 ? WHOLE_Y : HALF_Y} stroke={INK} strokeWidth={1.2} />}
       {base === 96 && <path d="M5.5 4 L10.2 9.6 L6.2 14 L10.6 19.2 Q4.6 17 7.6 24.5" fill="none" stroke={INK} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" />}
       {flags > 0 && <FlagRest flags={flags} />}
       {dotted && <circle cx={14.5} cy={base >= 192 ? 12 : 11} r={1.4} />}
     </svg>
   );
 }
+
+/** Висоти паузи в полі знака: ціла — під лінією 7, половинна — на лінії 21. */
+const [WHOLE_Y, HALF_Y] = [7, 21];
 
 /** Пауза з прапорцями: косий штиль, на ньому — кульки з гачками; посередині поля. */
 function FlagRest({ flags }: { flags: number }) {

@@ -29,6 +29,7 @@ import {
   tapNote,
   timedCells,
   toggleTabEffect,
+  toggleHit,
   toggleRepeat,
   writeRange,
   writeRest,
@@ -421,7 +422,7 @@ describe("паузи", () => {
   });
 });
 
-describe("кахон на стані (редактор ударних)", () => {
+describe("кахон сіткою кроків (редактор ударних)", () => {
   function withCajon() {
     const net = makePair([{ chords: "| C | G |", words: "Ти святий" }]);
     let lane = "";
@@ -429,7 +430,7 @@ describe("кахон на стані (редактор ударних)", () => {
     const line = (song = net.A) => layout(song)[0].line;
     const slot = (song = net.A) => line(song).get(lane) as Y.Map<unknown>;
     const cols = (song = net.B) => staffColumns("cajon", slot(song), TS, lineTicks(line(song), TS));
-    const hit = (time: number, row: number, length: number) => change(net.A, () => tapNote(staffSlotForWrite("cajon", line(), lane), TS, time, row, "o", length));
+    const hit = (time: number, row: number) => change(net.A, () => toggleHit("cajon", staffSlotForWrite("cajon", line(), lane), TS, time, row, GRID_STEP));
     return { net, lane, line, slot, cols, hit };
   }
 
@@ -438,26 +439,37 @@ describe("кахон на стані (редактор ударних)", () => {
     expect(["lengths", "repeats", "rests", "effects"].map((name) => slot().get(name) instanceof Y.Map)).toEqual([true, true, true, false]);
   });
 
-  it("удар — «o» на лінії удару, як у смузі; удари разом — колонка з однією тривалістю; той самий ще раз — стертий", () => {
+  it("удар — «o» на лінії удару, як у смузі, без тривалості; той самий пад ще раз — стертий", () => {
     const { hit, cols, slot, net } = withCajon();
-    hit(0, 0, 96); // B — бас
-    hit(0, 2, 48); // H — хет, тривалість колонки — восьма
-    hit(96, 1, 96); // T — тон
+    hit(0, 0); // B — бас
+    hit(0, 2); // H — хет
+    hit(108, 1); // T — тон, на дев'ятій 1/32
     expect(cols().map((c) => [c.time, c.length, c.notes.map((n) => [n.line, n.value])])).toEqual([
-      [0, 48, [[0, "o"], [2, "o"]]],
-      [96, 96, [[1, "o"]]],
+      [0, undefined, [[0, "o"], [2, "o"]]],
+      [108, undefined, [[1, "o"]]],
     ]);
     // Клітинка — як у смузі: «такт.тік/лінія» → «o».
-    expect((slot(net.B).get("cells") as Y.Map<string>).toJSON()).toEqual({ "1.1/1": "o", "1.1/3": "o", "1.97/2": "o" });
-    hit(0, 2, 48);
+    expect((slot(net.B).get("cells") as Y.Map<string>).toJSON()).toEqual({ "1.1/1": "o", "1.1/3": "o", "1.109/2": "o" });
+    expect((slot(net.B).get("lengths") as Y.Map<number>).size).toBe(0);
+    hit(0, 2);
     expect(cols()[0].notes.map((n) => n.line)).toEqual([0]);
+  });
+
+  it("удар не на початку клітинки (тріоль до 2.16) — у своїй клітинці: пад його стирає, а не ставить другий; пауза клітинки — геть", () => {
+    const { hit, cols, line, lane, net } = withCajon();
+    change(net.A, () => tapNote(staffSlotForWrite("cajon", line(), lane), TS, 32, 0, "o", 32)); // бас тріоллю на 32-му тіку — клітинка 24..36
+    change(net.A, () => writeRest(staffSlotForWrite("cajon", line(), lane), TS, 48, 48));
+    hit(24, 0);
+    expect(cols().map((c) => [c.time, c.rest ?? false])).toEqual([[48, true]]);
+    hit(48, 3); // M — том на місце паузи
+    expect(cols().map((c) => [c.time, c.rest ?? false, c.notes.map((n) => n.line)])).toEqual([[48, false, [3]]]);
   });
 
   it("звучить кахоном: удари колонки — удари програвача", () => {
     const { hit, net } = withCajon();
-    hit(0, 0, 96);
-    hit(96, 1, 96);
-    hit(96, 2, 96);
+    hit(0, 0);
+    hit(96, 1);
+    hit(96, 2);
     expect(linePlan(net.B, 0, [])!.hits.map((h) => [h.tick, h.kind === "cajon" ? h.hit : h.kind])).toEqual([
       [0, "B"],
       [96, "T"],
@@ -470,7 +482,7 @@ describe("кахон на стані (редактор ударних)", () => {
     change(net.A, () => (slot().get("cells") as Y.Map<string>).set("1.1/7", "o")); // сміття — сьомої лінії в кахона немає
     expect(cols().map((c) => c.time)).toEqual([]);
     change(net.A, () => (slot().get("cells") as Y.Map<string>).set("1.97", "T")); // кахон до 2026-10-22: одна лінія, значення — удар
-    hit(192, 0, 96);
+    hit(192, 0);
     expect(cols().map((c) => [c.time, c.notes.map((n) => n.line)])).toEqual([
       [96, [1]],
       [192, [0]],
@@ -479,7 +491,7 @@ describe("кахон на стані (редактор ударних)", () => {
 
   it("копія такту кахона пам'ятає вид — вставляється в кахон", () => {
     const { hit, net, line, lane, cols } = withCajon();
-    hit(0, 0, 96);
+    hit(0, 0);
     const clip = readRange("cajon", line().get(lane), TS, 0, 384);
     expect(clip.kind).toBe("cajon");
     change(net.A, () => writeRange(staffSlotForWrite("cajon", line(), lane), TS, 384, 384, clip));

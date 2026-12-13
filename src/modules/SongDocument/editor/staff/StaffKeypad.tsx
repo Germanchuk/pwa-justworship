@@ -6,10 +6,10 @@
  *
  *   введення:                             функції:
  *   таби — шість рядів ладів (`TabFrets`)  Копіювати · Вставити · Очистити · Повторити
- *   ударні — пади ударів (`DrumPads`)      такт        такт       такт       попередній
- *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵             (таби) бенд  реліз  вібрато  |:  :|
+ *   ударні — великі пади (`DrumPads`)      такт        такт       такт       попередній
+ *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵  (лише таби)  (таби) бенд  реліз  вібрато  |:  :|
  *                                         (таби) P.M.  /  \    ударні — лише |:  :|
- *   ⌄  ≡  ↶  𝄾  DEL  ←  →                 ← сховати, панель, скасувати, пауза, стерти колонку, курсор
+ *   ⌄  ≡  ↶  𝄾  DEL  ←  →                 ← сховати, панель, скасувати, пауза (лише таби), стерти колонку, курсор
  *
  * Виділені такти (`SONG-147`) — дії з ними замість такту курсора; вставка
  * поверх нот перепитує тут же, у панелі (`SONG-148`).
@@ -75,14 +75,12 @@ type Props = {
   inputPx: number;
   open: boolean;
   setOpen: (open: boolean) => void;
-  dur: number;
-  onDur: (ticks: number) => void;
+  /** Тривалості й пауза (`SONG-149`) — лише в табів: в ударних (ваншоти) ряду тривалостей і кнопки паузи немає. */
+  durations?: { dur: number; onDur: (ticks: number) => void; onRest: () => void };
   /** Курсор є — пауза й DEL доступні. */
   picked: boolean;
   /** У колонці курсора щось є — DEL є що стерти. */
   filled: boolean;
-  /** Пауза вибраної тривалості в колонку курсора (`SONG-149`). */
-  onRest: () => void;
   onDel: () => void;
   onLeft: () => void;
   onRight: () => void;
@@ -90,33 +88,35 @@ type Props = {
   tools: StaffTools;
 };
 
-export function StaffKeypad({ label, input, inputPx, open, setOpen, dur, onDur, picked, filled, onRest, onDel, onLeft, onRight, onUndo, tools }: Props) {
+export function StaffKeypad({ label, input, inputPx, open, setOpen, durations, picked, filled, onDel, onLeft, onRight, onUndo, tools }: Props) {
   const [panel, setPanel] = useState<"input" | "tools">("input");
   return (
     <div className="shrink-0 border-t border-stone-300" style={{ background: PAD_BG, paddingBottom: "env(safe-area-inset-bottom)" }} aria-label={label}>
       {open && panel === "input" && (
         <>
           {input}
-          <div className="flex border-t border-stone-300/70 px-1" role="radiogroup" aria-label="Тривалість ноти">
-            {DURATIONS.map(({ ticks, name }) => (
-              <button
-                key={ticks}
-                type="button"
-                role="radio"
-                aria-checked={dur === ticks}
-                aria-label={name}
-                title={name}
-                onClick={() => onDur(ticks)}
-                className="flex h-11 min-w-0 flex-1 touch-manipulation items-center justify-center rounded-md"
-                style={{ background: dur === ticks ? CURSOR : undefined }}
-              >
-                <NoteIcon ticks={ticks} />
-              </button>
-            ))}
-          </div>
+          {durations && (
+            <div className="flex border-t border-stone-300/70 px-1" role="radiogroup" aria-label="Тривалість ноти">
+              {DURATIONS.map(({ ticks, name }) => (
+                <button
+                  key={ticks}
+                  type="button"
+                  role="radio"
+                  aria-checked={durations.dur === ticks}
+                  aria-label={name}
+                  title={name}
+                  onClick={() => durations.onDur(ticks)}
+                  className="flex h-11 min-w-0 flex-1 touch-manipulation items-center justify-center rounded-md"
+                  style={{ background: durations.dur === ticks ? CURSOR : undefined }}
+                >
+                  <NoteIcon ticks={ticks} />
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
-      {open && panel === "tools" && <ToolsPanel tools={tools} height={inputPx + DURATIONS_PX} />}
+      {open && panel === "tools" && <ToolsPanel tools={tools} height={inputPx + (durations ? DURATIONS_PX : 0)} />}
       <div className="flex items-center gap-1 border-t border-stone-300/70 px-1">
         <button type="button" className={ACTION} onClick={() => setOpen(!open)} aria-label={open ? "Сховати клавіатуру" : "Показати клавіатуру"}>
           {open ? <ChevronDown className="size-6" /> : <ChevronUp className="size-6" />}
@@ -135,9 +135,11 @@ export function StaffKeypad({ label, input, inputPx, open, setOpen, dur, onDur, 
         <button type="button" className={ACTION} onClick={onUndo} aria-label="Скасувати" title="Скасувати">
           <Undo2 className="size-5" />
         </button>
-        <button type="button" className={ACTION} disabled={!picked} onClick={onRest} aria-label="Пауза" title="Пауза вибраної тривалості">
-          <RestIcon ticks={dur} />
-        </button>
+        {durations && (
+          <button type="button" className={ACTION} disabled={!picked} onClick={durations.onRest} aria-label="Пауза" title="Пауза вибраної тривалості">
+            <RestIcon ticks={durations.dur} />
+          </button>
+        )}
         <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!picked || !filled} onClick={onDel} aria-label="Стерти колонку">
           DEL
         </button>

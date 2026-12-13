@@ -13,7 +13,8 @@
  *     lengths: Y.Map  «такт.тік/лінія» → тіки
  *
  * Нота без тривалості (поставлена в смузі) — ваншот: на екрані вона триває до
- * наступної ноти чи кінця такту. Тривалість без ноти (ноту стерла смуга, що про
+ * наступної ноти чи кінця такту. Удари ударних тривалості не мають зовсім
+ * (`toggleHit`, ADR-0019). Тривалість без ноти (ноту стерла смуга, що про
  * `lengths` не знає) нічого не значить.
  *
  * **Колонка** — усі ноти на одному тіку такту (акорд, удари разом). Тривалість у
@@ -46,7 +47,7 @@ import { rowsOf, scaleOf, staleCajon, staleGrid, stepsPerBeat, TICKS, timedCells
 import { newSlot } from "./lanes";
 import type { Line } from "./song";
 
-/** Доріжки, що правляться на нотному стані: таби — свій стан, кахон — стан ударних. */
+/** Доріжки редактора доріжок: таби — на нотному стані, кахон — сіткою кроків (ADR-0019). */
 export type StaffKind = "tab" | "cajon";
 export const isStaffKind = (kind: string): kind is StaffKind => kind === "tab" || kind === "cajon";
 
@@ -191,6 +192,23 @@ export function tapNote(slot: Y.Map<unknown>, timeSignature: string, time: numbe
   dropRest(slot, perBar, time);
   const lengths = lengthsOf(slot);
   columnKeys(slot, perBar, time).forEach((k) => lengths.set(k, length));
+}
+
+/**
+ * Удар ударних (`SONG-158`) на лінію `line` у клітинку `[time, time + step)`
+ * сітки кроків: є в ній удар цієї лінії (хай і не на її початку — тріоль чи
+ * інша сітка смуги) — стерти; немає — удар «o» на початок клітинки, без
+ * тривалості: ударні — ваншоти. Пауза клітинки — геть. Слот —
+ * `staffSlotForWrite`. Викликати в транзакції.
+ */
+export function toggleHit(kind: StaffKind, slot: Y.Map<unknown>, timeSignature: string, time: number, line: number, step: number) {
+  if (Number(slot.get("grid")) !== TICKS) throw new Error("staff: слот не на сітці запису");
+  const perBar = staffBarTicks(timeSignature);
+  const inCell = staffColumns(kind, slot, timeSignature, time + step).filter((c) => c.time >= time);
+  const there = inCell.flatMap((c) => c.notes.filter((n) => n.line === line).map((n) => n.key));
+  if (there.length) return dropNotes(slot, there);
+  cellsOf(slot).set(noteKey(perBar, time, line), "o");
+  inCell.forEach((c) => dropRest(slot, perBar, c.time));
 }
 
 /** Стерти колонку `time` — усі лінії чи паузу. Викликати в транзакції. */

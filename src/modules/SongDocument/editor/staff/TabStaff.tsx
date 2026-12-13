@@ -151,7 +151,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           </div>
         ),
       )}
-      <Beams notes={notes} groups={groups} ticks={ticks} dx={HALF} beamY={beamY} up={false} />
+      <Beams notes={notes} groups={groups} ticks={ticks} dx={HALF} beamY={beamY} />
       {tupletMarks(notes, groups).map(({ from, to, n }) => (
         <span
           key={`t${from}`}
