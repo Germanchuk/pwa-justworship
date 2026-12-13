@@ -41,7 +41,6 @@ import {
   clipFits,
   durOf,
   EIGHTH_TICKS,
-  KIND_NAMES,
   layout,
   lengthAt,
   lengthShort,
@@ -370,7 +369,7 @@ export function StaffSong({ song }: { song: Song }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
       {/* Шапка — завжди згори, поза прокруткою (Герман 2026-12-13), та сама, що в Аркуші (`SONG-151`). */}
-      <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} editor={lane?.name || KIND_NAMES[kind]} className="mx-auto w-full max-w-xl shrink-0" />
+      <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} className="mx-auto w-full max-w-xl shrink-0" />
       {/* ↻ ▶ — плитками під шапкою справа (`SONG-150`): місце нульової висоти, плитки висять над піснею. */}
       {lane && (
         <div className="relative z-30 mx-auto h-0 w-full max-w-xl shrink-0">

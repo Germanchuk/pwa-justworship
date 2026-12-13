@@ -194,7 +194,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     <Ctx.Provider value={ctx}>
       <div data-song-editor className="relative">
         {/* Шапка — як у кожного редактора, крім смуги (`SONG-151`); на всю ширину, поверх відступів сторінки. */}
-        <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} editor="Аркуш" className="-mx-2 -mt-2 mb-3" />
+        <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} className="-mx-2 -mt-2 mb-3" />
         <LostNotes song={song} notes={notes} />
         <Slate
           editor={view}

@@ -3,7 +3,7 @@
  * `SONG-151`):
  *
  *   [←] [Назва пісні ⌄]          [⋯] [📖|✏️]
- *        Аркуш · Таби · Акім …   ← у якому редакторі ти зараз
+ *        4/4 · 72 BPM · Am · капо 2   ← розмір, темп, тональність, капо (якщо діє)
  *
  * Назва відкриває деталі пісні — назву, темп, розмір, тональність, капо, показ
  * (`SongHeader`), як у смузі. Редактор міняють у «⋯» → «Редактор». Кнопки
@@ -18,7 +18,7 @@ import { barSpot } from "#layout/BottomBar/path";
 import { useSetSongMode, useSongMode, type SongMode } from "#modules/SingleSong/mode";
 import { useConnectionIndicator } from "#modules/SingleSong/components/ConnectionStatus/useConnectionIndicator";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
-import { readMeta, type Song } from "../../model";
+import { readCapo, readMeta, type Song } from "../../model";
 import { STRIP_BUTTON } from "../strip/StripTransport";
 import { SongHeader } from "./SongHeader";
 
@@ -38,14 +38,20 @@ type Props = {
   capoApplies: boolean;
   /** Вузьке вікно: у деталях лише перемикачі слів і акордів (`SONG-97`). */
   simple?: boolean;
-  /** Редактор, у якому пісня зараз: «Аркуш», «Таби · Акім». */
-  editor: string;
   className?: string;
 };
 
-export function SongTopBar({ song, me, canEdit, capoApplies, simple, editor, className }: Props) {
+export function SongTopBar({ song, me, canEdit, capoApplies, simple, className }: Props) {
   const [open, setOpen] = useState(false);
-  const name = readMeta(song.doc).name;
+  const meta = readMeta(song.doc);
+  const capo = me ? readCapo(song.doc, me) : null;
+  // Під назвою — розмір, темп, тональність і капо, якщо воно зараз діє (як «З капою» в деталях).
+  const facts = [
+    meta.timeSignature,
+    meta.bpm > 0 && `${meta.bpm} BPM`,
+    meta.key.replace("sharp", "#"),
+    capo && capo.fret > 0 && !capo.off && capoApplies && `капо ${capo.fret}`,
+  ].filter(Boolean);
   return (
     <header
       data-song-top-bar=""
@@ -64,10 +70,12 @@ export function SongTopBar({ song, me, canEdit, capoApplies, simple, editor, cla
           title="Про пісню: темп, розмір, тональність, капо, показ"
         >
           <span className="flex max-w-full min-w-0 items-center gap-1">
-            <span className="truncate text-base leading-5 font-bold text-[#1e3a8a]">{name || "Без назви"}</span>
+            <span className="truncate text-base leading-5 font-bold text-[#1e3a8a]">{meta.name || "Без назви"}</span>
             <ChevronDown className={cn("size-4 shrink-0 text-stone-500 transition-transform", open && "rotate-180")} />
           </span>
-          <span className="max-w-full truncate text-xs leading-4 font-semibold text-stone-500">{editor}</span>
+          <span data-song-facts="" className="max-w-full truncate text-xs leading-4 font-semibold text-stone-500">
+            {facts.join(" · ")}
+          </span>
         </button>
         <SongActions />
         <ModeToggle />
