@@ -1,0 +1,110 @@
+/**
+ * Спільне для редакторів доріжок на нотному стані (таби, ударні), що не
+ * компонент (швидке оновлення Vite хоче в файлах компонентів лише компоненти):
+ * геометрія такту, кольори, довгий тап, яку доріжку правити, слова.
+ */
+import { useRef, type PointerEvent } from "react";
+import * as Y from "yjs";
+import { allLanes, barRhythm, isStaffKind, songLanes, type LaneDef, type StaffKind } from "../../model";
+
+/** Такт: поле назв ліній ліворуч, відступи всередині такту, зсув знака від початку його часу. */
+export const GUT = 18;
+export const PAD = 8;
+export const HALF = 9;
+
+/** Лівий край часу `t` (від початку такту) серед `ticks` тіків такту — `calc` від ширини такту. */
+export const x = (t: number, ticks: number, plus = 0) => `calc(${GUT + PAD + plus}px + (100% - ${GUT + 2 * PAD}px) * ${t / ticks})`;
+/** Ширина проміжку `dt` тіків. */
+export const w = (dt: number, ticks: number) => `calc((100% - ${GUT + 2 * PAD}px) * ${dt / ticks})`;
+/** Голка програвання на тіку `t` такту з `ticks` тіків — там, де стоять знаки нот. */
+export const needleLeft = (t: number, ticks: number) => x(t, ticks, HALF);
+/** Ширина такту: неповний останній — своєю часткою. */
+export const barWidth = (ticks: number, perBar: number) => (ticks < perBar ? `calc(${GUT}px + (100% - ${GUT}px) * ${ticks / perBar})` : "100%");
+
+export const PAPER = "#f8f5eb";
+export const INK = "#292524";
+/** Курсор — як на скріні Германа: помаранчевий стовпчик. */
+export const CURSOR = "#f3b443";
+/** Вибрана нота (струна табів) у курсорі — темніша. */
+export const PICK = "#de8f14";
+/** Виділений такт — блакитний. */
+export const SELECTED = "rgba(59, 130, 246, 0.16)";
+/** Бліді лінії вибраної тривалості (`SONG-154`). */
+export const GRID_LINE = "rgba(120, 113, 108, 0.14)";
+
+/** Тап у межах стількох px від знака — це його колонка. */
+export const HIT_PX = 13;
+/** Довгий тап — стільки мс без руху (рух далі за `SLOP_PX` — це прокрутка). */
+const LONG_MS = 450;
+const SLOP_PX = 8;
+
+/**
+ * Довгий тап по такту — `onLong` (виділити такт, `SONG-147`); рух далі за 8 px —
+ * прокрутка, не тап. `fired()` у звичайному кліку каже, що це був довгий тап
+ * (і забуває його): тоді клік нічого не робить.
+ */
+export function useLongPress(onLong: (() => void) | undefined) {
+  const press = useRef<{ x: number; y: number; timer: number; fired: boolean } | null>(null);
+  const cancel = () => {
+    if (press.current && !press.current.fired) {
+      clearTimeout(press.current.timer);
+      press.current = null;
+    }
+  };
+  return {
+    handlers: {
+      onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+        if (!onLong || e.button !== 0) return;
+        if (press.current && !press.current.fired) clearTimeout(press.current.timer);
+        const p = { x: e.clientX, y: e.clientY, timer: 0, fired: false };
+        p.timer = window.setTimeout(() => {
+          p.fired = true;
+          onLong();
+          if ("vibrate" in navigator) navigator.vibrate(12);
+        }, LONG_MS);
+        press.current = p;
+      },
+      onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+        const p = press.current;
+        if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP_PX) cancel();
+      },
+      onPointerUp: cancel,
+      onPointerCancel: cancel,
+      onPointerLeave: cancel,
+      onContextMenu: (e: { preventDefault: () => void }) => onLong && e.preventDefault(),
+    },
+    fired: () => {
+      if (!press.current?.fired) return false;
+      press.current = null;
+      return true;
+    },
+  };
+}
+
+/** Де писати «3» чи «5»: під групою (над нею), у якій усі — одна тріоль чи квінтоль, чи біля окремої такої ноти. */
+export function tupletMarks(notes: ReturnType<typeof barRhythm>["notes"], groups: number[][]) {
+  const inGroup = new Set(groups.flat());
+  return [
+    ...groups.filter((g) => notes[g[0]].tuplet && g.every((i) => notes[i].tuplet === notes[g[0]].tuplet)).map((g) => ({ from: notes[g[0]].time, to: notes[g[g.length - 1]].time, n: notes[g[0]].tuplet })),
+    ...notes.filter((n, i) => n.tuplet && !n.rest && !inGroup.has(i)).map((n) => ({ from: n.time, to: n.time, n: n.tuplet })),
+  ];
+}
+
+/**
+ * Яку доріжку правити в редакторі доріжки (`SONG-136`, `SONG-155`): вибрану
+ * (`chosen`), а її прибрали чи не вибрано — першу того ж виду. Вид — вибраної
+ * доріжки (і прибраної теж); нічого не вибрано — таби, як до 2.15. Доріжки цього
+ * виду немає — `lane` порожня: перша нота її додасть.
+ */
+export function staffLane(doc: Y.Doc, chosen: string | null): { lane: LaneDef | null; kind: StaffKind } {
+  const picked = chosen ? allLanes(doc).find((l) => l.id === chosen) : undefined;
+  const kind: StaffKind = picked && isStaffKind(picked.kind) ? picked.kind : "tab";
+  const same = songLanes(doc).filter((l) => l.kind === kind);
+  return { lane: same.find((l) => l.id === chosen) ?? same[0] ?? null, kind };
+}
+
+/** «1 такт», «3 такти», «5 тактів». */
+export function barsWord(n: number) {
+  const [d, h] = [n % 10, n % 100];
+  return `${n} ${d === 1 && h !== 11 ? "такт" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "такти" : "тактів"}`;
+}

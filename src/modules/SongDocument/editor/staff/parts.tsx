@@ -1,0 +1,146 @@
+/**
+ * Знаки, спільні для станів табів і ударних: бліді лінії вибраної тривалості,
+ * ребра й прапорці ритму, знак повтору, паузи. Кожен стан дає їм свою
+ * геометрію (де лінії, куди штилі).
+ */
+import type { CSSProperties } from "react";
+import { gridPeriod, type RhythmNote } from "../../model";
+import { GRID_LINE, GUT, INK, w, x } from "./shared";
+
+/**
+ * Бліді лінії такту (`SONG-154`) — ділять такт на клітинки вибраної тривалості
+ * `dur`, там, куди стає курсор від тапу; на краях такту ліній немає. Лише в
+ * правці: поза нею тривалості не вибирають.
+ */
+export function BeatLines({ ticks, dur, top, height }: { ticks: number; dur: number; top: number; height: number }) {
+  const period = gridPeriod(dur);
+  if (period >= ticks) return null;
+  // Візерунок — з першої межі: лінія на початку кожної клітинки, а остання межа (кінець такту) за краєм.
+  return (
+    <div
+      aria-hidden
+      data-staff-grid=""
+      className="pointer-events-none absolute"
+      style={{
+        left: x(period, ticks),
+        width: w(ticks - period, ticks),
+        top,
+        height,
+        backgroundImage: `repeating-linear-gradient(to right, ${GRID_LINE} 0 1px, transparent 1px ${(100 * period) / (ticks - period)}%)`,
+      }}
+    />
+  );
+}
+
+const beam: CSSProperties = { height: 3, background: INK };
+
+/**
+ * Ребра груп і прапорці окремих нот такту: `dx` — зсув штиля від початку часу
+ * ноти, `beamY(k)` — верх k-го ребра (з 1); `up` — штилі вгору, прапорці
+ * звисають униз від верху штиля, інакше — йдуть угору від низу.
+ */
+export function Beams({ notes, groups, ticks, dx, beamY, up }: { notes: RhythmNote[]; groups: number[][]; ticks: number; dx: number; beamY: (k: number) => number; up: boolean }) {
+  const beamsAt = (k: number) => {
+    const out: { from: number; to?: number; side?: -1 | 1 }[] = [];
+    groups.forEach((g) => {
+      if (g.length === 1) return;
+      if (k === 1) return void out.push({ from: notes[g[0]].time, to: notes[g[g.length - 1]].time });
+      g.forEach((i, j) => {
+        if (notes[i].beams < k) return;
+        const right = j + 1 < g.length && notes[g[j + 1]].beams >= k;
+        const left = j > 0 && notes[g[j - 1]].beams >= k;
+        if (right) out.push({ from: notes[i].time, to: notes[g[j + 1]].time });
+        else if (!left) out.push({ from: notes[i].time, side: j === 0 ? 1 : -1 });
+      });
+    });
+    return out;
+  };
+  const maxBeams = Math.max(0, ...notes.map((n) => n.beams));
+  return (
+    <>
+      {Array.from({ length: maxBeams }, (_, i) => i + 1).flatMap((k) =>
+        beamsAt(k).map((b) => (
+          <div
+            key={`b${k}-${b.from}-${b.to ?? b.side}`}
+            className="absolute"
+            style={{
+              ...beam,
+              top: beamY(k),
+              ...(b.to !== undefined ? { left: x(b.from, ticks, dx), width: w(b.to - b.from, ticks) } : { left: x(b.from, ticks, b.side === 1 ? dx : dx - 7), width: 7 }),
+            }}
+          />
+        )),
+      )}
+      {groups
+        .filter((g) => g.length === 1)
+        .flatMap(([i]) =>
+          Array.from({ length: notes[i].beams }, (_, k) => (
+            <div
+              key={`f${notes[i].time}-${k}`}
+              className="absolute origin-left"
+              style={{ ...beam, height: 2, width: 8, left: x(notes[i].time, ticks, dx), top: beamY(k + 1), transform: `rotate(${up ? 35 : -35}deg)` }}
+            />
+          )),
+        )}
+    </>
+  );
+}
+
+/** Знак повтору на краю такту: товста й тонка риски на висоту стану, дві крапки всередину (на висотах `dots`). */
+export function RepeatSign({ side, top, height, dots }: { side: "start" | "end"; top: number; height: number; dots: readonly number[] }) {
+  const at = (px: number): CSSProperties => (side === "start" ? { left: GUT + px } : { right: px });
+  return (
+    <>
+      <div aria-hidden className="absolute" style={{ ...at(0), width: 3, top, height, background: INK }} />
+      <div aria-hidden className="absolute" style={{ ...at(4.5), width: 1, top, height, background: INK }} />
+      {dots.map((y) => (
+        <div key={y} aria-hidden className="absolute size-[4px] rounded-full" style={{ ...at(7), top: y - 2, background: INK }} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Пауза класичним знаком (`SONG-149`) у полі 16×28 з серединою на 14: ціла —
+ * брусок під лінією на висоті `wholeY`, половинна — на лінії `halfY` (на стані
+ * табів — струни G і D, на п'ятилінійному — четверта й середня лінії), чверть —
+ * злам, коротші — прапорці (восьма — один); крапка — праворуч. `ledger` —
+ * намалювати й ту лінію (значок на клавіатурі, де стану немає).
+ */
+export function RestGlyph({ base, dotted, ledger, wholeY = 7, halfY = 21 }: { base: number; dotted: boolean; ledger?: boolean; wholeY?: number; halfY?: number }) {
+  const flags = base >= 96 ? 0 : Math.min(3, Math.round(Math.log2(96 / base)));
+  return (
+    <svg viewBox="0 0 16 28" width={16} height={28} className="block overflow-visible" fill={INK} stroke="none" aria-hidden>
+      {base >= 384 && <rect x={3} y={wholeY} width={9} height={4.5} />}
+      {base >= 192 && base < 384 && <rect x={3} y={halfY - 4.5} width={9} height={4.5} />}
+      {ledger && base >= 192 && <line x1={0.5} x2={14.5} y1={base >= 384 ? wholeY : halfY} y2={base >= 384 ? wholeY : halfY} stroke={INK} strokeWidth={1.2} />}
+      {base === 96 && <path d="M5.5 4 L10.2 9.6 L6.2 14 L10.6 19.2 Q4.6 17 7.6 24.5" fill="none" stroke={INK} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" />}
+      {flags > 0 && <FlagRest flags={flags} />}
+      {dotted && <circle cx={14.5} cy={base >= 192 ? 12 : 11} r={1.4} />}
+    </svg>
+  );
+}
+
+/** Пауза з прапорцями: косий штиль, на ньому — кульки з гачками; посередині поля. */
+function FlagRest({ flags }: { flags: number }) {
+  const step = 5.5;
+  const height = step * flags + 9;
+  const top = 14 - height / 2;
+  const stemX = (y: number) => 11 - (y - top) * 0.25;
+  return (
+    <>
+      <line x1={11} y1={top} x2={stemX(top + height)} y2={top + height} stroke={INK} strokeWidth={1.4} strokeLinecap="round" />
+      {Array.from({ length: flags }, (_, k) => {
+        const ay = top + step * k;
+        const ax = stemX(ay);
+        const [bx, by] = [ax - 5.6, ay + 2.4];
+        return (
+          <g key={k}>
+            <circle cx={bx} cy={by} r={2.1} />
+            <path d={`M${bx + 0.6} ${by + 2} Q${ax - 2.2} ${ay + 3.6} ${ax} ${ay}`} fill="none" stroke={INK} strokeWidth={1.3} />
+          </g>
+        );
+      })}
+    </>
+  );
+}

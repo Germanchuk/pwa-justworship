@@ -11,7 +11,7 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { barTicks, CAJON_ROWS, noteLength, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, lineTicks, readMeta, songLanes, Song, tabBarTicks, tabColumns, timedCells, TICKS } from "../model";
+import { barTicks, CAJON_ROWS, noteLength, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, lineTicks, readMeta, songLanes, Song, staffBarTicks, staffColumns, timedCells, TICKS } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
@@ -46,15 +46,15 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
       const slot = l.line.get(id);
       if (!(slot instanceof Y.Map) || !slot.has("cells")) return;
       if (kind === "tab") {
-        // Колонками (`tabColumns`): тривалість ноти — до наступної колонки й кінця такту; паузи не звучать.
-        const perBar = tabBarTicks(timeSignature);
-        const columns = tabColumns(slot, timeSignature, length);
+        // Колонками (`staffColumns`): тривалість ноти — до наступної колонки й кінця такту; паузи не звучать.
+        const perBar = staffBarTicks(timeSignature);
+        const columns = staffColumns("tab", slot, timeSignature, length);
         return columns.forEach((c, i) => {
           const end = Math.min(columns[i + 1]?.time ?? length, (Math.floor(c.time / perBar) + 1) * perBar);
-          c.notes.forEach(({ string, fret: value, length: written }) => {
+          c.notes.forEach(({ line, value, length: written }) => {
             const fret = value === "x" || value === "X" ? "x" : Number(value);
             if (fret !== "x" && !Number.isFinite(fret)) return;
-            hits.push({ tick: c.time, lane: id, kind: "tab", string: string + 1, fret, ...(written ? { length: Math.min(written, end - c.time) } : {}) });
+            hits.push({ tick: c.time, lane: id, kind: "tab", string: line + 1, fret, ...(written ? { length: Math.min(written, end - c.time) } : {}) });
           });
         });
       }

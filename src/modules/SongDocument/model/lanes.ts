@@ -76,8 +76,10 @@ export function newSlot(kind: LaneKind, chords = ""): Y.Map<unknown> {
   else if (kind !== "words") {
     slot.set("cells", new Y.Map());
     slot.set("grid", gridOf(kind as CellKind));
-    // Тривалості, прийоми, повтори й паузи табів (ADR-0015–0017) — разом зі слотом, щоб двоє не створили карту одночасно.
+    // Тривалості, прийоми, повтори й паузи доріжок на нотному стані (ADR-0015–0018) — разом зі слотом,
+    // щоб двоє не створили карту одночасно. Прийоми поки лише в табів.
     if (kind === "tab") ["lengths", "effects", "repeats", "rests"].forEach((name) => slot.set(name, new Y.Map()));
+    if (kind === "cajon") ["lengths", "repeats", "rests"].forEach((name) => slot.set(name, new Y.Map()));
   }
   slot.set("notes", new Y.Map());
   return slot;

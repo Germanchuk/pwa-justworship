@@ -5,11 +5,13 @@
  *   УСЯ ПІСНЯ   [📄] Аркуш — слова й акорди                 ✓
  *               [≡]  Смуга — усі доріжки на часі, як у DAW
  *   ДОРІЖКИ     [🎸] Таби · Акім — редактор табів
- *               [🥁] Кахон — у смузі
+ *               [🥁] Кахон — редактор ударних
+ *               [🎹] Піаніно — у смузі
  *   [+ Нова доріжка]                                ← лише в правці (`SONG-79`)
  *
- * Доріжка табів відкриває свій редактор (`SONG-135`), решта — смугу: свого
- * редактора в них ще немає. «Нова доріжка» — вид і назва (`SONG-153`).
+ * Таби й кахон відкривають свій редактор — табів (`SONG-135`) і ударних
+ * (`SONG-155`), решта — смугу: свого редактора в них ще немає. «Нова
+ * доріжка» — вид і назва (`SONG-153`).
  */
 import { useEffect, useState } from "react";
 import { Check, FileText, Plus, Rows3, type LucideIcon } from "lucide-react";
@@ -17,14 +19,15 @@ import { cn } from "@/lib/utils";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useCanEditContent } from "#modules/SingleSong/mode";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
-import { addLane, isBuiltinKind, KIND_NAMES, linesOf, songLanes, undoable, type CellKind, type LaneDef } from "../../model";
+import { addLane, isBuiltinKind, isStaffKind, KIND_NAMES, linesOf, songLanes, undoable, type CellKind, type LaneKind } from "../../model";
 import { useActiveSong } from "../activeSong";
 import { LANE_ICON } from "../laneIcons";
 import { useDocVersion } from "../useLinesDoc";
-import { chooseSongEditor, useChosenTabLane, useSongEditorKind, type SongEditorKind } from "../useSongFormat";
+import { staffLane } from "../staff/shared";
+import { chooseSongEditor, useChosenLane, useSongEditorKind, type SongEditorKind } from "../useSongFormat";
 
 /** Назви редакторів усієї пісні (Герман 2026-12-13). */
-const WHOLE: { kind: Exclude<SongEditorKind, "akim">; name: string; note: string; Icon: LucideIcon }[] = [
+const WHOLE: { kind: Exclude<SongEditorKind, "lane">; name: string; note: string; Icon: LucideIcon }[] = [
   { kind: "vertical", name: "Аркуш", note: "слова й акорди", Icon: FileText },
   { kind: "horizontal", name: "Смуга", note: "усі доріжки на часі, як у DAW", Icon: Rows3 },
 ];
@@ -32,30 +35,32 @@ const WHOLE: { kind: Exclude<SongEditorKind, "akim">; name: string; note: string
 /** Види нової доріжки — у тому порядку, як їх пропонує форма. */
 const ADD_KINDS: readonly (CellKind | "text")[] = ["tab", "cajon", "piano", "blocks", "text"];
 
-const ownEditor = (kind: LaneDef["kind"]) => kind === "tab";
+/** Свій редактор у доріжки — на нотному стані: таби (`SONG-135`) і кахон (`SONG-155`). */
+const ownEditor = isStaffKind;
+/** Що написати під доріжкою зі своїм редактором. */
+const EDITOR_NOTE: Partial<Record<LaneKind, string>> = { tab: "редактор табів", cajon: "редактор ударних" };
 
-/** Додані доріжки пісні й доріжка табів, що зараз у редакторі табів. */
+/** Додані доріжки пісні й доріжка, що зараз у редакторі доріжки (та, що на екрані). */
 function useLanes() {
   const song = useActiveSong();
   useDocVersion(song?.doc ?? null);
   const kind = useSongEditorKind();
-  const chosen = useChosenTabLane();
+  const chosen = useChosenLane();
   const lanes = song ? songLanes(song.doc).filter((l) => !isBuiltinKind(l.kind)) : [];
-  const tabs = lanes.filter((l) => l.kind === "tab");
-  const tab = kind === "akim" ? (tabs.find((l) => l.id === chosen) ?? tabs[0] ?? null) : null;
-  return { song, kind, lanes, tab };
+  const staff = kind === "lane" && song ? staffLane(song.doc, chosen) : null;
+  return { song, kind, lanes, staff };
 }
 
-/** Як підписати редактор, у якому пісня зараз: «Аркуш», «Смуга», «Таби · Акім». */
+/** Як підписати редактор, у якому пісня зараз: «Аркуш», «Смуга», «Таби · Акім», «Кахон». */
 export function useEditorName(): { name: string; Icon: LucideIcon } {
-  const { kind, tab } = useLanes();
-  if (kind === "akim") return { name: tab?.name || "Таби", Icon: LANE_ICON.tab };
+  const { kind, staff } = useLanes();
+  if (kind === "lane") return { name: staff?.lane?.name || KIND_NAMES[staff?.kind ?? "tab"], Icon: LANE_ICON[staff?.kind ?? "tab"] };
   const whole = WHOLE.find((w) => w.kind === kind)!;
   return { name: whole.name, Icon: whole.Icon };
 }
 
 export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { song, kind, lanes, tab } = useLanes();
+  const { song, kind, lanes, staff } = useLanes();
   const canEdit = useCanEditContent();
   const [adding, setAdding] = useState(false);
   /** Щойно додана доріжка без свого редактора — підписана в списку. */
@@ -82,7 +87,7 @@ export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChan
               onCreate={(laneKind, name) => {
                 let id = "";
                 undoable(song, () => (id = addLane(song, laneKind, linesOf(song), name)));
-                if (ownEditor(laneKind)) pick("akim", id);
+                if (ownEditor(laneKind)) pick("lane", id);
                 else (setAdding(false), setAdded(id));
               }}
             />
@@ -100,9 +105,9 @@ export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChan
                     key={l.id}
                     Icon={LANE_ICON[l.kind]}
                     name={l.name || KIND_NAMES[l.kind]}
-                    note={ownEditor(l.kind) ? "редактор табів" : l.id === added ? "щойно додано · у смузі" : "у смузі — свого редактора ще немає"}
-                    current={l.id === tab?.id}
-                    onClick={() => (ownEditor(l.kind) ? pick("akim", l.id) : pick("horizontal"))}
+                    note={EDITOR_NOTE[l.kind] ?? (l.id === added ? "щойно додано · у смузі" : "у смузі — свого редактора ще немає")}
+                    current={l.id === staff?.lane?.id}
+                    onClick={() => (ownEditor(l.kind) ? pick("lane", l.id) : pick("horizontal"))}
                   />
                 ))}
                 {canEdit ? (
@@ -187,7 +192,11 @@ function NewLane({ onCancel, onCreate }: { onCancel: () => void; onCreate: (kind
         })}
       </div>
       <p className="mx-0.5 mt-2.5 mb-3.5 min-h-9 text-[13px] leading-[18px] text-stone-600">
-        {ownEditor(kind) ? "Свій редактор: такт за тактом, з телефона." : "Видно в смузі; свого редактора в цього виду ще немає."}
+        {kind === "tab"
+          ? "Свій редактор: такт за тактом, з телефона."
+          : kind === "cajon"
+            ? "Свій редактор: удари нотним станом, як у барабанів."
+            : "Видно в смузі; свого редактора в цього виду ще немає."}
       </p>
       <label htmlFor="new-lane-name" className="mb-1.5 block text-[13px] font-bold text-stone-500">
         Назва

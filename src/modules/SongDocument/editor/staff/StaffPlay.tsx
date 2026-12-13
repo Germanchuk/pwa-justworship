@@ -1,10 +1,10 @@
 /**
- * Програвання табів у редакторі для Акіма (`SONG-150`) — плитки під шапкою справа, стовпчиком:
+ * Програвання доріжки в редакторах на нотному стані (`SONG-150`) — плитки під шапкою справа, стовпчиком:
  *
  *   не грає:  [↻] [▶]
  *   грає:     [⌖] [↻] [70 %] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
  *
- * Звучить лише доріжка табів, що на екрані, тактами — послідовністю програвача
+ * Звучить лише доріжка, що на екрані (таби чи кахон), тактами — послідовністю програвача
  * (`Sequence`). ▶ — від курсора (у читанні — від такту під зоною «де ми») до
  * кінця пісні; з ↻ — по колу виділені такти, без виділення — такт старту. ↻ на
  * ходу й нове виділення діють з кінця такту, що звучить. Це окреме від
@@ -26,10 +26,10 @@ import { needleLeft } from "./shared";
 
 /** Такт, що грає, — жовта накладка з множенням: тонує й підкладки ладів. */
 const PLAYING_CSS =
-  "[data-tab-bar][data-playing]::after { content: ''; position: absolute; inset: 0; border-radius: 4px; background: rgba(250, 204, 21, 0.3); mix-blend-mode: multiply; pointer-events: none; }";
+  "[data-staff-bar][data-playing]::after { content: ''; position: absolute; inset: 0; border-radius: 4px; background: rgba(250, 204, 21, 0.3); mix-blend-mode: multiply; pointer-events: none; }";
 
 /** Що грати — проміжки тактів по черзі. */
-export type AkimPlan = {
+export type StaffPlan = {
   /** Від місця старту до кінця пісні. */
   toEnd: () => Span[];
   /** По колу: виділені такти, без них — такт, де `last`, чи такт старту. */
@@ -42,14 +42,16 @@ type Props = {
   song: Song;
   me: string | null;
   perBar: number;
-  plan: AkimPlan;
+  plan: StaffPlan;
+  /** Що грає — для кнопки: «таби», «кахон». */
+  what: string;
   /** Змінилось виділення — коло на ходу переїжджає на нове. */
   selectionKey: string;
-  /** Доріжки, що не звучать: усі, крім табів на екрані. */
+  /** Доріжки, що не звучать: усі, крім тієї, що на екрані. */
   hidden: () => readonly string[];
 };
 
-export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props) {
+export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -86,7 +88,7 @@ export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props
 
   // Гортаєш сам — стеження вимикається.
   useEffect(() => {
-    const scroller = document.querySelector("[data-akim-scroller]");
+    const scroller = document.querySelector("[data-staff-scroller]");
     if (!playing || !scroller) return;
     const off = () => setFollow(false);
     scroller.addEventListener("touchmove", off, { passive: true });
@@ -118,7 +120,7 @@ export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props
       if (next !== key) {
         clear();
         key = next;
-        bar = next ? document.querySelector<HTMLElement>(`[data-akim-scroller] [data-tab-bar="${next}"]`) : null;
+        bar = next ? document.querySelector<HTMLElement>(`[data-staff-scroller] [data-staff-bar="${next}"]`) : null;
         bar?.setAttribute("data-playing", "");
         if (bar && followRef.current) toBar(bar);
       }
@@ -139,7 +141,7 @@ export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props
 
   // Стеження повернули — одразу до такту, що грає.
   useEffect(() => {
-    const bar = follow ? document.querySelector<HTMLElement>("[data-akim-scroller] [data-tab-bar][data-playing]") : null;
+    const bar = follow ? document.querySelector<HTMLElement>("[data-staff-scroller] [data-staff-bar][data-playing]") : null;
     if (bar) toBar(bar);
   }, [follow]);
 
@@ -166,8 +168,8 @@ export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props
         type="button"
         className={cn(STRIP_BUTTON, playing && "bg-primary text-primary-foreground")}
         onClick={() => (playing ? lanePlayer.stop() : play())}
-        aria-label={playing ? "Зупинити" : "Грати таби"}
-        title={playing ? "Зупинити" : "Грати таби"}
+        aria-label={playing ? "Зупинити" : `Грати ${what}`}
+        title={playing ? "Зупинити" : `Грати ${what}`}
       >
         {count !== null ? <span className="text-base font-bold">{count}</span> : playing ? <Square className="size-4" fill="currentColor" /> : <Play className="size-5" />}
       </button>
@@ -177,7 +179,7 @@ export function AkimPlay({ song, me, perBar, plan, selectionKey, hidden }: Props
 
 /** Такт, що грає, — під зону «де ми», щоб наступні було видно. */
 function toBar(bar: HTMLElement) {
-  const zone = document.querySelector<HTMLElement>("[data-akim-now]");
+  const zone = document.querySelector<HTMLElement>("[data-staff-now]");
   bar.style.scrollMarginTop = `${(zone?.offsetHeight ?? 0) + 4}px`;
   bar.scrollIntoView({ block: "start", behavior: "smooth" });
 }
