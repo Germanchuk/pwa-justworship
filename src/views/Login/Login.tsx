@@ -57,6 +57,9 @@ export default function Login() {
       setPending(await goToGoogle("login"));
     } catch (err) {
       setError(authErrorText(err));
+    } finally {
+      // На iPhone з іконки Google відкривається поверх застосунку, і ця
+      // сторінка лишається: її кнопки мають знову працювати.
       setBusy(false);
     }
   }

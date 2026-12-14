@@ -44,6 +44,8 @@ export function GoogleLinkGate() {
       setPending(await goToGoogle("link", location.pathname + location.search));
     } catch (err) {
       setError(authErrorText(err));
+    } finally {
+      // Сторінка може лишитись (Google поверх застосунку на iPhone).
       setBusy(false);
     }
   }
