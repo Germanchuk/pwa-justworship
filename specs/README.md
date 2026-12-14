@@ -76,3 +76,4 @@
 - [free-lines](changes/free-lines/proposal.md) — вільні рядки вертикального редактора: маркер = рядок тексту, рядок пісні — похідний
 - [line-model-catch-up](changes/line-model-catch-up/proposal.md) — імпорт, експорт, зібрання й підсвітка тактів після переходу на рядки
 - [inherited-gaps](changes/inherited-gaps/proposal.md) — успадковані розбіжності старої спеки (перехідна)
+- [google-sign-in](changes/google-sign-in/proposal.md) — вхід через Google, примусова привʼязка, ім'я з Google замість нікнейма
