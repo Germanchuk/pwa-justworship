@@ -1,7 +1,7 @@
 /** Автоскрол на моделі рядків (ADR-0012): позиція за довжинами рядків (з тактів акордів, `SONG-131`), у всіх однакова. */
 import { describe, expect, it } from "vitest";
 import { makePair } from "./harness";
-import { hasSegments, momentAt, parseRun, phaseAt, timedLines, type AutoscrollRun } from "../autoscroll/run";
+import { endAt, followerStopAt, hasSegments, LINGER_BARS, locate, momentAt, parseRun, phaseAt, rebase, timedLines, withEnd, type AutoscrollRun } from "../autoscroll/run";
 import { beatsBetween } from "../autoscroll/click";
 
 /** Рядки: два такти, порожній, структурна примітка, такт, акорди без тактів (часу не мають), такт. */
@@ -92,6 +92,69 @@ describe("автоскрол: позиція", () => {
     expect(parseRun(run({ click: "device" }))?.click).toBe("device");
     expect(parseRun({ ...run(), click: "зал" })).toEqual(run());
     expect(parseRun(run())?.click).toBeUndefined();
+  });
+});
+
+describe("автоскрол: кінець пісні (JUS-60)", () => {
+  // Рядки 8 + 4 + 4 секунди після такту відліку (4 с): кінець — 20 с.
+  it("кінець — мить, коли позиція проходить останній рядок; старт за кінцем — кінця немає", () => {
+    const lines = timedLines(song());
+    expect(endAt(run(), lines)).toBe(20_000);
+    expect(endAt(run({ line: 4 }), lines)).toBe(8_000); // лише «Алілуя»
+    expect(endAt(run({ line: 9 }), lines)).toBeNull();
+  });
+
+  it("запис старту несе кінець за рахунком ініціатора і переживає кімнату гурту", () => {
+    const r = withEnd(run(), timedLines(song()));
+    expect(r.endsAt).toBe(20_000);
+    expect(parseRun(r)).toEqual(r);
+    expect(parseRun({ ...run(), endsAt: "скоро" })).toEqual(run());
+  });
+
+  it("решта гурту стирає запис лише з запасом після кінця ініціатора — навіть якщо сама рахує коротше", () => {
+    const r = withEnd(run(), timedLines(song()));
+    // Пристрій, у якого пісня коротша (стара версія: рядок — один такт), кінця ініціатора не випереджає.
+    const shorter = [{ ln: 0, ticks: 384 }, { ln: 3, ticks: 384 }, { ln: 5, ticks: 384 }];
+    expect(followerStopAt(r, shorter)).toBe(20_000 + LINGER_BARS * 4_000);
+    // Запис клієнта до 2.19.0 кінця не несе — тоді за своїм рахунком, теж із запасом.
+    expect(followerStopAt(run(), timedLines(song()))).toBe(20_000 + LINGER_BARS * 4_000);
+  });
+});
+
+describe("автоскрол: ініціатор гортає (SCROLL-25, SCROLL-26)", () => {
+  const lines = () => timedLines(song());
+
+  it("позиція переїжджає на вибрану мить зараз і йде звідти без відліку, у темпі старту", () => {
+    const r = rebase(run({ startedAt: 0 }), 30_000, 1, 96, lines()); // «Господь», чверть такту
+    expect(r.line).toBe(3);
+    expect(momentAt(r, 30_000, lines())).toEqual({ at: 1, tick: 96, counting: null });
+    expect(momentAt(r, 33_000, lines())).toEqual({ at: 2, tick: 0, counting: null }); // три долі — і далі
+    expect(r.endsAt).toBe(30_000 + 3_000 + 4_000);
+    expect(r.bpm).toBe(60);
+    expect(r.device).toBe("a");
+  });
+
+  it("назад — так само: повтор чи гурт, що не вступив, — додаткові такти", () => {
+    const r = rebase(run(), 15_000, 0, 0, lines());
+    expect(momentAt(r, 15_000, lines())).toEqual({ at: 0, tick: 0, counting: null });
+    expect(r.endsAt).toBe(15_000 + 16_000);
+  });
+
+  // Ціль прокрутки росте з миттю: 1 px на тік, рядки підряд; межі сторінки — [0, 1400].
+  const want = (clampAt: number) => (at: number, tick: number) => {
+    const start = lines().slice(0, at).reduce((s, l) => s + l.ticks, 0);
+    return Math.min(Math.max(start + tick - 100, 0), clampAt);
+  };
+
+  it("мить під місцем миті екрана: рядок і тік у ньому", () => {
+    expect(locate(want(1400), lines(), 768 + 96 - 100)).toEqual({ at: 1, tick: 96 });
+    expect(locate(want(1400), lines(), 200 - 100)).toEqual({ at: 0, tick: 200 });
+  });
+
+  it("на самому верху — початок пісні; за кінцем — початок останнього рядка, а не кінець", () => {
+    expect(locate(want(1400), lines(), 0)).toEqual({ at: 0, tick: 0 });
+    expect(locate(want(1400), lines(), 5000)).toEqual({ at: 2, tick: 0 });
+    expect(locate(want(1400), [], 0)).toBeNull();
   });
 });
 

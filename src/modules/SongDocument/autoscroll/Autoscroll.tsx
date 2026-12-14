@@ -1,8 +1,9 @@
 /**
- * Автоскрол на екрані (`changes/autoscroll/`, ADR-0012) — однаково у
- * вертикальному редакторі (рядки згори вниз) і в горизонтальному (смуга
- * вбік), щоб на репетиції всі були на одному рядку, хоч би як тримали
- * телефон (Герман 2026-12-09).
+ * Автоскрол на екрані (`changes/autoscroll/`, ADR-0012) — за одними правилами
+ * у вертикальному редакторі (рядки згори вниз), у горизонтальному (смуга
+ * вбік) і в редакторах доріжок на нотному стані (таби, кахон: такти згори
+ * вниз), щоб на репетиції всі були на одному рядку, хоч би як тримали
+ * телефон (Герман 2026-12-09, JUS-60).
  *
  *   кнопка:  [⌄⌄] / [»]  біля дрона, лише в читанні; іде — залита, тап — стоп;
  *            на такт відліку на ній долі, що лишились: 4 3 2 1
@@ -13,15 +14,17 @@
  *   рух:     плавний, кадр за кадром (Герман 2026-12-09): вертикально пісня
  *            тече вгору так, що рядок автоскролу тримається біля центру; у
  *            смузі мить (тонка синя риска) тримається на чверті видимої
- *            ширини — зліва видно, що щойно пройшло
+ *            ширини — зліва видно, що щойно пройшло; на нотному стані такт
+ *            миті стоїть під зоною «де ми», по ньому йде голка
  *   рядок:   вертикально — кружечок перед рядком; смуга — підсвічені такти
- *            рядка на таймлайні
+ *            рядка на таймлайні; нотний стан — підсвічені такти рядка
+ *   керує:   ініціатор гортає — позиція переїжджає для всіх туди, де він
+ *            відпустив (`SCROLL-25`, `SCROLL-26`)
  *   край:    тонка синя тінь у тих, хто слідує; бурштинова з боків — у того,
  *            з чийого пристрою стартували
  *
- * Мінімальна версія (Герман 2026-12-09): стартує будь-хто, зупиняє будь-хто,
- * слідують усі на пісні в читанні. Без «удвічі швидше» й без «скрол того, хто
- * стартував, рухає гурт» — вони лишаються в зміні.
+ * Стартує будь-хто, зупиняє будь-хто, слідують усі на пісні в читанні. Без
+ * «удвічі швидше» — воно лишається в зміні.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as Tone from "tone";
@@ -41,10 +44,14 @@ import { STRIP_GUTTER } from "../editor/strip/Strip";
 import { frameClock } from "../editor/playback/follow";
 import { autoscrollChannel, DEVICE_ID, useAutoscrollRun } from "./channel";
 import { clickAlong } from "./click";
-import { barMs, hasSegments, momentAt, phaseAt, phaseKey, timedLines, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
+import { needleLeft } from "../editor/staff/shared";
+import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, rebase, timedLines, withEnd, barMs, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
 
-/** Де пісня: рядки згори вниз (вертикальний редактор) чи смуга вбік (горизонтальний). */
-type Where = "rows" | "strip";
+/**
+ * Де пісня: рядки згори вниз (вертикальний редактор), смуга вбік
+ * (горизонтальний) чи такти згори вниз (таби й кахон на нотному стані).
+ */
+export type Where = "rows" | "strip" | "staff";
 type Box = RefObject<HTMLElement | null>;
 
 const ROWS = "[data-song-editor] .song-row[data-line]";
@@ -77,15 +84,25 @@ function usePhase(song: Song | null, run: AutoscrollRun | null): Phase | null {
     const timer = window.setInterval(tick, TICK_MS);
     return () => window.clearInterval(timer);
   }, [song, run]);
-  // На новий запис стара фаза ще один рендер лежить у стані — її не показуємо.
-  return state && state.run === run ? state.phase : null;
+  // На новий запис (ініціатор погортав) стара фаза ще один рендер лежить у стані — рахую нову одразу, щоб мітка й тінь не блимали.
+  if (!song || !run) return null;
+  if (state?.run === run) return state.phase;
+  const lines = timedLines(song);
+  return lines.length || hasSegments(song) ? phaseAt(run, Date.now(), lines) : null;
 }
+
+/** Такти нотного стану: `data-staff-bar` — «рядок:початок». */
+const STAFF_BAR = "[data-staff-bar]";
+const staffBarsOf = (box: HTMLElement, ln: number) => Array.from(box.querySelectorAll<HTMLElement>(`[data-staff-bar^="${ln}:"]`));
+const barFrom = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[1]) || 0;
+/** Висота зони «де ми» нотного стану: такт миті стоїть одразу під нею. */
+const staffTop = (box: HTMLElement) => (box.querySelector<HTMLElement>("[data-staff-now]")?.offsetHeight ?? 0) + 4;
 
 /**
  * Рядок, з якого стартувати: вертикально — біля центру екрана, у смузі — під
- * чвертю видимої ширини, там, де під час руху стоїть мить (`SCROLL-35`); а
- * поки видно початок пісні — перший. Тоді стоп і старт знову продовжують з
- * того самого рядка.
+ * чвертю видимої ширини, там, де під час руху стоїть мить (`SCROLL-35`), на
+ * нотному стані — рядок такту під зоною «де ми»; а поки видно початок пісні —
+ * перший. Тоді стоп і старт знову продовжують з того самого рядка.
  */
 function lineHere(where: Where, box: HTMLElement | null): number | null {
   if (where === "rows") {
@@ -96,6 +113,14 @@ function lineHere(where: Where, box: HTMLElement | null): number | null {
     return Number((rows.find((r) => r.getBoundingClientRect().bottom > y) ?? rows[rows.length - 1]).dataset.line);
   }
   if (!box) return null;
+  if (where === "staff") {
+    const bars = Array.from(box.querySelectorAll<HTMLElement>(STAFF_BAR));
+    if (!bars.length) return null;
+    const lnOf = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[0]);
+    if (box.scrollTop <= 1) return lnOf(bars[0]);
+    const y = box.getBoundingClientRect().top + staffTop(box);
+    return lnOf(bars.find((b) => b.getBoundingClientRect().top + b.offsetHeight / 2 > y) ?? bars[bars.length - 1]);
+  }
   const cells = Array.from(box.querySelectorAll<HTMLElement>("[data-strip-line]"));
   if (!cells.length) return null;
   const left = box.getBoundingClientRect().left + STRIP_GUTTER;
@@ -131,8 +156,13 @@ function xInLine(cell: HTMLElement, tick: number, ticks: number): number {
   return bar ? x + ((tick - b * per) / Math.max(1, Math.min(per, ticks - b * per))) * bar.offsetWidth : x;
 }
 
-/** Куди тягнути екран, щоб мить `m` стала на місце, і де мить на екрані (лише смуга). */
-type Aim = { want: number; read: () => number; write: (v: number) => void; mark?: () => number | null };
+/**
+ * Куди тягнути екран, щоб мить `m` стала на місце (`want`), як прочитати й
+ * записати прокрутку і що домалювати на кадр (`paint`: риска смуги, голка
+ * нотного стану).
+ */
+type Aim = { want: number; read: () => number; write: (v: number) => void; paint?: () => void };
+type AimOf = (m: Moment) => Aim | null;
 
 function aimRows(lines: TimedLine[], m: Moment): Aim | null {
   const row = (ln: number) => document.querySelector<HTMLElement>(`[data-song-editor] .song-row[data-line="${ln}"]`);
@@ -153,7 +183,7 @@ function aimRows(lines: TimedLine[], m: Moment): Aim | null {
   };
 }
 
-function aimStrip(box: HTMLElement | null, lines: TimedLine[], m: Moment): Aim | null {
+function aimStrip(box: HTMLElement | null, marker: HTMLElement | null, lines: TimedLine[], m: Moment): Aim | null {
   const cell = box?.querySelector<HTMLElement>(`[data-strip-line="${lines[m.at].ln}"]`);
   if (!box || !cell) return null;
   const left = box.getBoundingClientRect().left;
@@ -162,58 +192,168 @@ function aimStrip(box: HTMLElement | null, lines: TimedLine[], m: Moment): Aim |
     want: clamp(x - STRIP_GUTTER - (box.clientWidth - STRIP_GUTTER) * AT, 0, box.scrollWidth - box.clientWidth),
     read: () => box.scrollLeft,
     write: (v) => void (box.scrollLeft = v),
-    mark: () => x - box.scrollLeft,
+    paint: () => {
+      if (!marker) return;
+      const at = x - box.scrollLeft;
+      const r = box.getBoundingClientRect();
+      marker.style.transform = `translate(${r.left + at}px, ${r.top}px)`;
+      marker.style.height = `${box.clientHeight}px`;
+      marker.style.opacity = at < STRIP_GUTTER || at > box.clientWidth ? "0" : "1";
+    },
+  };
+}
+
+/** Такт нотного стану, на якому зараз голка автоскролу: його голку треба сховати, коли мить піде далі. */
+let staffNeedleBar: HTMLElement | null = null;
+function staffNeedleOff() {
+  const needle = staffNeedleBar?.querySelector<HTMLElement>("[data-needle]");
+  if (needle) needle.style.display = "";
+  staffNeedleBar = null;
+}
+
+/**
+ * Нотний стан: такт миті стоїть під зоною «де ми» цілим, як і такт, що грає, у
+ * програванні доріжки (`StaffPlay`), — по ньому йде голка, а на новий такт
+ * екран плавно переїжджає. Плавно крізь такт, як рядки, тут не можна: такт —
+ * на всю висоту, і посеред такту він ховався б під зону.
+ */
+function aimStaff(box: HTMLElement | null, lines: TimedLine[], m: Moment): Aim | null {
+  if (!box) return null;
+  const bars = staffBarsOf(box, lines[m.at].ln);
+  if (!bars.length) return null;
+  let i = 0;
+  while (i + 1 < bars.length && barFrom(bars[i + 1]) <= m.tick) i++;
+  const bar = bars[i];
+  const ticks = Number(bar.dataset.ticks) || 1;
+  const inBar = clamp(m.tick - barFrom(bar), 0, ticks);
+  const top = bar.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  return {
+    want: clamp(top - staffTop(box), 0, box.scrollHeight - box.clientHeight),
+    read: () => box.scrollTop,
+    write: (v) => void (box.scrollTop = v),
+    paint: () => {
+      if (staffNeedleBar !== bar) staffNeedleOff();
+      const needle = bar.querySelector<HTMLElement>("[data-needle]");
+      if (!needle) return;
+      staffNeedleBar = bar;
+      needle.style.display = "block";
+      needle.style.left = needleLeft(inBar, ticks);
+    },
+  };
+}
+
+/** Відпустив — це палець знято (кнопка миші відпущена), сторінка стоїть і ввід стих щонайменше стільки (`SCROLL-26`). */
+const SETTLE_MS = 250;
+/** Прокрутка, що розійшлась із записаною, — жест людини, лише якщо був ввід щойно (інакше це зміна розмітки). */
+const INPUT_MS = 700;
+/** Скільки чекати свого нового запису після відпускання, перш ніж знову їхати за старим. */
+const SENT_MS = 1000;
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "]);
+
+/**
+ * Дотик, колесо, клавіші прокрутки й натиск (смуга прокрутки) — жести людини:
+ * лише вони гортають сторінку не автоскролом. Тап — теж ввід, але сам нічого
+ * не гортає, тож нічого й не рухає.
+ */
+function inputTracker() {
+  const state = { holding: false, last: -Infinity };
+  const hold = () => ((state.holding = true), (state.last = performance.now()));
+  const release = () => ((state.holding = false), (state.last = performance.now()));
+  const touch = () => void (state.last = performance.now());
+  const key = (e: KeyboardEvent) => void (SCROLL_KEYS.has(e.key) && touch());
+  const opts = { passive: true, capture: true } as const;
+  window.addEventListener("touchstart", hold, opts);
+  window.addEventListener("touchend", release, opts);
+  window.addEventListener("touchcancel", release, opts);
+  window.addEventListener("pointerdown", hold, opts);
+  window.addEventListener("pointerup", release, opts);
+  window.addEventListener("pointercancel", release, opts);
+  window.addEventListener("wheel", touch, opts);
+  window.addEventListener("keydown", key, opts);
+  return {
+    state,
+    off: () => {
+      window.removeEventListener("touchstart", hold, opts);
+      window.removeEventListener("touchend", release, opts);
+      window.removeEventListener("touchcancel", release, opts);
+      window.removeEventListener("pointerdown", hold, opts);
+      window.removeEventListener("pointerup", release, opts);
+      window.removeEventListener("pointercancel", release, opts);
+      window.removeEventListener("wheel", touch, opts);
+      window.removeEventListener("keydown", key, opts);
+    },
   };
 }
 
 /**
  * Плавний рух (Герман 2026-12-09): кожен кадр екран підтягується до точної
- * миті автоскролу. Людина гортнула сама — до наступного рядка екран не тягне,
- * далі повертається (`SCROLL-22`). Риску миті в смузі малює цей самий цикл —
- * прямо в DOM: React на кожен кадр — надто дорого.
+ * миті автоскролу. Учасник гортнув сам — до наступного рядка екран не тягне,
+ * далі повертається (`SCROLL-22`). Ініціатор гортнув — екран його не тягне, а
+ * коли він відпустив, позицією для всіх стає мить на місці миті його екрана
+ * (`SCROLL-25`, `SCROLL-26`). Риску смуги й голку нотного стану малює цей самий
+ * цикл — прямо в DOM: React на кожен кадр — надто дорого.
  */
-function useGlide(where: Where, song: Song, run: AutoscrollRun | null, on: boolean, scroller: Box | undefined, marker: RefObject<HTMLDivElement | null>) {
+function useGlide(where: Where, song: Song, songId: string | number | null, run: AutoscrollRun | null, on: boolean, mine: boolean, scroller: Box | undefined, marker: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
-    if (!run || !on) return;
+    if (!run || !on || songId == null) return;
     let lines = timedLines(song);
     const refresh = window.setInterval(() => (lines = timedLines(song)), 250);
     const clock = frameClock();
+    const input = inputTracker();
+    const aimOf: AimOf = (m) => {
+      const box = scroller?.current ?? null;
+      return where === "rows" ? aimRows(lines, m) : where === "strip" ? aimStrip(box, marker.current, lines, m) : aimStaff(box, lines, m);
+    };
     let pos: number | null = null; // де екран, з дробом: браузер округлює, і малі кроки губились би
+    let wrote: number | null = null; // що браузер показав після мого запису (з округленням і межами)
     let lastWant: number | null = null;
-    let glance: number | null = null; // рядок, на якому людина гортнула сама
+    let glance: number | null = null; // рядок, на якому учасник гортнув сам
+    let steer: { read: number; moved: number } | null = null; // ініціатор гортає
+    let sent: number | null = null; // коли пішов новий запис ініціатора
     let raf = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const dt = clock(now);
       const m = lines.length ? momentAt(run, Date.now(), lines) : null;
-      const box = scroller?.current ?? null;
-      const aim = m && (where === "rows" ? aimRows(lines, m) : aimStrip(box, lines, m));
+      const aim = m && aimOf(m);
       if (!m || !aim) return;
       const d = lastWant === null ? 0 : aim.want - lastWant;
       lastWant = aim.want;
-      if (pos !== null && Math.abs(aim.read() - pos) > 2) glance = m.at;
-      if (glance !== null && glance !== m.at) glance = null;
-      if (glance !== null) pos = aim.read();
-      else {
-        const from = (pos ?? aim.read()) + (Math.abs(d) < JUMP_PX ? d : 0);
-        pos = from + (aim.want - from) * (1 - Math.exp(-dt / LAG_S));
-        aim.write(pos);
+      const read = aim.read();
+      const manual = wrote !== null && Math.abs(read - wrote) > 2 && (input.state.holding || now - input.state.last < INPUT_MS);
+      if (sent !== null) {
+        // Новий запис уже в мапі — цикл от-от перезапуститься з ним; до того екран лишається, де його кинули.
+        // Запис так і не прийшов (звʼязок пропав) — екран знову їде з гуртом.
+        if (now - sent > SENT_MS) sent = null;
+      } else if (mine && (steer || manual)) {
+        if (!steer || Math.abs(read - steer.read) > 0.5) steer = { read, moved: now };
+        if (!input.state.holding && now - steer.moved > SETTLE_MS && now - input.state.last > SETTLE_MS) {
+          const at = locate((a, t) => aimOf({ at: a, tick: t, counting: null })?.want ?? null, lines, read);
+          if (at) autoscrollChannel().start(songId, rebase(run, Date.now(), at.at, at.tick, lines));
+          steer = null;
+          sent = now;
+        }
+      } else {
+        if (manual) glance = m.at;
+        if (glance !== null && glance !== m.at) glance = null;
+        if (glance !== null) pos = read;
+        else {
+          const from = (pos ?? read) + (Math.abs(d) < JUMP_PX ? d : 0);
+          pos = from + (aim.want - from) * (1 - Math.exp(-dt / LAG_S));
+          aim.write(pos);
+        }
       }
-      const mk = marker.current;
-      const x = aim.mark?.();
-      if (mk && box && x != null) {
-        const r = box.getBoundingClientRect();
-        mk.style.transform = `translate(${r.left + x}px, ${r.top}px)`;
-        mk.style.height = `${box.clientHeight}px`;
-        mk.style.opacity = x < STRIP_GUTTER || x > box.clientWidth ? "0" : "1";
-      }
+      wrote = aim.read();
+      aim.paint?.();
     };
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       window.clearInterval(refresh);
+      input.off();
+      staffNeedleOff();
     };
-  }, [where, song, run, on, scroller, marker]);
+  }, [where, song, songId, run, on, mine, scroller, marker]);
 }
 
 /**
@@ -224,6 +364,8 @@ function markCss(where: Where, ln: number, on: boolean) {
   const alpha = on ? 1 : 0.15;
   if (where === "rows")
     return `[data-song-editor] .song-row[data-line="${ln}"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 9px; height: 9px; border-radius: 9999px; background: ${BLUE}; opacity: ${alpha}; pointer-events: none; z-index: 2; }`;
+  if (where === "staff")
+    return `[data-staff-bar^="${ln}:"]::before { content: ""; position: absolute; inset: 0; border-radius: 4px; background: rgb(59 130 246 / ${0.14 * alpha}); box-shadow: inset 3px 0 0 rgb(59 130 246 / ${alpha}); pointer-events: none; }`;
   return `[data-strip-line="${ln}"] { background: rgb(59 130 246 / ${0.18 * alpha}); box-shadow: inset 0 -3px 0 rgb(59 130 246 / ${alpha}); }`;
 }
 
@@ -238,8 +380,9 @@ const EDGE = {
 /**
  * Слідування (`SCROLL-19`…`SCROLL-24`): поки автоскрол іде, усі на пісні в
  * читанні їдуть з ним — плавно, за миттю (`useGlide`). Глянути вбік можна, але
- * на наступному рядку екран повернеться (`SCROLL-22`). У правці
- * не захоплює (`SCROLL-20`). Тут же кінець пісні (`SCROLL-10`).
+ * на наступному рядку екран повернеться (`SCROLL-22`); ініціатор, гортаючи,
+ * переносить позицію для всіх (`SCROLL-25`). У правці не захоплює
+ * (`SCROLL-20`). Тут же кінець пісні (`SCROLL-10`).
  */
 export function AutoscrollFollow({ song, where, scroller }: { song: Song; where: Where; scroller?: Box }) {
   const songId = useSongId();
@@ -249,14 +392,17 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   const mine = run?.device === DEVICE_ID;
   const ended = phase?.kind === "ended";
 
-  // Кінець пісні: стоп пише той, хто стартував; решта — такт по тому: годинник,
-  // що спішить, не мусить зупинити гурт раніше, а того, хто стартував, на пісні вже може й не бути.
+  // Кінець пісні: запис стирає той, хто стартував, — за своїм рахунком. Решта —
+  // лише як він пішов: з запасом після кінця за його рахунком (`followerStopAt`).
+  // Інакше пристрій, що рахує коротше (стара версія), зупиняв гурт до кінця пісні (JUS-60).
   useEffect(() => {
-    if (!run || !ended || songId == null) return;
-    if (mine) return autoscrollChannel().stop(songId);
-    const timer = window.setTimeout(() => autoscrollChannel().stop(songId), barMs(run));
+    if (!run || songId == null) return;
+    if (mine) return void (ended && autoscrollChannel().stopIf(songId, run));
+    const at = followerStopAt(run, timedLines(song));
+    if (at === null) return;
+    const timer = window.setTimeout(() => autoscrollChannel().stopIf(songId, run), Math.max(0, at - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [run, ended, mine, songId]);
+  }, [run, ended, mine, songId, song]);
 
   // Клік тут — лише в того, з чийого пристрою стартували, і лише в читанні:
   // вийшов у правку чи з пісні — мій звук стихає (`PLAY-5`), хост клацає далі.
@@ -266,7 +412,7 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   }, [run, reading, mine, song]);
 
   const marker = useRef<HTMLDivElement>(null);
-  useGlide(where, song, run, reading, scroller, marker);
+  useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker);
 
   const ln = reading && phase && phase.kind !== "ended" ? phase.ln : null;
   if (!run || !reading || ln === null) return null;
@@ -292,7 +438,7 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
   const phase = usePhase(song, run);
   const online = useBandOnline();
   const hostStatus = useAudioHostStatus();
-  const Icon = where === "rows" ? ChevronsDown : ChevronsRight;
+  const Icon = where === "strip" ? ChevronsRight : ChevronsDown;
 
   const toggle = () => {
     if (songId == null || !song) return;
@@ -316,7 +462,7 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     // Без відліку — такт відліку вже «минув»: рух і клік ідуть з першої долі.
     // Так і клієнти без цього перемикача бачать ту саму позицію.
     if (!readCountIn()) draft.startedAt -= barMs(draft);
-    autoscrollChannel().start(songId, draft);
+    autoscrollChannel().start(songId, withEnd(draft, timedLines(song)));
   };
 
   return (

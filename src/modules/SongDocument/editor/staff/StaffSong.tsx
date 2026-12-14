@@ -32,7 +32,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
-import { useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
+import { useCanEditContent, useCanPlay, useCapoApplies } from "#modules/SingleSong/mode";
 import {
   addLane,
   barRepeats,
@@ -73,6 +73,7 @@ import {
   type StaffKind,
   type TabEffect,
 } from "../../model";
+import { AutoscrollButton, AutoscrollFollow, CountInToggle } from "../../autoscroll/Autoscroll";
 import { lanePlayer } from "../../playback/player";
 import type { Span } from "../../playback/timeline";
 import { chordRuns, chordInk } from "../chordInk";
@@ -88,6 +89,9 @@ import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay, type StaffPlan } from "./StaffPlay";
 import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
+
+/** Плитки автоскролу — розміру плиток програвання (`STRIP_BUTTON`). */
+const STAFF_TILE = "size-10 rounded-[14px] [&_svg]:size-5";
 
 /** Тривалість, вибрана на клавіатурі спершу, — восьма. */
 const DEFAULT_DUR = 48;
@@ -124,6 +128,8 @@ export function StaffSong({ song }: { song: Song }) {
   useDocVersion(song.doc);
   useSongSession(song);
   const capoApplies = useCapoApplies();
+  const reading = useCanPlay();
+  const scroller = useRef<HTMLDivElement>(null);
   const meta = readMeta(song.doc);
   const ts = meta.timeSignature;
   const perBar = staffBarTicks(ts);
@@ -371,14 +377,18 @@ export function StaffSong({ song }: { song: Song }) {
       {/* Шапка — завжди згори, поза прокруткою (Герман 2026-12-13), та сама, що в Аркуші (`SONG-151`). */}
       <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} className="mx-auto w-full max-w-xl shrink-0" />
       {/* ↻ ▶ — плитками під шапкою справа (`SONG-150`): місце нульової висоти, плитки висять над піснею. */}
-      {lane && (
+      {/* Автоскрол гурту — під ними, лише в читанні (`SCROLL-4`, `SCROLL-5`): ті самі правила, що в Аркуші й смузі (JUS-60). */}
+      {(lane || (reading && rows.length > 0)) && (
         <div className="relative z-30 mx-auto h-0 w-full max-w-xl shrink-0">
           <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
-            <StaffPlay song={song} me={me} perBar={perBar} plan={plan} what={words.what} selectionKey={selected.map(barNo).join(",")} hidden={hidden} />
+            {lane && <StaffPlay song={song} me={me} perBar={perBar} plan={plan} what={words.what} selectionKey={selected.map(barNo).join(",")} hidden={hidden} />}
+            {reading && rows.length > 0 && <AutoscrollButton song={song} where="staff" scroller={scroller} className={STAFF_TILE} />}
+            {reading && rows.length > 0 && <CountInToggle song={song} className={STAFF_TILE} />}
           </div>
         </div>
       )}
-      <div data-staff-scroller="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <AutoscrollFollow song={song} where="staff" scroller={scroller} />
+      <div ref={scroller} data-staff-scroller="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-xl pb-8">
           {rows.length > 0 && <NowZone rows={rows} parts={parts} ts={ts} />}
           {hint && <p className="my-2 mr-14 ml-3 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}

@@ -44,6 +44,12 @@ class AutoscrollChannel {
     if (this.map?.has(String(songId))) this.map.delete(String(songId));
   }
 
+  /** Стерти, лише якщо в мапі досі цей самий запис: ініціатор міг тим часом погортати й переписати його. */
+  stopIf(songId: string | number, run: AutoscrollRun) {
+    const now = this.map ? parseRun(this.map.get(String(songId))) : null;
+    if (now && sameRun(now, run)) this.map?.delete(String(songId));
+  }
+
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
