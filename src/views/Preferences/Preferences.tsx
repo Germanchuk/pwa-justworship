@@ -6,7 +6,7 @@ import {Button} from "@/components/ui/button";
 import {UpdateBanner} from "#components";
 import {APP_VERSION, CHANGELOG} from "#constants/changelog";
 import {formatDate} from "#utils/utils";
-import {hardResetApp} from "./hardReset";
+import {hardResetApp} from "@/lib/hardReset";
 
 export default function Preferences() {
   const [resetting, setResetting] = React.useState(false);

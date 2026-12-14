@@ -9,6 +9,7 @@ import {SongControls} from "#modules/SingleSong/components/SongControls/SongCont
 import {SongMenuSlotProvider} from "#modules/SingleSong/components/SongControls/menuSlot";
 import {setNotesAudience} from "#modules/SingleSong/redux/songSlice";
 import {useWakeLock} from "#hooks/useWakeLock";
+import {useHoldAppUpdate} from "#hooks/useAppUpdate";
 
 export default function SingleSong() {
   const { bandId, listId, songId, mode } = useParams();
@@ -17,6 +18,8 @@ export default function SingleSong() {
 
   // З пісні грають — екран не має гаснути посеред куплету (`APP-39`).
   useWakeLock();
+  // І не перезапускається посеред гри: оновлення чекає виходу з пісні (`APP-41`).
+  useHoldAppUpdate();
 
   React.useEffect(() => {
     return () => {

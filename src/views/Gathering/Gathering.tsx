@@ -9,6 +9,7 @@ import { buildGathering } from "#modules/Gathering/buildGathering";
 import { fetchGathering, type GatheringList } from "#modules/Gathering/gatheringSource";
 import { GatheringItemView } from "#modules/Gathering/GatheringItemView";
 import { useWakeLock } from "#hooks/useWakeLock";
+import { useHoldAppUpdate } from "#hooks/useAppUpdate";
 
 /**
  * РЕЖИМ ЗІБРАННЯ — усе служіння одним екраном.
@@ -42,6 +43,8 @@ export default function Gathering() {
 
   // Екран для гри на сцені — гаснути не має (`APP-39`).
   useWakeLock();
+  // Оновлення на весь екран чекає виходу із зібрання (`APP-41`).
+  useHoldAppUpdate();
 
   useEffect(() => {
     let cancelled = false;

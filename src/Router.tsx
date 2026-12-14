@@ -28,6 +28,7 @@ import Gathering from "#views/Gathering/Gathering";
 import ShadcnDemo from "#views/ShadcnDemo/ShadcnDemo";
 import Landing from "#views/Landing/Landing";
 import SearchSongs from "#views/SearchSongs/SearchSongs";
+import { ForcedUpdateScreen } from "#components";
 
 function Router() {
   const location = useLocation();
@@ -82,6 +83,8 @@ function Router() {
         <Route path="/shadcn-demo" element={<ShadcnDemo />} />
         <Route path="/landing" element={<Landing />} />
       </RouterRoutes>
+      {/* Поверх усіх екранів, і поза входом теж (`APP-22`). */}
+      <ForcedUpdateScreen />
     </div>
   );
 }

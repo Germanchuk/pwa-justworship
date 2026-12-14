@@ -1,7 +1,13 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { APP_VERSION, ChangelogEntry, changesSince } from "#constants/changelog";
-import { applyAppUpdate, getNeedRefresh, subscribeToAppUpdate } from "@/lib/appUpdate";
+import {
+  applyAppUpdate,
+  getNeedRefresh,
+  getUpdateForced,
+  holdAppUpdate,
+  subscribeToAppUpdate,
+} from "@/lib/appUpdate";
 
 /** Версія, яку користувач уже бачив після оновлення. */
 const SEEN_VERSION_KEY = "jw.seen-version";
@@ -26,7 +32,16 @@ function writeSeenVersion(version: string) {
 /** «Є нова версія» + дія, яка її вмикає. */
 export function useAppUpdate() {
   const needRefresh = useSyncExternalStore(subscribeToAppUpdate, getNeedRefresh, () => false);
-  return { needRefresh, applyUpdate: applyAppUpdate };
+  const forced = useSyncExternalStore(subscribeToAppUpdate, getUpdateForced, () => false);
+  return { needRefresh, forced, applyUpdate: applyAppUpdate };
+}
+
+/**
+ * Екран, з якого грають: поки він відкритий, оновлення на весь екран не
+ * з'являється, а чекає виходу з нього (`APP-41`).
+ */
+export function useHoldAppUpdate() {
+  useEffect(() => holdAppUpdate(), []);
 }
 
 /**

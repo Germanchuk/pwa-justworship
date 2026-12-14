@@ -4,6 +4,7 @@ import {SpeakerWaveIcon, StopIcon} from "@heroicons/react/24/outline";
 
 import {useBand} from "#modules/Band/BandLayout";
 import {useWakeLock} from "#hooks/useWakeLock";
+import {useHoldAppUpdate} from "#hooks/useAppUpdate";
 import AudioHostEngine, {
   type AudioHostEngineState,
 } from "#modules/Band/audio/audioHostEngine";
@@ -103,6 +104,8 @@ export default function AudioHost() {
 
   // Екран хоста не має засинати посеред служіння.
   useWakeLock();
+  // Перезапуск обірвав би звук гурту — оновлення чекає виходу (`APP-41`).
+  useHoldAppUpdate();
 
   const isDesignatedHost =
     (band as {audioHostUserId?: number | null}).audioHostUserId != null &&

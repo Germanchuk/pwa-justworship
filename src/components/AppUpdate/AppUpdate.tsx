@@ -4,30 +4,51 @@ import { ArrowPathIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/outl
 import { Button } from "@/components/ui/button";
 import { APP_VERSION } from "#constants/changelog";
 import { useAppUpdate, useWhatsNew } from "#hooks/useAppUpdate";
+import { hardResetApp } from "@/lib/hardReset";
 
 /**
- * «Є нова версія» на головному екрані.
- *
- * Оновлення НЕ примусове: нова версія лежить готова, але вмикає її сам
- * користувач — щоб застосунок не перезавантажився посеред служіння.
+ * Скільки чекаємо перезапуску після «Оновити». Якщо сторінка досі тут,
+ * новий SW так і не перебрав керування — показуємо аварійний вихід.
  */
-export function UpdateBanner() {
-  const { needRefresh, applyUpdate } = useAppUpdate();
+const UPDATE_TIMEOUT_MS = 10_000;
+
+/** «Оновити»: стан кнопки і що робити, якщо перезапуск не стався. */
+function useUpdateAction() {
+  const { applyUpdate } = useAppUpdate();
   const [updating, setUpdating] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  if (!needRefresh) return null;
-
-  async function onUpdate() {
+  async function update() {
     setUpdating(true);
+    setFailed(false);
     try {
       // Перемикає SW і сама перезавантажує сторінку — стан «updating»
       // живе рівно до перезавантаження.
       await applyUpdate();
+      setTimeout(() => {
+        setUpdating(false);
+        setFailed(true);
+      }, UPDATE_TIMEOUT_MS);
     } catch (e) {
       console.error("App update failed", e);
       setUpdating(false);
+      setFailed(true);
     }
   }
+
+  return { updating, failed, update };
+}
+
+/**
+ * Малий банер «Є нова версія» на головному екрані й у «Налаштуваннях».
+ * Лишається там, де оновлення не примусове: без надійного зв'язку
+ * (`APP-40`). Коли зв'язок є, його накриває `ForcedUpdateScreen`.
+ */
+export function UpdateBanner() {
+  const { needRefresh } = useAppUpdate();
+  const { updating, update } = useUpdateAction();
+
+  if (!needRefresh) return null;
 
   return (
     <div className="mb-3 flex items-center gap-3 rounded-xl border border-foreground/20 bg-accent/50 p-3 shadow-xs">
@@ -40,10 +61,68 @@ export function UpdateBanner() {
           Оновлення вже завантажене — застосунок перезапуститься.
         </p>
       </div>
-      <Button size="sm" onClick={onUpdate} disabled={updating}>
+      <Button size="sm" onClick={update} disabled={updating}>
         <ArrowPathIcon className={updating ? "size-4 animate-spin" : "size-4"} />
         {updating ? "Оновлюю…" : "Оновити"}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * Примусове оновлення (`APP-22`): банер на весь екран поверх будь-якого
+ * екрана, крім тих, з яких грають (`APP-41`). Закрити не можна — лише
+ * оновитись. `touch-none` — щоб на iOS не прокручувалась сторінка під ним.
+ */
+export function ForcedUpdateScreen() {
+  const { forced } = useAppUpdate();
+  const { updating, failed, update } = useUpdateAction();
+  const [resetting, setResetting] = useState(false);
+
+  if (!forced) return null;
+
+  async function reset() {
+    setResetting(true);
+    try {
+      await hardResetApp();
+    } catch (e) {
+      console.error("Hard reset failed", e);
+      setResetting(false);
+    }
+  }
+
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="forced-update-title"
+      aria-describedby="forced-update-text"
+      className="fixed inset-0 z-[100] flex touch-none flex-col items-center justify-center gap-6 bg-[#f8f5eb] px-8 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-center text-foreground"
+    >
+      <span className="flex size-20 items-center justify-center rounded-2xl border border-border/70 bg-accent/50 text-foreground/70">
+        <SparklesIcon className="size-10" />
+      </span>
+      <div className="flex max-w-sm flex-col gap-2">
+        <h2 id="forced-update-title" className="text-2xl font-bold tracking-tight">
+          Є нова версія
+        </h2>
+        <p id="forced-update-text" className="text-muted-foreground">
+          {failed
+            ? "Не вдалося перезапустити застосунок. Скинь кеш — він завантажить нову версію з сервера. З акаунта не вийде."
+            : "Оновлення вже завантажене. Застосунок перезапуститься за кілька секунд."}
+        </p>
+      </div>
+      {failed ? (
+        <Button size="lg" className="h-12 w-full max-w-xs text-base" onClick={reset} disabled={resetting}>
+          <ArrowPathIcon className={resetting ? "size-5 animate-spin" : "size-5"} />
+          {resetting ? "Скидаю…" : "Скинути кеш і перезавантажити"}
+        </Button>
+      ) : (
+        <Button size="lg" className="h-12 w-full max-w-xs text-base" onClick={update} disabled={updating} autoFocus>
+          <ArrowPathIcon className={updating ? "size-5 animate-spin" : "size-5"} />
+          {updating ? "Оновлюю…" : "Оновити"}
+        </Button>
+      )}
     </div>
   );
 }
