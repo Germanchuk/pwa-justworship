@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { MENU_TILE } from "#modules/SingleSong/components/SongControls/tile";
 import { useNotesViewers, useSetNotesAudience } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
-import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
+import { useBandMembers, useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { noteCounts } from "../../model";
 import { useActiveSong } from "../activeSong";
 import { useDocVersion } from "../useLinesDoc";
@@ -54,6 +54,7 @@ export function useAudience() {
 /** Галочки учасників — у підменю «⋯» і в жовтій плитці. */
 export function AudienceItems({ audience, header = true }: { audience: NonNullable<ReturnType<typeof useAudience>>; header?: boolean }) {
   const song = useActiveSong();
+  const nameOf = useNameOf();
   return (
     <>
       {header && (
@@ -72,7 +73,7 @@ export function AudienceItems({ audience, header = true }: { audience: NonNullab
             onSelect={(e) => e.preventDefault()}
             onCheckedChange={() => audience.toggle(nick)}
           >
-            <span className="flex-1">{nick === audience.me ? "Мої" : nick}</span>
+            <span className="flex-1">{nick === audience.me ? "Мої" : nameOf(nick)}</span>
             {counts && (
               <span className="ml-3 text-xs tabular-nums text-muted-foreground">
                 {counts.together} ({counts.own})
@@ -89,9 +90,10 @@ export function AudienceItems({ audience, header = true }: { audience: NonNullab
 export function ViewingAsTile() {
   const audience = useAudience();
   const song = useActiveSong();
+  const nameOf = useNameOf();
   useDocVersion(song?.doc ?? null);
   if (!audience || audience.viewingSelf) return null;
-  const { viewers } = audience;
+  const viewers = audience.viewers.map(nameOf);
   const label = viewers.length === 1 ? `Примітки учасника ${viewers[0]}` : `Примітки: ${viewers.join(", ")}`;
   return (
     <DropdownMenu>

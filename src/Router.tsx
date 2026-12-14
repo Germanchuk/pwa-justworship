@@ -1,5 +1,5 @@
 import "./App.css";
-import { Route, Routes as RouterRoutes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes as RouterRoutes, useLocation } from "react-router-dom";
 
 import PublicLayout from "#layout/PublicLayout/PublicLayout";
 import ProtectedRoute from "#layout/ProtectedRoute/ProtectedRoute";
@@ -7,7 +7,6 @@ import BandLayout from "#modules/Band/BandLayout";
 
 import CreateSong from "#views/CreateSong/CreateSong";
 import Login from "#views/Login/Login";
-import Registration from "#views/Registration/Registration";
 import SingleSong from "#views/SingleSong/SingleSong";
 import FromScratch from "#views/FromScratch/FromScratch";
 import Preferences from "#views/Preferences/Preferences";
@@ -28,6 +27,8 @@ import Gathering from "#views/Gathering/Gathering";
 import ShadcnDemo from "#views/ShadcnDemo/ShadcnDemo";
 import Landing from "#views/Landing/Landing";
 import SearchSongs from "#views/SearchSongs/SearchSongs";
+import GoogleReturn from "#views/GoogleReturn/GoogleReturn";
+import Privacy from "#views/Privacy/Privacy";
 import { ForcedUpdateScreen } from "#components";
 
 function Router() {
@@ -78,7 +79,10 @@ function Router() {
         </Route>
         <Route element={<PublicLayout />}>
           <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Registration />} />
+          {/* Реєстрації з полями немає: акаунт — з першого входу через Google (`ACC-24`). */}
+          <Route path="/register" element={<Navigate to={Routes.Login} replace />} />
+          <Route path={Routes.GoogleReturn} element={<GoogleReturn />} />
+          <Route path={Routes.Privacy} element={<Privacy />} />
         </Route>
         <Route path="/shadcn-demo" element={<ShadcnDemo />} />
         <Route path="/landing" element={<Landing />} />

@@ -13,6 +13,7 @@ import { MetaModal } from "#modules/SingleSong/components/SlateLyricsPlayground/
 import { Switch } from "@/components/ui/switch";
 import { LANE_ICON, SHARED_DYNAMICS_ICON } from "../laneIcons";
 import { dynLaneId } from "../strip/planGeometry";
+import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { isAddedPlanLane, layerKey, planLaneName, type DynamicsLayer, type LaneKind } from "../../model";
 
 type Props = {
@@ -43,6 +44,7 @@ function Row({ icon, label, on, toggle, handle, li }: RowProps) {
 }
 
 export function ShowPanel({ doc, lanes, dynamics, writeOrder, me, hidden, write, onClose }: Props) {
+  const nameOf = useNameOf();
   const toggle = (id: string) => write(hidden.includes(id) ? hidden.filter((l) => l !== id) : [...hidden, id]);
   // «Учасники» — доріжки людей, без загальної, моєї й доданих.
   const others = dynamics.filter((l) => l !== null && l !== me && !isAddedPlanLane(doc, l)).map(dynLaneId);
@@ -82,7 +84,7 @@ export function ShowPanel({ doc, lanes, dynamics, writeOrder, me, hidden, write,
                   <ul ref={drop.innerRef} {...drop.droppableProps} className="divide-y rounded border">
                     {dynamics.map((layer, i) => {
                       const id = dynLaneId(layer);
-                      const name = planLaneName(doc, layer);
+                      const name = planLaneName(doc, layer, nameOf);
                       const added = isAddedPlanLane(doc, layer);
                       return (
                         <Draggable key={id} draggableId={id} index={i}>

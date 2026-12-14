@@ -10,6 +10,7 @@ import { ReactEditor, useSlateStatic } from "slate-react";
 import { cn } from "@/lib/utils";
 import { cardBg, cardBorder } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { consumePendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
+import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { othersSeeing, type NoteView } from "../../model";
 import { useEditorCtx } from "../context";
 
@@ -78,6 +79,7 @@ type BoxProps = {
 
 export function NoteCardBox({ view, canAnnotate, viewers, onBody, onFocus, onBlur, fit = false, className, style }: BoxProps) {
   const { note } = view;
+  const nameOf = useNameOf();
   const color = note.color || "#F5C518";
   const [draft, setDraft] = useState(note.body);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -181,7 +183,7 @@ export function NoteCardBox({ view, canAnnotate, viewers, onBody, onFocus, onBlu
           +{rest}
         </span>
       )}
-      {note.author && <span className="text-xs text-stone-500 shrink-0 self-center">{note.author}</span>}
+      {note.author && <span className="text-xs text-stone-500 shrink-0 self-center">{nameOf(note.author)}</span>}
     </div>
   );
 }

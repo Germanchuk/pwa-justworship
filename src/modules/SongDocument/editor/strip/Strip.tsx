@@ -74,6 +74,7 @@ import type { StepsSel } from "./useStripSteps";
 import { PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
 import { ghostView, layerKey, PLAN_ROW_PX, planGeometry, planKey, type PlanEdit, type PlanSpan } from "./planGeometry";
 import { sameProps } from "./sameProps";
+import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { chordInk, chordRuns } from "../chordInk";
 
 /**
@@ -539,6 +540,7 @@ const NO_MARKS: NoteView[] = [];
 function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[]; sections: Section[]; className: string }) {
   const { song, me, lanes, dynamics, zoom, capo, notes, timeSignature, key, defs, kindOf, steps, cardsEdit } = ctx;
   const mark = usePlayMark();
+  const nameOf = useNameOf();
 
   // Поле доріжок: межа з піснею — його права лінія, тож при прокрутці вбік вона лишається.
   const sticky = (extra: CSSProperties = {}): CSSProperties => ({ position: "sticky", left: 0, zIndex: 3, background: PAPER, boxShadow: GUTTER_EDGE, ...extra });
@@ -674,10 +676,10 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
 
   dynamics.forEach((layer, r) => {
     const row = dynamicsRow + r;
-    const label = planLaneName(song.doc, layer);
+    const label = planLaneName(song.doc, layer, nameOf);
     const name = layer === null ? "Загальна динаміка" : isAddedPlanLane(song.doc, layer) ? `Задуми: ${label}` : `Динаміка: ${label}`;
     items.push(
-      // Підпис — словом, вертикально згори вниз: «Загальна» чи нік повністю; не влазить — «…», повністю — підказкою (Герман 2026-12-09).
+      // Підпис — словом, вертикально згори вниз: «Загальна» чи ім'я повністю; не влазить — «…», повністю — підказкою (Герман 2026-12-09).
       <div key={`gd${layerKey(layer)}`} title={name} className="flex justify-center pt-1" style={{ gridColumn: 1, gridRow: row, ...sticky({ boxShadow: `${GUTTER_EDGE}, ${RULE}` }) }}>
         <span
           aria-label={name}

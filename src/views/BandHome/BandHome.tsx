@@ -7,6 +7,7 @@ import { bandPath } from "#constants/routes";
 import { formatDate } from "#utils/utils";
 import { useBand } from "#modules/Band/BandLayout";
 import { bandApi, type BandMember } from "#modules/Band/api/band";
+import { initials, personName } from "#modules/AuthenticatedUser/displayName";
 import { Button } from "@/components/ui/button";
 
 /** Скільки рядків показує прев'ю секції. Далі — «усі …». */
@@ -98,11 +99,6 @@ export default function BandHome() {
   );
 }
 
-/** Ініціали для аватарки учасника: перші дві літери нікнейму. */
-function initials(username = "") {
-  return username.slice(0, 2).toUpperCase();
-}
-
 function MembersRow({
   bandId,
   members,
@@ -129,10 +125,10 @@ function MembersRow({
           {shown.map((member) => (
             <span
               key={member.id}
-              title={member.username}
+              title={personName(member)}
               className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-semibold text-foreground/70"
             >
-              {initials(member.username)}
+              {initials(member)}
             </span>
           ))}
           {rest > 0 && (

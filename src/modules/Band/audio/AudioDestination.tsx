@@ -1,5 +1,7 @@
 import { SpeakerWaveIcon } from "@heroicons/react/24/outline";
 
+import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
+
 import type { PlaybackRoute } from "./hostView";
 import type { AudioHostStatus } from "./types";
 
@@ -24,14 +26,16 @@ interface Props {
 }
 
 export const AudioDestination = ({ route, status }: Props) => {
+  const nameOf = useNameOf();
   if (route !== "host") return null;
+  const host = status?.username ? nameOf(status.username) : "хост";
   return (
     <span
       className="glass flex h-13 items-center gap-0.5 rounded-[19px] px-2 text-xs font-semibold text-blue-900 max-w-32"
-      title={`Звук грає: ${status?.username ?? "хост"}`}
+      title={`Звук грає: ${host}`}
     >
       <SpeakerWaveIcon className="size-4 shrink-0" />
-      <span className="truncate">{status?.username ?? "хост"}</span>
+      <span className="truncate">{host}</span>
     </span>
   );
 };

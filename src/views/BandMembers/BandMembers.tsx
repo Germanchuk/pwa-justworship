@@ -13,6 +13,7 @@ import {
 } from "#modules/Band/api/band";
 import DeleteBand from "./DeleteBand";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
+import { personName } from "#modules/AuthenticatedUser/displayName";
 import { bandPath } from "#constants/routes";
 import { Button } from "@/components/ui/button";
 
@@ -89,7 +90,7 @@ export default function BandMembers() {
               >
                 <span className="flex-1 min-w-0 flex flex-col">
                   <span className="text-sm font-semibold text-stone-800 truncate">
-                    {member.username}
+                    {personName(member)}
                     {isMe && (
                       <span className="text-stone-400 font-normal"> (я)</span>
                     )}

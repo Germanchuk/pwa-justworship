@@ -215,7 +215,7 @@ export default function Landing() {
                 <ArrowRightIcon className="size-4" />
               </Button>
             </a>
-            <Link to="/register" className="sm:w-auto">
+            <Link to="/login" className="sm:w-auto">
               <Button
                 size="lg"
                 variant="outline"
@@ -367,7 +367,7 @@ export default function Landing() {
                 <ArrowRightIcon className="size-4" />
               </Button>
             </a>
-            <Link to="/register">
+            <Link to="/login">
               <Button
                 size="lg"
                 variant="ghost"
@@ -389,6 +389,9 @@ export default function Landing() {
             </div>
             <span>Just Worship · © {new Date().getFullYear()}</span>
           </div>
+          <Link to="/privacy" className="hover:text-foreground transition-colors">
+            Конфіденційність
+          </Link>
           <a
             href={SUPPORT_TELEGRAM_URL}
             target="_blank"

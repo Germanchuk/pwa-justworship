@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { fetchAPI } from "../../utils/fetch-api";
 import Card from "../../components/SongsList/SongsList";
 import { useSelector } from "react-redux";
+import { personName } from "#modules/AuthenticatedUser/displayName";
 
 export default function Home() {
   const [lists, setLists] = React.useState([]);
@@ -16,7 +17,7 @@ export default function Home() {
   return (
     <>
       <h1 className="text-3xl font-bold tracking-tight pb-4">
-        Привіт, @{user?.username}
+        Привіт, {personName(user)}
       </h1>
       {/* <ChurchSelector church={user?.church} />
       <BandSelector bands={user?.bands} currentBand={user?.currentBand} /> */}

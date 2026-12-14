@@ -140,6 +140,11 @@ export function getUpdateForced(): boolean {
   return needRefresh && holds === 0 && connectionOk;
 }
 
+/** Хтось зараз грає (`APP-41`): повноекранне чекає — і привʼязка Google теж (`ACC-25`). */
+export function getPlayHeld(): boolean {
+  return holds > 0;
+}
+
 /**
  * Екран, з якого грають, відкладає примусове оновлення, поки змонтований
  * (`APP-41`). Повертає функцію, що знімає утримання.

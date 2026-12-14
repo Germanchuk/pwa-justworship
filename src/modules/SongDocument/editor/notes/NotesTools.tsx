@@ -42,7 +42,7 @@ import {
   STRIKE_COLOR,
 } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { setPendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
-import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
+import { useBandMembers, useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { addNote, ALL, isTimeRange, laneOfText, moveNoteTo, textOfLane, othersSeeing, removeNote, undoable, updateNote, type NoteView, type Pos, type Song } from "../../model";
 import type { LaneView } from "../../bridge/laneView";
 
@@ -348,6 +348,7 @@ export function ColorMenu({ color, onPick }: { color: string; onPick: (color: st
  */
 export function AudienceMenu({ me, visibleFor, onChange }: { me: string; visibleFor: string[]; onChange: (v: string[]) => void }) {
   const members = useBandMembers();
+  const nameOf = useNameOf();
   if (visibleFor.includes(ALL)) return null;
   const names = members.map((m) => m.username).filter((u): u is string => !!u && u !== me);
   const former = visibleFor.filter((u) => u !== me && !names.includes(u));
@@ -376,7 +377,7 @@ export function AudienceMenu({ me, visibleFor, onChange }: { me: string; visible
               onSelect={(e) => e.preventDefault()}
               onCheckedChange={() => toggle(nick)}
             >
-              {nick === me ? "Я" : nick}
+              {nick === me ? "Я" : nameOf(nick)}
             </DropdownMenuCheckboxItem>
           );
         })}

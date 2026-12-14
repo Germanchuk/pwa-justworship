@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSelector } from "react-redux";
 
 import { bandApi, type BandMember } from "../../../api";
 import { useBandOrNull } from "#modules/Band/BandLayout";
+import { nameOfKey, type Person } from "#modules/AuthenticatedUser/displayName";
 
 /**
- * Склад поточного гурту. Тягнеться лише коли потрібен (споживачі —
- * `NotesAudienceSelect` і «Хто бачить» у `CommentsFab`, обидва живуть тільки
- * в режимі приміток) і кешується на
+ * Склад поточного гурту. Тягнеться лише коли потрібен (вибір адресатів
+ * приміток, доріжки задумів, імена авторів — `useNameOf`) і кешується на
  * рівні модуля по id гурту: перемикання режимів туди-сюди не має смикати
  * мережу, а склад гурту між сесіями майже не змінюється.
  */
@@ -48,4 +49,14 @@ export const useBandMembers = (): BandMember[] => {
   }, [key]);
 
   return members;
+};
+
+/**
+ * Ключ акаунта → ім'я для екрана (`ACC-23`): серед складу гурту й мене.
+ * Без складу (офлайн) старі ключі лишаються нікнеймами, нові — «Учасник».
+ */
+export const useNameOf = (): ((key: string) => string) => {
+  const me = useSelector((state: { user?: Person }) => state.user);
+  const members = useBandMembers();
+  return useCallback((key: string) => nameOfKey(key, [me, ...members]), [me, members]);
 };

@@ -9,6 +9,7 @@ import { usePageBar } from "#layout/PageBar/hooks";
 import { useBandOrNull, type Band } from "#modules/Band/BandLayout";
 import { cn } from "@/lib/utils";
 import { barSpot } from "./path";
+import { initials } from "#modules/AuthenticatedUser/displayName";
 
 /** Скільки літер назви гурту влазить у шлях на 375px (`APP-33`). */
 const BAND_NAME_MAX = 10;
@@ -91,7 +92,7 @@ export default function BottomBar() {
     onBack: useBack(spot.back),
     band: useLastValue(spot.bandId && band ? band : null),
     screen: useLastValue(screenLabel),
-    initials: (user?.username ?? "").slice(0, 2).toUpperCase(),
+    initials: initials(user),
     isLoading,
     queue: useQueue(lead, [!!spot.bandId, !!spot.screen, atHome]),
   };

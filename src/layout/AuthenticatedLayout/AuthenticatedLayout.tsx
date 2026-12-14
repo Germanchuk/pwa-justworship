@@ -8,6 +8,7 @@ import { useLocation } from "react-router-dom";
 import BottomBar from "../BottomBar/BottomBar";
 import HardReloadButton from "../HardReloadButton/HardReloadButton";
 import {Container} from "#components";
+import { GoogleLinkGate } from "#modules/AuthenticatedUser/GoogleLinkGate";
 
 export default function AuthenticatedLayout({ children }) {
   const dispatch = useDispatch();
@@ -36,6 +37,7 @@ export default function AuthenticatedLayout({ children }) {
       </ErrorBoundary>
       {/*<HardReloadButton />*/}
       <BottomBar />
+      <GoogleLinkGate />
     </>
   );
 }

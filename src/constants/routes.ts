@@ -3,7 +3,9 @@ import type { SongMode } from "#modules/SingleSong/mode";
 export enum Routes {
   Root = "/",
   Login = "/login",
-  Register = "/register",
+  // Сюди Google повертає після вибору акаунта (`ACC-28`).
+  GoogleReturn = "/auth/google",
+  Privacy = "/privacy",
   Preferences = "/preferences",
   // Пошук пісні по всіх гуртах юзера — поки що лише екран з полем вводу.
   SearchSongs = "/search",

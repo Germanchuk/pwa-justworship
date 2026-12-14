@@ -14,7 +14,10 @@ export const BAND_ROLE_LABEL: Record<BandRole, string> = {
 
 export type BandMember = {
   id: number | string;
+  /** Ключ у документах пісні (ADR-0020); на екран — `personName`. */
   username: string;
+  /** Ім'я з Google (`ACC-23`); `null` — акаунт ще без Google. */
+  name?: string | null;
   role: BandRole;
 };
 

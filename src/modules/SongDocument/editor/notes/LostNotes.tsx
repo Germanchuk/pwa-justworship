@@ -10,12 +10,14 @@ import { useState } from "react";
 import { ChevronDown, Copy, Strikethrough, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
+import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { notesOf, undoable, type NoteView, type Song } from "../../model";
 
 const ownPrivate = ({ note }: NoteView) => note.visibleFor.length === 1 && note.visibleFor[0] === note.author;
 
 export function LostNotes({ song, notes }: { song: Song; notes: NoteView[] }) {
   const [open, setOpen] = useState(true);
+  const nameOf = useNameOf();
   const lost = notes.filter((n) => n.status === "lost" && !ownPrivate(n));
   if (!lost.length) return null;
   return (
@@ -42,7 +44,7 @@ export function LostNotes({ song, notes }: { song: Song; notes: NoteView[] }) {
               <div className="flex-1 min-w-0">
                 <p className="whitespace-pre-wrap break-words">{note.body || <span className="italic text-muted-foreground">(без тексту)</span>}</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  було на «{note.quote}» · {note.author}
+                  було на «{note.quote}» · {nameOf(note.author)}
                 </p>
               </div>
               <button

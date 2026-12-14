@@ -58,9 +58,10 @@ export const removePlanLane = (doc: Y.Doc, id: string) => patch(doc, id, { remov
 export const restorePlanLane = (doc: Y.Doc, id: string) => patch(doc, id, { removed: false });
 
 /** Підпис доріжки задумів: «Загальна», назва доданої чи нік учасника. */
-export function planLaneName(doc: Y.Doc, layer: DynamicsLayer): string {
+/** Підпис доріжки задумів; особиста — ім'я людини за ключем (`nameOf`, `ACC-23`). */
+export function planLaneName(doc: Y.Doc, layer: DynamicsLayer, nameOf: (key: string) => string = (key) => key): string {
   if (layer === null) return "Загальна";
-  return planLanesMap(doc).get(layer)?.name || layer;
+  return planLanesMap(doc).get(layer)?.name || nameOf(layer);
 }
 
 /** Ключ доріжки задумів у списках (`planOrder`, `hiddenLanes` через `dynLaneId`): загальна — `*`. */
