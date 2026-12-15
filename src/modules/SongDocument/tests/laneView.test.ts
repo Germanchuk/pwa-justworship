@@ -94,13 +94,13 @@ describe("Enter, Backspace, Delete — як у звичайному тексті
 
   it("Enter на початку рядка — над ним порожній, а рядок пісні з динамікою їде вниз цілим", () => {
     const { net, A } = setup(ALL, ALL);
-    change(net.A, () => paintLines(net.A, [linesOf(net.A)[1]], "loud", null, "Оля"));
+    change(net.A, () => paintLines(net.A, [linesOf(net.A)[1]], "loud", "Оля"));
     at(A, 2, 0);
     Editor.insertBreak(A.view);
     expect(texts(net.B).slice(1, 4)).toEqual(["c:Am F       C   G", "e:", "w:Ти святий, Господь"]);
     // Акорди відірвались від слів (між ними порожній) — динаміка лишилась на рядку слів.
     expect(doc(net.B).slice(1, 4)).toEqual(["Am F       C   G / ", " / ", " / Ти святий, Господь"]);
-    expect(colorAt(net.B, 3, null)).toBe("loud");
+    expect(colorAt(net.B, 3)).toBe("loud");
   });
 
   it("Backspace на початку слів склеює їх з акордами над ними — виходить рядок слів", () => {
@@ -113,11 +113,11 @@ describe("Enter, Backspace, Delete — як у звичайному тексті
 
   it("Backspace під порожнім рядком прибирає порожній — рядок піднімається цілим, з динамікою", () => {
     const { net, A } = setup(ALL, ALL);
-    change(net.A, () => paintLines(net.A, [linesOf(net.A)[4]], "calm", null, "Оля"));
+    change(net.A, () => paintLines(net.A, [linesOf(net.A)[4]], "calm", "Оля"));
     at(A, 6, 0);
     Editor.deleteBackward(A.view);
     expect(doc(net.B).slice(3)).toEqual(["F G / Алилуя"]);
-    expect(colorAt(net.B, 3, null)).toBe("calm");
+    expect(colorAt(net.B, 3)).toBe("calm");
   });
 
   it("Delete у кінці рядка приєднує наступний", () => {
@@ -281,7 +281,7 @@ describe("зміни моделі в обхід видимого", () => {
   it("пофарбували рядок у моделі — видиме дерево не перебудовується (динаміка не в дереві Slate)", () => {
     const { net, A } = setup(ALL, ALL);
     const before = A.view.children;
-    change(net.A, () => paintLines(net.A, [linesOf(net.A)[1]], "loud", null, "Оля"));
+    change(net.A, () => paintLines(net.A, [linesOf(net.A)[1]], "loud", "Оля"));
     expect(A.view.children).toBe(before);
   });
 });

@@ -6,7 +6,6 @@ import { planGeometry } from "../editor/strip/planGeometry";
 import {
   addLane,
   addNote,
-  ALL,
   barSizes,
   cellAt,
   cellSpan,
@@ -407,12 +406,12 @@ describe("примітки на кроках — проміжок часу ря�
       addNote(song, ln, id, cellSpan(sc(kind, zoom), from)[0], cellSpan(sc(kind, zoom), to - 1)[1], {
         id: "n",
         author: "Оля",
-        visibleFor: [ALL],
+        visibleFor: ["Оля"],
         color: "#F5C518",
         body: "",
       }),
     );
-  const shown = (song: Song) => resolveNotes(song, [], () => true).map((n) => ({ status: n.status, line: n.line, at: n.at, quote: n.note.quote }));
+  const shown = (song: Song) => resolveNotes(song, null, () => true).map((n) => ({ status: n.status, line: n.line, at: n.at, quote: n.note.quote }));
 
   it("крок — у тіках від початку рядка; у прямокутників той самий час", () => {
     expect(cellSpan(sc("tab"), 0)).toEqual([0, 24]);

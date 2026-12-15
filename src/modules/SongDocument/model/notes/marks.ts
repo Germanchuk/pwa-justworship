@@ -14,6 +14,13 @@
  * позначеного символу, кінець — до останнього: дописане по краях у позначку
  * не входить.
  *
+ * Позначка в тексті може йти крізь кілька рядків (ADR-0022): від першого
+ * позначеного символу до останнього, акорди й структурні примітки між ними —
+ * транзитом. У смузі вона ще й проміжок часу на доріжках адресатів, і тоді
+ * координат дві (`time.ts`): головна — та, у якій межі правили останніми.
+ * Правили в смузі — у записі ще й `span` (межі в часі, як у задуму) і
+ * `lead: "time"`; позначку в тексті тоді теж переписано — з часу.
+ *
  * Клітинкова доріжка (таби, кахон, прямокутники) — псевдо-текст, де «символ»
  * — крок (у табах — усі шість струн кроку разом). Її позначка — проміжок часу
  * від початку рядка в тіках (`cellSpan`): масштаб показу її не зсуває, а
@@ -24,9 +31,13 @@ import { cellsQuote, lineTicks } from "../cells";
 import { allLanes, type CellKind } from "../lanes";
 import { readMeta } from "../meta";
 import { laneMap, laneOf, laneText, layout, lineOfIndex, rowOfText, textLines } from "../read";
-import type { LaneType, Line, LineAt, Song } from "../song";
+import type { LaneType, Line, LineAt, Pos, Song } from "../song";
+import type { PlanEdge } from "../dynamics";
 
-/** Кому видно примітку: `ALL` — усім, інакше ніки (автор і адресати). */
+/**
+ * Кому видно примітку: ніки (автор і адресати). `ALL` — давній публічний
+ * коментар (`NOTE-3`): з 2026-12-15 не читається (ADR-0022).
+ */
 export const ALL = "all";
 
 /** Позначка в тексті — відносні позиції Yjs. */
@@ -35,7 +46,19 @@ export type TextRange = { anchor: unknown; focus: unknown; quote: string };
 export type TimeRange = { from: number; to: number; quote: string };
 export type NoteRange = TextRange | TimeRange;
 export const isTimeRange = (range: NoteRange): range is TimeRange => typeof (range as TimeRange).from === "number";
-export type NoteRecord = NoteRange & NoteFields;
+export type NoteRecord = NoteRange &
+  NoteFields & {
+    /** Межі в часі — коли правили в смузі (`time.ts`). */
+    span?: NoteSpan;
+    /** Головна координата — час (межі правили в смузі останніми); без нього — текст. */
+    lead?: "time";
+    /**
+     * Позначка може йти крізь рядки (ADR-0022). Давні записи — без нього: їхню
+     * позначку, як і раніше, видно лише в рядку першого символу (Enter посеред
+     * позначеного лишав її першій частині).
+     */
+    across?: true;
+  };
 /** Поля примітки, крім позначки. */
 export type NoteFields = {
   id: string;
@@ -45,7 +68,13 @@ export type NoteFields = {
   color: string;
   /** Текст картки; порожній — просто підсвітка. */
   body: string;
+  /** Коли з'явилась (мс): з тих, що налазять на доріжці смуги, видно новішу. Давні записи — без нього (0). */
+  t?: number;
 };
+/** Межі примітки в часі — як у задуму (`dynamics.ts`): маркер рядка пісні й тік. */
+export type NoteSpan = { start: PlanEdge; end: PlanEdge };
+/** Позначка в тексті, а коли межі правили в смузі, — ще й час, і тоді головний він (`lead`). */
+export type TextNote = NoteRecord & TextRange;
 
 export const STRIKE = "strike";
 
@@ -69,13 +98,14 @@ export function laneOfText(song: Song, tl: number): { line: number; lane: "words
 
 /**
  * Чиїми очима дивимось — набір ніків. Примітку видно, коли її бачить КОЖЕН
- * з набору: публічну — завжди, адресну — коли всі з набору серед адресатів.
- * Порожній набір бачить лише публічні.
+ * з набору: усі з набору серед адресатів. Порожній набір не бачить нічого.
  */
 export type Audience = readonly string[];
 
-export const canSee = (note: NoteRecord, audience: Audience) =>
-  note.visibleFor.includes(ALL) || (audience.length > 0 && audience.every((nick) => note.visibleFor.includes(nick)));
+export const canSee = (note: NoteRecord, audience: Audience) => audience.length > 0 && audience.every((nick) => note.visibleFor.includes(nick));
+
+/** Давній публічний коментар (`NOTE-3`) — не читається (ADR-0022). */
+export const isPublic = (note: NoteRecord) => note.visibleFor.includes(ALL);
 
 export const rel = (type: Y.AbstractType<unknown>, index: number, assoc: number) =>
   Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(type, index, assoc));
@@ -159,18 +189,17 @@ export function addNote(
 
 /**
  * Видалити примітку очима `audience` (`NOTE-25`): з адресатів зникають ті,
- * чиїми очима дивимось; не лишилось нікого — примітка зникає. Публічну
- * звузити нема кого — вона зникає для всіх (`NOTE-32`). Викликати в транзакції.
+ * чиїми очима дивимось (у смузі — той, з чиєї доріжки); не лишилось нікого —
+ * примітка зникає. Викликати в транзакції.
  */
 export function removeNote(line: Line, lane: LaneType, note: NoteRecord, audience: Audience) {
-  const rest = note.visibleFor.includes(ALL) ? [] : note.visibleFor.filter((nick) => !audience.includes(nick));
+  const rest = note.visibleFor.filter((nick) => !audience.includes(nick));
   if (rest.length) notesOf(line, lane).set(note.id, { ...note, visibleFor: rest });
   else notesOf(line, lane).delete(note.id);
 }
 
-/** Скільки людей бачить примітку поза `audience` — «+N» на картці (`NOTE-31`); публічна — 0. */
-export const othersSeeing = (note: NoteRecord, audience: Audience) =>
-  note.visibleFor.includes(ALL) ? 0 : note.visibleFor.filter((nick) => !audience.includes(nick)).length;
+/** Скільки людей бачить примітку поза `audience` — «+N» на картці (`NOTE-31`). */
+export const othersSeeing = (note: NoteRecord, audience: Audience) => note.visibleFor.filter((nick) => !audience.includes(nick)).length;
 
 /** Змінити поля запису примітки: колір, текст, адресати (`NOTE-4`, `NOTE-37`, `NOTE-42`). Викликати в транзакції. */
 export function updateNote(line: Line, lane: LaneType, id: string, patch: Partial<Pick<NoteRecord, "color" | "body" | "visibleFor">>) {
@@ -179,15 +208,70 @@ export function updateNote(line: Line, lane: LaneType, id: string, patch: Partia
   if (note) notes.set(id, { ...note, ...patch });
 }
 
+/** Лише поля примітки — без позначки й часу. */
+export const fieldsOf = ({ id, author, visibleFor, color, body, t }: NoteRecord): NoteFields => ({ id, author, visibleFor, color, body, ...(t !== undefined && { t }) });
+
 /**
  * Нова область примітки (`NOTE-43`): та сама примітка — колір, адресати, автор,
  * текст — на символах `from…to` доріжки рядка `ln`. Запис переїжджає в цей
- * рядок і доріжку. Викликати в транзакції.
+ * рядок і доріжку; головний знову текст (час, якщо був, — геть). Викликати в транзакції.
  */
 export function moveNoteTo(song: Song, holder: Line, lane: LaneType, id: string, ln: number, toLane: LaneType, from: number, to: number) {
   const note = notesOf(holder, lane).get(id);
   if (!note) return;
   notesOf(holder, lane).delete(id);
-  const { id: key, author, visibleFor, color, body } = note;
-  addNote(song, ln, toLane, from, to, { id: key, author, visibleFor, color, body });
+  addNote(song, ln, toLane, from, to, fieldsOf(note));
+}
+
+/**
+ * Позначка в спільному тексті від `a` до `f` (рядок тексту й символ) — і
+ * крізь рядки (ADR-0022): початок прив'язаний до першого позначеного символу,
+ * кінець — до останнього.
+ */
+export function textRange(song: Song, a: Pos, f: Pos): TextRange {
+  const tls = textLines(song);
+  const from = tls[a.line].at + 1 + a.offset;
+  const to = tls[f.line].at + 1 + f.offset;
+  const quote = tls
+    .slice(a.line, f.line + 1)
+    .map((t, i) => t.text.slice(i === 0 ? a.offset : 0, a.line + i === f.line ? f.offset : undefined))
+    .join("\n");
+  return { anchor: rel(song.text, from, 0), focus: rel(song.text, to, -1), quote };
+}
+
+/** Нова примітка на тексті від `a` до `f` — і крізь рядки. Запис — на маркері рядка тексту `a`. Викликати в транзакції. */
+export function addNoteText(song: Song, a: Pos, f: Pos, note: NoteFields) {
+  notesOf(textLines(song)[a.line].line, "words").set(note.id, { ...note, ...textRange(song, a, f), across: true });
+}
+
+/** Нова область примітки на тексті від `a` до `f` (`NOTE-43`, і крізь рядки); головний знову текст. Викликати в транзакції. */
+export function moveNoteText(song: Song, holder: Line, lane: LaneType, id: string, a: Pos, f: Pos) {
+  const note = notesOf(holder, lane).get(id);
+  if (!note) return;
+  notesOf(holder, lane).delete(id);
+  addNoteText(song, a, f, fieldsOf(note));
+}
+
+/** Примітка до тексту пісні за id і маркер, що її несе (запис переїжджає, тож шукаємо щоразу). */
+export function findNote(song: Song, id: string): { holder: Line; note: NoteRecord } | null {
+  for (const t of textLines(song)) {
+    const note = notesOf(t.line, "words")?.get(id);
+    if (note) return { holder: t.line, note };
+  }
+  return null;
+}
+
+/**
+ * Записи приміток до тексту з часом (`span`) — на всіх маркерах. Читає
+ * документ наживо (без `textLines`): правила рядків кличуть це посеред своєї
+ * транзакції, коли маркери щойно додано чи перенесено.
+ */
+export function spannedNotes(song: Song): { map: Y.Map<NoteRecord>; note: NoteRecord & { span: NoteSpan } }[] {
+  const out: { map: Y.Map<NoteRecord>; note: NoteRecord & { span: NoteSpan } }[] = [];
+  for (const { insert } of song.text.toDelta() as { insert: unknown }[]) {
+    if (!(insert instanceof Y.Map)) continue;
+    const map = notesOf(insert as Line, "words");
+    map?.forEach((note) => note.span && out.push({ map, note: note as NoteRecord & { span: NoteSpan } }));
+  }
+  return out;
 }

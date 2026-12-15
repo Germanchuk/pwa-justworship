@@ -19,7 +19,7 @@ export const LANE_ICON: Record<LaneKind, LucideIcon> = {
 
 /** Ряд структурних приміток у смузі — як доріжка: вказівник, звідки почалась частина пісні. */
 export const SECTION_ICON: LucideIcon = Milestone;
-/** Загальна доріжка динаміки в смузі — динаміка всього гурту (доріжки учасників — ініціалами). */
+/** Загальна доріжка динаміки в смузі — динаміка всього гурту (доріжки учасників — іменами). */
 export const SHARED_DYNAMICS_ICON: LucideIcon = UsersRound;
 /** Таймлайн смуги (такти пісні наскрізно) — теж як доріжка. */
 export const TIMELINE_ICON: LucideIcon = Clock;

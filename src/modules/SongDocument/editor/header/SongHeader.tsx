@@ -224,13 +224,12 @@ export function SongHeader({ song, me, canEdit, capoApplies, simple = false, dyn
       )}
       {open === "show" && me && (
         <ShowPanel
-          doc={doc}
           lanes={showLanes}
           dynamics={showDynamics}
           writeOrder={(keys) => writePlanOrder(doc, me, keys)}
           me={me} hidden={hidden} write={(next) => writeHiddenLanes(doc, me, next)} onClose={close} />
       )}
-      {open === "lanes" && <LanesPanel song={song} me={me} onClose={close} />}
+      {open === "lanes" && <LanesPanel song={song} onClose={close} />}
       {open === "capo" && me && <CapoModal current={capo.fret} onSave={(fret) => writeCapo(doc, me, { fret, off: false })} onClose={close} />}
     </div>
   );

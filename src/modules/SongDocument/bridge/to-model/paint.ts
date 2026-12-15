@@ -3,17 +3,17 @@
  * мазок пальцем — одна правка моделі (задуми доріжки динаміки, `paintLines`)
  * і один крок undo.
  */
-import { DynamicsLayer, DynamicsStepKey, Line, paintLines, undoable } from "../../model";
+import { DynamicsStepKey, Line, paintLines, undoable } from "../../model";
 import type { History } from "../history";
 import type { ViewState } from "../state";
 
-/** Пофарбувати рядки `lines` у шарі `layer` (`key` null — гумка); `author` — хто фарбує. */
-export type Paint = (lines: Line[], key: DynamicsStepKey | null, layer: DynamicsLayer, author: string) => void;
+/** Пофарбувати рядки `lines` загальної доріжки (`key` null — гумка); `author` — хто фарбує. */
+export type Paint = (lines: Line[], key: DynamicsStepKey | null, author: string) => void;
 
 export function installPaint(s: ViewState, history: History): Paint {
-  return (lines, key, layer, author) => {
+  return (lines, key, author) => {
     history.before();
-    undoable(s.song, () => paintLines(s.song, lines, key, layer, author));
+    undoable(s.song, () => paintLines(s.song, lines, key, author));
     history.after();
   };
 }

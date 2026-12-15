@@ -15,7 +15,7 @@
  *   задумів — на маркері слів (без слів — акордів).
  *
  *   lanes: Y.Map — доріжки пісні (`lanes.ts`); meta: Y.Map — шапка пісні
- *   (`meta.ts`); plans: Y.Map — динаміка, задуми на її доріжках
+ *   (`meta.ts`); plans: Y.Map — динаміка, задуми загальної доріжки
  *   (`dynamics.ts`); особисте поза рядками — `personal.ts`.
  *
  * Чому так: Enter — це вставка маркера, склеювання — видалення маркера.
@@ -41,12 +41,11 @@ export type TextKind = "empty" | "note" | "chords" | "words";
 /** Маркер рядка тексту — вбудована в текст пісні Y.Map; він же ідентичність рядка. */
 export type Line = Y.Map<unknown>;
 export type Song = { doc: Y.Doc; text: Y.Text };
-/** Рядок засіву; `dynamics` / `dynamicsBy` — колір загальної й особистих доріжок динаміки (стануть задумами, `appendLines`). */
+/** Рядок засіву; `dynamics` — колір загальної доріжки динаміки (стане задумами, `appendLines`). */
 export type LineInit = {
   words?: string;
   chords?: string;
   dynamics?: DynamicsStepKey | null;
-  dynamicsBy?: Record<string, DynamicsStepKey>;
 };
 
 /** Рядок тексту: маркер, де він стоїть у тексті пісні, текст і вид. */
@@ -92,8 +91,5 @@ export function appendLines(song: Song, inits: LineInit[]) {
   });
   const lines = layout(song);
   const initOf = (ln: number) => (ln >= first ? inits[ln - first] : undefined);
-  writeRuns(song, null, (_, ln) => initOf(ln)?.dynamics ?? null, lines);
-  new Set(inits.flatMap((i) => Object.keys(i.dynamicsBy ?? {}))).forEach((nick) =>
-    writeRuns(song, nick, (_, ln) => initOf(ln)?.dynamicsBy?.[nick] ?? null, lines),
-  );
+  writeRuns(song, (_, ln) => initOf(ln)?.dynamics ?? null, lines);
 }

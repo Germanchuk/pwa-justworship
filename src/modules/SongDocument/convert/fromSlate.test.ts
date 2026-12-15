@@ -103,7 +103,7 @@ describe("перенесення пісні зі старого документ
       }),
     ];
     const song = songOf(convertSong(nodes).doc);
-    expect(layout(song).map((_, ln) => colorAt(song, ln, null))).toEqual([null, "calm", "calm", "loud", "loud"]);
+    expect(layout(song).map((_, ln) => colorAt(song, ln))).toEqual([null, "calm", "calm", "loud", "loud"]);
   });
 
   it("примітки: запис і колір зі старого; багаторядкова — до першого рядка; акорди+слова — лише слова; підсвітка без запису — порожній текст", () => {
@@ -111,7 +111,7 @@ describe("перенесення пісні зі старого документ
     const nodes = [
       ...header({
         "note:n1": { body: "тихо", color: "#2196F3", visibleFor: ["Оля", "Вова"], author: "gmann" },
-        "note:n2": { body: "разом", color: "strike", visibleFor: ["all"], author: "gmann" },
+        "note:n2": { body: "разом", color: "strike", visibleFor: ["Оля"], author: "gmann" },
       }),
       section([
         chords("Am      F"),
@@ -132,18 +132,18 @@ describe("перенесення пісні зі старого документ
     }));
     expect(notes).toEqual([
       { id: "n1", lane: "words", at: [0, 3, 9], body: "тихо", color: "#2196F3", visibleFor: ["Оля", "Вова"] },
-      { id: "n2", lane: "words", at: [1, 0, 11], body: "разом", color: "strike", visibleFor: ["all"] },
+      { id: "n2", lane: "words", at: [1, 0, 11], body: "разом", color: "strike", visibleFor: ["Оля"] },
       { id: "h1", lane: "words", at: [1, 5, 11], body: "", color: "#F5C518", visibleFor: ["Оля"] },
     ]);
   });
 
   it("мітка, перетворена на /…, — позначка зсувається на «/»", () => {
     const nodes = [
-      ...header({ "note:n1": { body: "голосно", color: "#2196F3", visibleFor: ["all"], author: "gmann" } }),
+      ...header({ "note:n1": { body: "голосно", color: "#2196F3", visibleFor: ["Оля"], author: "gmann" } }),
       section([words(t("  Приспів", [{ commentId: "n1" }]))]),
     ];
     const song = songOf(convertSong(nodes, [{ sec: 1, row: 0, text: "  Приспів", as: "note", note: "/Приспів" }]).doc);
-    const [note] = resolveNotes(song, [], () => true);
+    const [note] = resolveNotes(song, null, () => true);
     expect(note.at).toEqual({ line: 0, from: 1, to: 8 });
   });
 });

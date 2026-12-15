@@ -25,7 +25,7 @@ export const texts = (song: Song) => textLines(song).map((t) => `${t.kind[0]}:${
 
 /** Документ з динамікою — для перевірки атрибутів рядка. */
 export const rows = (song: Song) =>
-  layout(song).map((l, ln) => ({ chords: l.chords, words: l.words, dynamics: colorAt(song, ln, null) }));
+  layout(song).map((l, ln) => ({ chords: l.chords, words: l.words, dynamics: colorAt(song, ln) }));
 
 /** Поставити курсор у видимому дереві: рядок (номер у видимому), символ. */
 export const at = (h: LaneView, ln: number, offset: number) => Transforms.select(h.view, { path: [ln, 0], offset });

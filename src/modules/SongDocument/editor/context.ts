@@ -9,7 +9,7 @@ import type { Stroke } from "./dynamics/useStroke";
 export type EditorCtx = {
   song: Song;
   lanes: LaneView;
-  /** Нік того, хто дивиться (особисте: динаміка, капо). */
+  /** Нік того, хто дивиться (особисте: капо, примітки). */
   me: string | null;
   /** Примітки з картками над рядками — лише в читанні; у правці порожньо (там лише сірі якорі, `NOTE-15`). */
   notes: NoteView[];
@@ -27,8 +27,8 @@ export type EditorCtx = {
   simple: boolean;
   /** Мазок динаміки — поки відкрита панель динаміки; null — зона лише показує колір. */
   stroke: Stroke | null;
-  /** Задуми динаміки для смужок: загальна доріжка й моя (`SONG-119`). */
-  dynamics: { shared: PlanView[]; mine: PlanView[] };
+  /** Задуми загальної доріжки для смужок (`SONG-119`). */
+  dynamics: PlanView[];
   /** Рядок пісні з курсором (звідки грати). */
   cursorLine: number | null;
   onNoteBody: (note: NoteView, body: string) => void;

@@ -136,13 +136,16 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   }, [view, canEdit]);
 
   // Позначене приміткою й «/» структурної примітки — декорації видимого дерева.
+  // Примітка крізь рядки — шматком у кожному (слова, без слів — акорди; ADR-0022).
   const ranges = marks.flatMap((n) => {
     if (n.status !== "visible" || !n.at || isTimeRange(n.note)) return [];
-    const tl = textOfLane(song, n.at.line, n.lane);
-    const anchor = tl >= 0 && lanes.toView({ line: tl, offset: n.at.from });
-    const focus = tl >= 0 && lanes.toView({ line: tl, offset: n.at.to });
     const mark = canEdit ? { anchored: true } : { [NOTE_KEY + n.note.id]: n.note.color };
-    return anchor && focus ? [{ anchor, focus, mark }] : [];
+    const pieces = n.pieces.length ? n.pieces : [{ tl: textOfLane(song, n.at.line, n.lane), from: n.at.from, to: n.at.to }];
+    return pieces.flatMap(({ tl, from, to }) => {
+      const anchor = tl >= 0 && lanes.toView({ line: tl, offset: from });
+      const focus = tl >= 0 && lanes.toView({ line: tl, offset: to });
+      return anchor && focus ? [{ anchor, focus, mark }] : [];
+    });
   });
   const rangesKey = JSON.stringify(ranges);
   const decorate = useCallback(
@@ -182,7 +185,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     canAnnotate,
     simple,
     stroke: painting ? stroke : null,
-    dynamics: { shared: resolvePlans(song, null), mine: me ? resolvePlans(song, me) : [] },
+    dynamics: resolvePlans(song),
     cursorLine,
     viewers,
     // Текст нотатки — пачками, як друк (`NoteCard` пише з затримкою).

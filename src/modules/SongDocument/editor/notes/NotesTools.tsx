@@ -3,11 +3,12 @@
  * під меню пісні, порталом у його слот. Лише в читанні: у правці примітки —
  * сірі якорі (`NOTE-15`), і ні палітри, ні меню там немає:
  *
- *  - виділив текст в ОДНІЙ доріжці одного рядка — палітра: тап по кольору
- *    (чи закресленню) ставить позначку й одразу обирає її (`NOTE-7`).
- *    Виділення через кілька рядків чи доріжок позначкою не стає (`NOTE-46`) —
- *    палітри тоді немає. Клітинкова доріжка — псевдо-текст: виділені в ній
- *    кроки (`bridge/cells.ts`) — так само одна доріжка одного рядка;
+ *  - виділив текст — палітра: тап по кольору (чи закресленню) ставить
+ *    позначку й одразу обирає її (`NOTE-7`). Виділення крізь рядки тексту
+ *    пісні — одна позначка від першого виділеного символу до останнього
+ *    (ADR-0022; підсвічені слова кожного рядка, акорди й структурні —
+ *    транзитом). Клітинкова доріжка — псевдо-текст: виділені в ній кроки
+ *    (`bridge/cells.ts`) — лише в одній доріжці одного рядка;
  *  - тап по позначеному тексту обирає позначки під пальцем — їхнє меню:
  *    колір, область, хто бачить, додати чи прибрати текст, видалити.
  *
@@ -43,7 +44,7 @@ import {
 } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { setPendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
 import { useBandMembers, useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { addNote, ALL, isTimeRange, laneOfText, moveNoteTo, textOfLane, othersSeeing, removeNote, undoable, updateNote, type NoteView, type Pos, type Song } from "../../model";
+import { addNote, addNoteText, isTimeRange, laneOfText, moveNoteText, moveNoteTo, textOfLane, othersSeeing, removeNote, undoable, updateNote, type NoteView, type Pos, type Song } from "../../model";
 import type { LaneView } from "../../bridge/laneView";
 
 /** Позначає інтерфейс приміток: тап по ньому не скидає ні виділення, ні обрану позначку. */
@@ -134,6 +135,21 @@ const span = (song: Song, p: { anchor: Pos; focus: Pos }) => {
   return { ...laneOfText(song, p.anchor.line), from, to };
 };
 
+/**
+ * Виділення крізь рядки тексту пісні — межі однієї позначки: перший виділений
+ * символ першого шматка й останній — останнього (ADR-0022). `null` — шматок
+ * не з тексту пісні (клітинкова доріжка, вигуки): такого крізь рядки не позначити.
+ */
+function across(pieces: { anchor: Pos; focus: Pos }[]): { a: Pos; f: Pos } | null {
+  if (pieces.length < 2 || pieces.some((p) => p.anchor.line < 0 || p.anchor.line !== p.focus.line)) return null;
+  const first = pieces[0];
+  const last = pieces[pieces.length - 1];
+  return {
+    a: { line: first.anchor.line, offset: Math.min(first.anchor.offset, first.focus.offset) },
+    f: { line: last.anchor.line, offset: Math.max(last.anchor.offset, last.focus.offset) },
+  };
+}
+
 /** Обрані позначки — густіше й підкреслені своїм кольором (`NOTE-36`); `!important` — фон стоїть інлайном. */
 export const pickedCss = (views: NoteView[]) =>
   views
@@ -162,17 +178,22 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
   const [resizing, setResizing] = useState<string | null>(null);
 
   const one = !resizing && range ? pieces() : [];
-  const palette = !resizing && one.length === 1;
+  const many = across(one);
+  const palette = !resizing && (one.length === 1 || !!many);
   const pickedViews = resizing ? [] : notes.filter((n) => picked.includes(n.note.id) && n.status === "visible");
   const visible = !!resizing || palette || pickedViews.length > 0;
 
   const apply = (color: string) => {
     if (!palette) return;
-    const { line, lane, from, to } = span(song, one[0]);
-    if (line < 0) return;
     const id = newId();
     // Адресати — ті, чиїми очима дивлюсь, одним записом (`NOTE-21`); автор — я.
-    undoable(song, () => addNote(song, line, lane, from, to, { id, author: me, visibleFor: [...viewers], color, body: "" }));
+    const fields = { id, author: me, visibleFor: [...viewers], color, body: "", t: Date.now() };
+    if (many) undoable(song, () => addNoteText(song, many.a, many.f, fields));
+    else {
+      const { line, lane, from, to } = span(song, one[0]);
+      if (line < 0) return;
+      undoable(song, () => addNote(song, line, lane, from, to, fields));
+    }
     pick([id]);
   };
 
@@ -181,8 +202,11 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
     if (isTimeRange(n.note)) return;
     const sel = window.getSelection();
     const tl = n.at ? textOfLane(song, n.at.line, n.lane) : -1;
-    const anchor = n.at && tl >= 0 && lanes.toView({ line: tl, offset: n.at.from });
-    const focus = n.at && tl >= 0 && lanes.toView({ line: tl, offset: n.at.to });
+    // Крізь рядки — від першого шматка до останнього.
+    const first = n.pieces[0] ?? (n.at && { tl, from: n.at.from });
+    const last = n.pieces[n.pieces.length - 1] ?? (n.at && { tl, to: n.at.to });
+    const anchor = first && first.tl >= 0 && lanes.toView({ line: first.tl, offset: first.from });
+    const focus = last && last.tl >= 0 && lanes.toView({ line: last.tl, offset: last.to });
     if (!sel || !anchor || !focus) return;
     try {
       const dom = ReactEditor.toDOMRange(lanes.view, { anchor, focus });
@@ -197,7 +221,9 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
   const finishResize = () => {
     const n = notes.find((v) => v.note.id === resizing);
     const now = range ? pieces() : [];
-    if (n && now.length === 1) {
+    const wide = across(now);
+    if (n && wide) undoable(song, () => moveNoteText(song, n.holder, n.lane, n.note.id, wide.a, wide.f));
+    else if (n && now.length === 1) {
       const { line, lane, from, to } = span(song, now[0]);
       undoable(song, () => moveNoteTo(song, n.holder, n.lane, n.note.id, line, lane, from, to));
     }
@@ -343,13 +369,12 @@ export function ColorMenu({ color, onPick }: { color: string; onPick: (color: st
 /**
  * Хто бачить позначку (`NOTE-37`–`NOTE-41`): учасники з галочками, правка
  * одразу в документ. Останню галочку не зняти; зняв себе — позначка зникла з
- * мого екрана. Публічному коментарю й соло-гурту кнопки нема. Хто вийшов з
- * гурту, але досі в адресатах, — теж у списку.
+ * мого екрана. Соло-гурту кнопки нема. Хто вийшов з гурту, але досі в
+ * адресатах, — теж у списку.
  */
 export function AudienceMenu({ me, visibleFor, onChange }: { me: string; visibleFor: string[]; onChange: (v: string[]) => void }) {
   const members = useBandMembers();
   const nameOf = useNameOf();
-  if (visibleFor.includes(ALL)) return null;
   const names = members.map((m) => m.username).filter((u): u is string => !!u && u !== me);
   const former = visibleFor.filter((u) => u !== me && !names.includes(u));
   const ordered = [me, ...names, ...former];

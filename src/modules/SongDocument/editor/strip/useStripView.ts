@@ -31,8 +31,8 @@ export function useStripView(song: Song) {
   return { me, lanes, dynamics, zoom, stepPx, capo: capoApplies && !capo.off ? capo.fret : 0, notes, viewers };
 }
 
-/** Доріжки задумів пісні в порядку людини (`SONG-100`, `SONG-128`, `SONG-129`): учасники гурту — з гурту. */
+/** Доріжки смуги в порядку людини (`SONG-100`, `SONG-129`): загальна й учасники — з гурту й адресати приміток. */
 export function useDynamicsLanes(song: Song, me: string | null): DynamicsLayer[] {
   const members = useBandMembers().flatMap((m) => (m.username ? [m.username] : []));
-  return dynamicsLanes(song.doc, me, members);
+  return dynamicsLanes(song, me, members);
 }

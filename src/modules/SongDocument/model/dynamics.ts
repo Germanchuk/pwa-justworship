@@ -4,10 +4,11 @@
  * необов'язковим текстом: просто профарбоване — задум без тексту; написане —
  * коментар до цього місця.
  *
- * Доріжки не додають — вони є завжди: **загальна** (`layer: null`, колишня
- * спільна динаміка) і **по одній на кожного учасника** (`layer: нік`, колишня
- * особиста). Горизонтально (ПК, лежачи) — ряди задумів; вертикально — смужки
- * збоку рядків: ліва — загальна, права — моя.
+ * Задуми — лише на **загальній** доріжці (`layer: null`). До 2026-12-15 були ще
+ * доріжки учасників (`layer: нік`) і додані (`g-…`); тепер доріжки учасників —
+ * це примітки адресатів (`notes/time.ts`, ADR-0022), а задуми з `layer ≠ null`
+ * не читаються (у PROD їх стирає разовий скрипт). Горизонтально (ПК, лежачи) —
+ * ряд задумів; вертикально — смужка ліворуч рядків.
  *
  *   plans: Y.Map (верхній рівень документа)  id → Plan
  *   Plan = { id, layer, color, body, author, t, start, end }
@@ -28,6 +29,7 @@ import * as Y from "yjs";
 import { barTicks, lineTicks, TICKS } from "./cells";
 import { DynamicsStepKey, isDynamicsStepKey } from "./dynamicsSteps";
 import { readMeta } from "./meta";
+import { spannedNotes } from "./notes/marks";
 import { layout, lineKind } from "./read";
 import type { Line, LineAt, Song } from "./song";
 
@@ -191,26 +193,31 @@ function viewOf(song: Song, c: Ctx, plan: Plan): PlanView | null {
   return span && { plan, ...span };
 }
 
+/** Проміжок часу в живих відрізках (`normalize`): межі з запису — рядок маркера й тік. `null` — нічого не лишилось. */
+export function resolveEdges(song: Song, start: PlanEdge, end: PlanEdge, lines: readonly LineAt[] = layout(song)): { start: PlanAt; end: PlanAt } | null {
+  const c = ctxOf(song, lines);
+  const s = placeOf(song.doc, c, start, "start");
+  const e = placeOf(song.doc, c, end, "end");
+  return s && e ? normalize(c, s, e) : null;
+}
+
+/** Проміжок часу від `start` до `end` у живих відрізках (`normalize`). `null` — нічого не лишилось. */
+export const resolveSpan = (song: Song, start: PlanAt, end: PlanAt, lines: readonly LineAt[] = layout(song)) => normalize(ctxOf(song, lines), start, end);
+
 /**
- * Задуми шару `layer` (`undefined` — усіх) по порядку початку, у живих
- * відрізках. Задум, від якого нічого не лишилось, не повертається.
+ * Задуми загальної доріжки по порядку початку, у живих відрізках. Задум, від
+ * якого нічого не лишилось, не повертається. Задуми інших шарів (давні
+ * доріжки учасників і додані) не читаються.
  */
-export function resolvePlans(song: Song, layer?: DynamicsLayer, lines: readonly LineAt[] = layout(song)): PlanView[] {
+export function resolvePlans(song: Song, lines: readonly LineAt[] = layout(song)): PlanView[] {
   const c = ctxOf(song, lines);
   const out: PlanView[] = [];
   plansMap(song.doc).forEach((plan) => {
-    if (layer !== undefined && plan.layer !== layer) return;
+    if (plan.layer !== null) return;
     const view = viewOf(song, c, plan);
     if (view) out.push(view);
   });
   return out.sort((a, b) => a.start.ln - b.start.ln || a.start.tick - b.start.tick || byAge(a.plan, b.plan));
-}
-
-/** Шари, у яких є задуми, — щоб показати доріжку й того, хто вже вийшов з гурту. */
-export function planLayers(doc: Y.Doc): DynamicsLayer[] {
-  const out = new Set<DynamicsLayer>();
-  plansMap(doc).forEach((plan) => out.add(plan.layer));
-  return [...out];
 }
 
 /** Шматок смужки рядка: тіки від і до, і чий задум там видно. */
@@ -249,24 +256,25 @@ export function stripeOf(views: readonly PlanView[], ln: number, len: number): S
   return out;
 }
 
-/** Колір, який видно на початку рядка `ln` у шарі `layer` (`null` — нічого або лише коментар). */
-export function colorAt(song: Song, ln: number, layer: DynamicsLayer, lines: readonly LineAt[] = layout(song)): DynamicsStepKey | null {
+/** Колір загальної доріжки, який видно на початку рядка `ln` (`null` — нічого або лише коментар). */
+export function colorAt(song: Song, ln: number, lines: readonly LineAt[] = layout(song)): DynamicsStepKey | null {
   const c = ctxOf(song, lines);
   if (!lines[ln] || !c.segment(ln)) return null;
-  const first = stripeOf(resolvePlans(song, layer, lines), ln, c.len(ln))[0];
+  const first = stripeOf(resolvePlans(song, lines), ln, c.len(ln))[0];
   return first && first.from === 0 ? first.view.plan.color : null;
 }
 
 // ── Запис ──────────────────────────────────────────────────────────────────
 
 const newId = () => `p-${Math.random().toString(36).slice(2, 10)}`;
-const edgeAt = (lines: readonly LineAt[], at: PlanAt): PlanEdge => ({ line: markerId(lines[at.ln].line), tick: at.tick });
+/** Межа в запис: маркер рядка `at.ln` і тік. */
+export const edgeAt = (lines: readonly LineAt[], at: PlanAt): PlanEdge => ({ line: markerId(lines[at.ln].line), tick: at.tick });
 
-/** Новий задум від `start` до `end`. Повертає id. Викликати в транзакції. */
-export function addPlan(song: Song, layer: DynamicsLayer, start: PlanAt, end: PlanAt, author: string, color: DynamicsStepKey | null = null, body = ""): string {
+/** Новий задум загальної доріжки від `start` до `end`. Повертає id. Викликати в транзакції. */
+export function addPlan(song: Song, start: PlanAt, end: PlanAt, author: string, color: DynamicsStepKey | null = null, body = ""): string {
   const lines = layout(song);
   const id = newId();
-  plansMap(song.doc).set(id, { id, layer, color, body, author, t: Date.now(), start: edgeAt(lines, start), end: edgeAt(lines, end) });
+  plansMap(song.doc).set(id, { id, layer: null, color, body, author, t: Date.now(), start: edgeAt(lines, start), end: edgeAt(lines, end) });
   return id;
 }
 
@@ -333,9 +341,9 @@ export function newPlanTarget(song: Song, at: PlanAt, lines: readonly LineAt[] =
 }
 
 /** Новий задум від `at` (`newPlanTarget`). Місця немає — нічого, `null`. Викликати в транзакції. */
-export function placePlan(song: Song, layer: DynamicsLayer, at: PlanAt, author: string, lines: readonly LineAt[] = layout(song)): string | null {
+export function placePlan(song: Song, at: PlanAt, author: string, lines: readonly LineAt[] = layout(song)): string | null {
   const target = newPlanTarget(song, at, lines);
-  return target && addPlan(song, layer, target.start, target.end, author);
+  return target && addPlan(song, target.start, target.end, author);
 }
 
 /**
@@ -343,10 +351,7 @@ export function placePlan(song: Song, layer: DynamicsLayer, at: PlanAt, author: 
  * тієї самої тривалості, крізь межі рядків і поверх сусідів (`SONG-105`); за
  * кінець пісні не виходить — стає впритул до кінця.
  */
-export function moveTarget(song: Song, id: string, start: PlanAt, lines: readonly LineAt[] = layout(song)): { start: PlanAt; end: PlanAt } | null {
-  const plan = plansMap(song.doc).get(id);
-  const view = plan && viewOf(song, ctxOf(song, lines), plan);
-  if (!view) return null;
+export function moveTarget(song: Song, view: { start: PlanAt; end: PlanAt }, start: PlanAt, lines: readonly LineAt[] = layout(song)): { start: PlanAt; end: PlanAt } {
   const tickOf = (p: PlanAt) => songTick(song, p, lines);
   const length = tickOf(view.end) - tickOf(view.start);
   const want = tickOf(start);
@@ -357,8 +362,11 @@ export function moveTarget(song: Song, id: string, start: PlanAt, lines: readonl
 
 /** Перенести задум (`SONG-121`, `moveTarget`). Викликати в транзакції. */
 export function movePlan(song: Song, id: string, start: PlanAt, lines: readonly LineAt[] = layout(song)) {
-  const to = moveTarget(song, id, start, lines);
-  if (to) setPlanSpan(song, id, to.start, to.end);
+  const plan = plansMap(song.doc).get(id);
+  const view = plan && viewOf(song, ctxOf(song, lines), plan);
+  if (!view) return;
+  const to = moveTarget(song, view, start, lines);
+  setPlanSpan(song, id, to.start, to.end);
 }
 
 /** Межі нового задуму від `at` (`SONG-107`): один такт, з переходом у наступний відрізок, якщо до кінця менше. */
@@ -367,17 +375,17 @@ export const newPlanSpan = (song: Song, at: PlanAt, lines: readonly LineAt[] = l
 
 /**
  * Мазок по рядках (вертикальний редактор, `SONG-68`): відрізки `markers`
- * стають у шарі `layer` кольору `color` (`null` — гумка). Цілими рядками:
+ * стають на загальній доріжці кольору `color` (`null` — гумка). Цілими рядками:
  * задуми цього шару на них вирізаються (решта лишається з тим самим текстом),
  * пофарбоване стає задумом, а сусідні задуми того самого кольору впритул
  * зливаються в один (`SONG-117`). Рядки, які вже повністю такі, не чіпає.
  * Викликати в транзакції.
  */
-export function paintLines(song: Song, markers: readonly Line[], color: DynamicsStepKey | null, layer: DynamicsLayer, author: string) {
+export function paintLines(song: Song, markers: readonly Line[], color: DynamicsStepKey | null, author: string) {
   const lines = layout(song);
   const c = ctxOf(song, lines);
   const map = plansMap(song.doc);
-  const views = resolvePlans(song, layer, lines);
+  const views = resolvePlans(song, lines);
   const done = (ln: number) => {
     const stripe = stripeOf(views, ln, c.len(ln));
     if (color === null) return stripe.length === 0;
@@ -420,7 +428,7 @@ export function paintLines(song: Song, markers: readonly Line[], color: Dynamics
   const now = Date.now();
   runs.forEach(([a, b]) => {
     const id = newId();
-    map.set(id, { id, layer, color, body: "", author, t: now, start: { line: markerId(lines[a].line), tick: 0 }, end: { line: markerId(lines[b].line), tick: LINE_END } });
+    map.set(id, { id, layer: null, color, body: "", author, t: now, start: { line: markerId(lines[a].line), tick: 0 }, end: { line: markerId(lines[b].line), tick: LINE_END } });
     joinNeighbours(song, c, id);
   });
 }
@@ -436,7 +444,7 @@ function joinNeighbours(song: Song, c: Ctx, id: string) {
   const me = map.get(id);
   const view = me && viewOf(song, c, me);
   if (!me || !view) return;
-  const same = resolvePlans(song, me.layer, c.lines).filter((v) => v.plan.id !== id && v.plan.color === me.color);
+  const same = resolvePlans(song, c.lines).filter((v) => v.plan.id !== id && v.plan.color === me.color);
   const a = view.start.ln;
   const b = view.end.ln;
   const left = view.start.tick === 0 && a > 0 && c.segment(a - 1) ? same.find((v) => v.end.ln === a - 1 && v.end.tick >= c.len(a - 1)) : undefined;
@@ -452,17 +460,31 @@ function joinNeighbours(song: Song, c: Ctx, id: string) {
 // ── Правила рядків ─────────────────────────────────────────────────────────
 
 /**
+ * Усе, що має межі в часі: задуми й примітки, правлені в смузі (`notes/time.ts`).
+ * Правила рядків переписують межі обох однаково.
+ */
+function spans(song: Song): { start: PlanEdge; end: PlanEdge; set: (start: PlanEdge, end: PlanEdge) => void }[] {
+  const map = plansMap(song.doc);
+  return [
+    ...Array.from(map.values(), (plan) => ({ start: plan.start, end: plan.end, set: (start: PlanEdge, end: PlanEdge) => map.set(plan.id, { ...plan, start, end }) })),
+    ...spannedNotes(song).map(({ map: notes, note }) => ({
+      ...note.span,
+      set: (start: PlanEdge, end: PlanEdge) => notes.set(note.id, { ...note, span: { start, end } }),
+    })),
+  ];
+}
+
+/**
  * Enter (`SONG-69`): рядок `line` поділили, нова частина `next` — одразу
- * після. Задуми, що закінчувались у кінці рядка, тягнуться й на нову
- * частину: пофарбоване лишається пофарбованим. Викликати в транзакції Enter,
- * коли `next` уже в документі.
+ * після. Задуми (і примітки з часом), що закінчувались у кінці рядка,
+ * тягнуться й на нову частину: пофарбоване лишається пофарбованим. Викликати
+ * в транзакції Enter, коли `next` уже в документі.
  */
 export function splitPlans(song: Song, line: Line, next: Line) {
-  const map = plansMap(song.doc);
   const length = lineTicks(line, readMeta(song.doc).timeSignature);
-  map.forEach((plan) => {
+  spans(song).forEach(({ start, end, set }) => {
     // Кінець на тіку 0 — «закінчився перед рядком», навіть у рядку без тактів (`normalize`).
-    if (plan.end.tick >= length && plan.end.tick > 0 && pointsTo(song.doc, plan.end.line, line)) map.set(plan.id, { ...plan, end: { line: markerId(next), tick: LINE_END } });
+    if (end.tick >= length && end.tick > 0 && pointsTo(song.doc, end.line, line)) set(start, { line: markerId(next), tick: LINE_END });
   });
 }
 
@@ -474,18 +496,13 @@ export function splitPlans(song: Song, line: Line, next: Line) {
  * документі, у транзакції склеювання.
  */
 export function mergePlans(song: Song, into: Line, gone: Line, shift: number) {
-  const map = plansMap(song.doc);
-  map.forEach((plan) => {
-    const moveStart = pointsTo(song.doc, plan.start.line, gone);
-    const moveEnd = pointsTo(song.doc, plan.end.line, gone);
-    const clipEnd = !moveEnd && shift > 0 && plan.end.tick > shift && pointsTo(song.doc, plan.end.line, into);
+  spans(song).forEach(({ start, end, set }) => {
+    const moveStart = pointsTo(song.doc, start.line, gone);
+    const moveEnd = pointsTo(song.doc, end.line, gone);
+    const clipEnd = !moveEnd && shift > 0 && end.tick > shift && pointsTo(song.doc, end.line, into);
     if (!moveStart && !moveEnd && !clipEnd) return;
     const to = markerId(into);
-    map.set(plan.id, {
-      ...plan,
-      start: moveStart ? { line: to, tick: plan.start.tick + shift } : plan.start,
-      end: moveEnd ? { line: to, tick: plan.end.tick + shift } : clipEnd ? { ...plan.end, tick: shift } : plan.end,
-    });
+    set(moveStart ? { line: to, tick: start.tick + shift } : start, moveEnd ? { line: to, tick: end.tick + shift } : clipEnd ? { ...end, tick: shift } : end);
   });
 }
 
@@ -496,19 +513,19 @@ export const legacyDynamics = (lines: readonly Line[]) =>
   lines.some((line) => line.has("dynamics") || ((line.get("dynamicsBy") as Y.Map<unknown> | undefined)?.size ?? 0) > 0);
 
 /**
- * Відрізки поспіль одного кольору шару `layer` — задумами (засів пісні,
+ * Відрізки поспіль одного кольору — задумами загальної доріжки (засів пісні,
  * перенесення старої динаміки). id — з маркера першого рядка, тож двоє, що
  * переносять ту саму пісню одночасно, пишуть той самий запис, а не два.
  * Викликати в транзакції.
  */
-export function writeRuns(song: Song, layer: DynamicsLayer, colorOf: (l: LineAt, ln: number) => DynamicsStepKey | null, lines: readonly LineAt[] = layout(song)) {
+export function writeRuns(song: Song, colorOf: (l: LineAt, ln: number) => DynamicsStepKey | null, lines: readonly LineAt[] = layout(song)) {
   const map = plansMap(song.doc);
   let run: { a: number; b: number; color: DynamicsStepKey } | null = null;
   const flush = () => {
     if (!run) return;
     const start = markerId(lines[run.a].line);
-    const id = `d-${layer ?? "*"}-${start.client}-${start.clock}`;
-    map.set(id, { id, layer, color: run.color, body: "", author: layer ?? "", t: 0, start: { line: start, tick: 0 }, end: { line: markerId(lines[run.b].line), tick: LINE_END } });
+    const id = `d-*-${start.client}-${start.clock}`;
+    map.set(id, { id, layer: null, color: run.color, body: "", author: "", t: 0, start: { line: start, tick: 0 }, end: { line: markerId(lines[run.b].line), tick: LINE_END } });
     run = null;
   };
   lines.forEach((l, ln) => {
@@ -523,18 +540,15 @@ export function writeRuns(song: Song, layer: DynamicsLayer, colorOf: (l: LineAt,
 }
 
 /**
- * Перенести динаміку, записану на маркерах рядків (спільну й особисту), у
- * задуми загальної доріжки й доріжок учасників (`SONG-118`). Викликати в
- * транзакції.
+ * Перенести динаміку, записану на маркерах рядків, у задуми загальної
+ * доріжки (`SONG-118`). Давня особиста динаміка (`dynamicsBy`) не
+ * переноситься — доріжок учасників із задумами більше немає (ADR-0022).
+ * Викликати в транзакції.
  */
 export function upgradeDynamics(song: Song) {
   const lines = layout(song);
-  const personal = (line: Line) => line.get("dynamicsBy") as Y.Map<unknown> | undefined;
-  const nicks = new Set<string>();
-  lines.forEach(({ line }) => personal(line)?.forEach((_, nick) => nicks.add(nick)));
   const key = (value: unknown) => (isDynamicsStepKey(value) ? value : null);
-  writeRuns(song, null, ({ line }) => key(line.get("dynamics")), lines);
-  nicks.forEach((nick) => writeRuns(song, nick, ({ line }) => key(personal(line)?.get(nick)), lines));
+  writeRuns(song, ({ line }) => key(line.get("dynamics")), lines);
   lines.forEach(({ line }) => {
     if (line.has("dynamics")) line.delete("dynamics");
     if (line.has("dynamicsBy")) line.delete("dynamicsBy");

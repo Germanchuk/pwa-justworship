@@ -10,7 +10,6 @@ import {
   addLane,
   addNote,
   allLanes,
-  ALL as ALL_SEE,
   cellsOf,
   ensureSlots,
   insertPlainText,
@@ -167,7 +166,7 @@ describe("Enter на початку рядка тексту — рядок їд�
     change(net.A, () => {
       cellsOf(moved, tab)!.set("1.1/6", "3");
       laneText(moved, vocals)!.insert(0, "Ей!");
-      addNote(net.A, 0, "chords", 0, 2, { id: "n", author: "Оля", visibleFor: [ALL_SEE], color: "#F5C518", body: "тихо" });
+      addNote(net.A, 0, "chords", 0, 2, { id: "n", author: "Оля", visibleFor: ["Оля"], color: "#F5C518", body: "тихо" });
     });
     return { ...ctx, tab, vocals };
   };
@@ -179,7 +178,7 @@ describe("Enter на початку рядка тексту — рядок їд�
     expect(texts(net.B)).toEqual(["e:", "c:Am F", "w:Ти святий", "c:C G", "w:Господь"]);
     expect(cellsOf(linesOf(net.B)[1], tab)!.get("1.1/6")).toBe("3");
     expect(laneText(linesOf(net.B)[1], vocals)!.toString()).toBe("Ей!");
-    expect(resolveNotes(net.B, [], () => true).map((n) => `${n.lane}@${n.line}`)).toEqual(["chords@1"]);
+    expect(resolveNotes(net.B, null, () => true).map((n) => `${n.lane}@${n.line}`)).toEqual(["chords@1"]);
     expect(rows(net.B).map((r) => r.dynamics)).toEqual([null, "loud", null]);
     expect(A.view.selection?.anchor).toEqual({ path: [1, 0], offset: 0 });
   });

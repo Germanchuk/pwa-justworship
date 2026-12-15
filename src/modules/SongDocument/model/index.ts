@@ -15,9 +15,28 @@ export * from "./rules/enter";
 export * from "./rules/merge";
 export * from "./rules/deleteRange";
 export * from "./rules/paste";
-export { addNote, ALL, canSee, isTimeRange, laneOfText, moveNoteTo, noteRange, notesOf, othersSeeing, removeNote, STRIKE, textOfLane, updateNote } from "./notes/marks";
-export type { Audience, NoteRange, NoteRecord, TextAt } from "./notes/marks";
-export { noteCounts, resolveNotes } from "./notes/show";
-export type { NoteView } from "./notes/show";
+export {
+  addNote,
+  addNoteText,
+  ALL,
+  canSee,
+  findNote,
+  isTimeRange,
+  laneOfText,
+  moveNoteText,
+  moveNoteTo,
+  noteRange,
+  notesOf,
+  othersSeeing,
+  removeNote,
+  STRIKE,
+  textOfLane,
+  updateNote,
+} from "./notes/marks";
+export type { Audience, NoteFields, NoteRange, NoteRecord, TextAt } from "./notes/marks";
+export { addNoteSpan, piecesOfSpan, placeNote, setNoteSpan } from "./notes/time";
+export type { Span, TextPiece } from "./notes/time";
+export { laneNotes, noteCounts, resolveNotes } from "./notes/show";
+export type { NotePiece, NoteView } from "./notes/show";
 export * from "./upgrade";
 export * from "./history";

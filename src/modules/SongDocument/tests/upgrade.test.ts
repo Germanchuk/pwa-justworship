@@ -81,7 +81,7 @@ describe("liftChords", () => {
       (slot.get("notes") as Y.Map<unknown>).set("n", {
         id: "n",
         author: "Оля",
-        visibleFor: ["all"],
+        visibleFor: ["Оля"],
         color: "#F5C518",
         body: "тихо",
         anchor: rel(text, 4, 0),
@@ -90,7 +90,7 @@ describe("liftChords", () => {
       }),
     );
     lift(song);
-    expect(resolveNotes(song, [], () => true).map((n) => [n.note.id, n.lane, n.at])).toEqual([["n", "chords", { line: 0, from: 4, to: 5 }]]);
+    expect(resolveNotes(song, null, () => true).map((n) => [n.note.id, n.lane, n.at])).toEqual([["n", "chords", { line: 0, from: 4, to: 5 }]]);
   });
 
   it("пісня, вже перенесена, — нічого не міняє", () => {

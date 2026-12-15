@@ -7,8 +7,8 @@
  *
  *     | 1    2    | 3    4      (таймлайн під самою панеллю: такти пісні наскрізно)
  *     | Приспів ───────────────▶ (структурна примітка пливе, поки триває)
- *   ◎ | [тихо, клавіші]  [▓▓▓▓]  (динаміка: загальна доріжка, далі — учасників)
- *   ОЛ| [арпеджіо        ]
+ *   ◎ | [тихо, клавіші]  [▓▓▓▓]  (динаміка: загальна доріжка задумів)
+ *   ОЛ| [арпеджіо        ]       (далі — учасників: примітки їм, ADR-0022)
  *   e | -3---5--- | ---7----    (таби — назви струн, кахон — ударів)
  *   ♪ | Am   F    | C   G       (решта — іконкою)
  *   … | Ти святий | Господь
@@ -38,8 +38,8 @@ import {
   byAge,
   DynamicsLayer,
   eighthsPerBar,
-  isAddedPlanLane,
   isTimeRange,
+  laneNotes,
   LaneKind,
   laneText,
   layout,
@@ -54,7 +54,6 @@ import {
   resolvePlans,
   stepsPerBeat,
   textLines,
-  type PlanView,
   PIANO_ROWS,
   PIANO_TOP,
   planLaneName,
@@ -72,7 +71,7 @@ import { setPlayMark, usePlayMark } from "../playback/mark";
 import { NoteCardBox } from "../notes/NoteCard";
 import type { StepsSel } from "./useStripSteps";
 import { PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
-import { ghostView, layerKey, PLAN_ROW_PX, planGeometry, planKey, type PlanEdit, type PlanSpan } from "./planGeometry";
+import { ghostView, layerKey, noteBlock, PLAN_ROW_PX, planGeometry, planKey, type LaneBlock, type PlanEdit, type PlanSpan } from "./planGeometry";
 import { sameProps } from "./sameProps";
 import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { chordInk, chordRuns } from "../chordInk";
@@ -167,9 +166,9 @@ type Props = {
   cardsEdit?: CardsEdit;
   /** Режим правки: ноти піаніно беруться й тягнуться (`usePianoEdit`), клавіш видно більше. */
   edit?: boolean;
-  /** Доріжки динаміки, які людина бачить, — згори донизу: загальна (`null`) і учасників. */
+  /** Доріжки під акордами й словами, які людина бачить, — згори донизу: загальна (`null`) і учасників. */
   dynamics: DynamicsLayer[];
-  /** Правка задумів динаміки (лише ПК, `usePlanEdit`); без неї — лише показ. */
+  /** Правка блоків на цих доріжках (`usePlanEdit`); без неї — лише показ. */
   plans?: PlanEdit;
 };
 
@@ -185,13 +184,16 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
   const pianoRows = Object.fromEntries(lanes.filter((id) => kindOf(id) === "piano").map((id) => [id, usedKeys(song, id, draft?.lane === id ? draft : null, edit)]));
   // Чернетка запису вокалу — по рядках (той самий об'єкт, доки чернетка та сама: кроки не перемальовуються даремно).
   const drafts = useMemo(() => draftsByLine(draft), [draft]);
-  // Задуми динаміки — по доріжках; задуми доріжки можуть налазити — видно новіший (`SONG-105`).
+  // Блоки — по доріжках: на загальній задуми, на доріжці учасника — примітки, де він серед адресатів,
+  // хоч би чиїми очима дивились (ADR-0022). Блоки доріжки можуть налазити — видно новіший (`SONG-105`).
   // Той, що зараз тягнуть чи переносять, — уже на місці показу до запису.
   const preview = plans?.preview;
   const ghost = plans?.ghost;
+  const onLanes = dynamics.some((layer) => layer !== null) ? laneNotes(song) : [];
   const planData = Object.fromEntries(
     dynamics.map((layer) => {
-      const views = resolvePlans(song, layer).map(
+      const blocks: LaneBlock[] = layer === null ? resolvePlans(song) : onLanes.filter((n) => n.note.visibleFor.includes(layer)).map((n) => noteBlock(n, layer));
+      const views = blocks.map(
         (v): ShownPlan =>
           preview?.id === v.plan.id ? { ...v, start: preview.start, end: preview.end, moving: preview.moving } : v,
       );
@@ -202,8 +204,8 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
   );
   // Де задум видно: перший і останній рядки з часом у його межах (порожні й примітки — без колонки). Раз на задум.
   const segments = cols.filter((c) => !c.empty).map((c) => c.ln);
-  const spans = new Map<PlanView, { first: number; last: number }>();
-  const shownSpan = (v: PlanView) => {
+  const spans = new Map<LaneBlock, { first: number; last: number }>();
+  const shownSpan = (v: LaneBlock) => {
     let span = spans.get(v);
     if (!span) {
       const inside = segments.filter((ln) => ln >= v.start.ln && ln <= v.end.ln);
@@ -215,8 +217,8 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
   return <StripGrid ctx={ctx} cols={cols} sections={sections} className="pb-6" />;
 }
 
-/** Задум, яким його видно зараз: із показом до запису (`moving` — його переносять). */
-type ShownPlan = PlanView & { moving?: boolean };
+/** Блок, яким його видно зараз: із показом до запису (`moving` — його переносять). */
+type ShownPlan = LaneBlock & { moving?: boolean };
 
 type Ctx = {
   me: string | null;
@@ -239,7 +241,7 @@ type Ctx = {
   draft: { lane: string; lines: Map<number, LineDraft> } | null;
   edit: boolean;
   planData: Record<string, ShownPlan[]>;
-  shownSpan: (v: PlanView) => { first: number; last: number };
+  shownSpan: (v: LaneBlock) => { first: number; last: number };
   plans: PlanEdit | undefined;
 };
 
@@ -661,7 +663,7 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
    * видно, і відступи в них (`PlanSpan`). Колонка рядка — рівно його такти
    * (`NO_GROW`), тож відступ — геометрія рядка.
    */
-  const spanOf = (v: PlanView): PlanSpan | null => {
+  const spanOf = (v: LaneBlock): PlanSpan | null => {
     const { first, last } = ctx.shownSpan(v);
     const a = cols.findIndex((c) => c.ln === first);
     const b = cols.findIndex((c) => c.ln === last);
@@ -676,8 +678,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
 
   dynamics.forEach((layer, r) => {
     const row = dynamicsRow + r;
-    const label = planLaneName(song.doc, layer, nameOf);
-    const name = layer === null ? "Загальна динаміка" : isAddedPlanLane(song.doc, layer) ? `Задуми: ${label}` : `Динаміка: ${label}`;
+    const label = planLaneName(layer, nameOf);
+    const name = layer === null ? "Загальна динаміка" : `Примітки: ${label}`;
     items.push(
       // Підпис — словом, вертикально згори вниз: «Загальна» чи ім'я повністю; не влазить — «…», повністю — підказкою (Герман 2026-12-09).
       <div key={`gd${layerKey(layer)}`} title={name} className="flex justify-center pt-1" style={{ gridColumn: 1, gridRow: row, ...sticky({ boxShadow: `${GUTTER_EDGE}, ${RULE}` }) }}>
@@ -739,14 +741,18 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
       });
   });
 
-  // Позначки приміток (свої, видимі) — по рядку й доріжці.
+  // Позначки приміток (свої, видимі) — по рядку й доріжці; крізь рядки — у кожному свій шматок.
   const marksOf = new Map<string, NoteView[]>();
-  notes.forEach((n) => {
-    if (n.status !== "visible" || !n.at) return;
+  const addMark = (n: NoteView) => {
     const k = `${n.line}\u0001${n.lane}`;
     const list = marksOf.get(k);
     if (list) list.push(n);
     else marksOf.set(k, [n]);
+  };
+  notes.forEach((n) => {
+    if (n.status !== "visible" || !n.at) return;
+    if (n.pieces.length > 1) n.pieces.forEach((p) => lanes.includes(p.lane) && addMark({ ...n, line: p.line, lane: p.lane, at: { line: p.line, from: p.from, to: p.to } }));
+    else addMark(n);
   });
   // Текстові доріжки рядка — що в кожній показати; раз на колонку, бо кожна клітинка тексту несе й копії сусідніх.
   const textLanes = lanes.filter((id) => !(CELL_KINDS as readonly string[]).includes(kindOf(id) ?? ""));
@@ -848,6 +854,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
         );
       } else items.push(<div key={`${id}:${col}`} style={{ ...cellStyle(col, row, closes(col)), background: PAPER }} />);
     });
+    // Картки — лише над клітинковими доріжками (`NOTE-50`): примітки до тексту пісні — блоками на доріжках
+    // своїх адресатів (ADR-0022), над словами лишається підсвітка.
+    if (!cells) return;
     const shown = new Set(cols.filter((c) => !c.empty).map((c) => c.ln));
     const cards = notes.filter(
       (n) => shown.has(n.line) && n.lane === id && n.status === "visible" && n.at && (n.note.body || cardsEdit?.drafts.includes(n.note.id)),

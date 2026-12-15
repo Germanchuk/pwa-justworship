@@ -17,11 +17,11 @@ const SONG = [
   { words: "Твоє світло серед ночі", chords: "F    C      G     Am" },
 ];
 
-const note = (song: Song, ln: number, lane: LaneType, from: number, to: number, id: string, visibleFor = [ALL]) =>
+const note = (song: Song, ln: number, lane: LaneType, from: number, to: number, id: string, visibleFor = ["Оля"]) =>
   change(song, () => addNote(song, ln, lane, from, to, { id, author: "Оля", visibleFor, color: "#F5C518", body: id }));
 
-/** Примітки коротко: доріжка, рядок картки, стан і що зараз позначено. */
-const notes = (song: Song, audience: string[] = []) =>
+/** Примітки коротко: доріжка, рядок картки, стан і що зараз позначено. Без очей — усі (як у правці). */
+const notes = (song: Song, audience: string[] | null = null) =>
   resolveNotes(song, audience, () => true).map((n) => ({
     id: n.note.id,
     status: n.status,
@@ -122,24 +122,30 @@ describe("примітки при Enter і склеюванні", () => {
 });
 
 describe("хто бачить примітку", () => {
-  it("приватну бачить лише її адресат, адресну — кожен з адресатів, набір очей — спільне для всіх з набору, публічну — усі", () => {
+  it("приватну бачить лише її адресат, адресну — кожен з адресатів, набір очей — спільне для всіх з набору", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "своя", ["Оля"]);
     note(net.A, 0, "words", 3, 9, "адресна", ["Оля", "Герман"]);
-    note(net.A, 1, "words", 0, 4, "усім");
     const ids = (...audience: string[]) => notes(net.B, audience).map((n) => n.id);
-    expect(ids("Оля")).toEqual(["своя", "адресна", "усім"]);
-    expect(ids("Герман")).toEqual(["адресна", "усім"]);
-    expect(ids("Вова")).toEqual(["усім"]);
-    expect(ids()).toEqual(["усім"]);
-    expect(ids("Оля", "Герман")).toEqual(["адресна", "усім"]);
+    expect(ids("Оля")).toEqual(["своя", "адресна"]);
+    expect(ids("Герман")).toEqual(["адресна"]);
+    expect(ids("Вова")).toEqual([]);
+    expect(ids()).toEqual([]);
+    expect(ids("Оля", "Герман")).toEqual(["адресна"]);
+  });
+
+  it("давній публічний коментар (`NOTE-3`) не читається — ні чиїми очима, ні в правці (ADR-0022)", () => {
+    const { net } = setup(SONG);
+    note(net.A, 1, "words", 0, 4, "усім", [ALL]);
+    expect(notes(net.B, ["Оля"])).toEqual([]);
+    expect(notes(net.B)).toEqual([]);
   });
 
   it("схована доріжка — схована її примітка", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "chords", 0, 2, "Am");
     note(net.A, 0, "words", 0, 2, "Ти");
-    const statuses = resolveNotes(net.B, [], (_, lane) => lane === "words").map((n) => `${n.note.id}:${n.status}`);
+    const statuses = resolveNotes(net.B, null, (_, lane) => lane === "words").map((n) => `${n.note.id}:${n.status}`);
     expect(statuses).toEqual(["Am:hidden", "Ти:visible"]);
   });
 });
@@ -184,12 +190,10 @@ describe("видалення звужує адресатів (NOTE-25, NOTE-32)"
     change(net.A, () => removeNote(holder(net.A, 0, "words"), "words", owned(net.A).get("спільна")!, ["Оля"]));
     expect(owned(net.B).get("спільна")?.visibleFor).toEqual(["Вова"]);
   });
-  it("не лишилось адресатів — примітка зникає; публічна — зникає для всіх", () => {
+  it("не лишилось адресатів — примітка зникає", () => {
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "своя", ["Оля"]);
-    note(net.A, 0, "words", 3, 9, "усім");
     change(net.A, () => removeNote(holder(net.A, 0, "words"), "words", owned(net.A).get("своя")!, ["Оля"]));
-    change(net.A, () => removeNote(holder(net.A, 0, "words"), "words", owned(net.A).get("усім")!, ["Оля"]));
     expect(owned(net.B).size).toBe(0);
   });
 });
@@ -227,7 +231,7 @@ describe("якорі в правці й числа у виборі очей (NOT
     const { net } = setup(SONG);
     note(net.A, 0, "words", 0, 2, "спільна", ["Оля", "Вова"]);
     note(net.A, 0, "words", 3, 9, "Олі", ["Оля"]);
-    note(net.A, 1, "words", 0, 4, "усім");
+    note(net.A, 1, "words", 0, 4, "усім", [ALL]);
     expect(noteCounts(net.A, ["Вова"], "Вова")).toEqual({ together: 1, own: 1 });
     expect(noteCounts(net.A, ["Вова"], "Оля")).toEqual({ together: 1, own: 2 });
     expect(noteCounts(net.A, ["Вова"], "Петро")).toEqual({ together: 0, own: 0 });

@@ -1,7 +1,8 @@
 /**
- * Правка задумів динаміки в горизонтальному редакторі (`SONG-106`…`SONG-110`,
- * `SONG-120`) — на ПК мишею, лежачи пальцем (новий задум пальцем — лише тап:
- * протяг по доріжці гортає смугу):
+ * Правка блоків на доріжках смуги в горизонтальному редакторі (`SONG-106`…`SONG-110`,
+ * `SONG-120`) — на ПК мишею, лежачи пальцем (новий блок пальцем — лише тап:
+ * протяг по доріжці гортає смугу). Блок загальної доріжки — задум динаміки,
+ * блок на доріжці учасника — примітка йому (ADR-0022); поводяться однаково:
  *
  *  - клік по порожньому місцю доріжки показує, де ляже новий задум: такт від
  *    комірки сітки під курсором (через кінець рядка — у наступний); клік по цьому місцю
@@ -15,15 +16,46 @@
  *  - протяг блоку (пальцем — затримати й повести) — перенесення: задум їде за
  *    курсором над усіма й лягає, де відпустили (`moveTarget`).
  *
- * Задуми доріжки можуть налазити: новий, протягнутий і перенесений — поверх
+ * Блоки доріжки можуть налазити: новий, протягнутий і перенесений — поверх
  * сусідів, а видно новіший (`SONG-105`).
  *
- * Дозволів немає, як і в приміток (`NOTE-24`): будь-хто править будь-чий задум
+ * Примітка: новий блок на доріжці Васі — примітка від мене лише Васі; межі,
+ * поставлені тут, — її час, головний, а позначку в тексті переписано з нього
+ * (`notes/time.ts`). Нова, що лишилась без тексту, зникає, як порожній задум.
+ * Хрестик прибирає лише адресата цієї доріжки (`NOTE-25`); на іншу доріжку
+ * блок не перетягують — адресатів міняють галочками в полі.
+ *
+ * Дозволів немає, як і в приміток (`NOTE-24`): будь-хто править будь-який блок
  * на будь-якій доріжці.
  */
 import { useEffect, useRef, useState } from "react";
-import { before, layout, movePlan, moveTarget, newPlanTarget, placeAt, placePlan, plansMap, readMeta, removePlan, scaleOf, setPlanSpan, songTick, undoable, updatePlan, type PlanAt, type Song } from "../../model";
-import { layerKey, planGeometry, type PlanActions, type PlanEdit } from "./planGeometry";
+import {
+  addNoteSpan,
+  before,
+  findNote,
+  layout,
+  movePlan,
+  moveTarget,
+  newPlanTarget,
+  placeAt,
+  placePlan,
+  plansMap,
+  readMeta,
+  removeNote,
+  removePlan,
+  scaleOf,
+  setNoteSpan,
+  setPlanSpan,
+  songTick,
+  undoable,
+  updateNote,
+  updatePlan,
+  type PlanAt,
+  type Song,
+} from "../../model";
+import { DEFAULT_COMMENT_COLOR } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
+import { newId } from "../notes/NotesTools";
+import { layerKey, noteBlockId, planGeometry, type LaneBlock, type PlanActions, type PlanEdit } from "./planGeometry";
 import { LONG_PRESS_MS } from "./useStripSteps";
 
 /** Наскільки палець може зсунутись, щоб це ще був тап, px. */
@@ -110,8 +142,12 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
     open: (...a) => latest.current?.open(...a),
     close: (...a) => latest.current?.close(...a),
     remove: (...a) => latest.current?.remove(...a),
+    setBody: (...a) => latest.current?.setBody(...a),
     setColor: (...a) => latest.current?.setColor(...a),
+    setNote: (...a) => latest.current?.setNote(...a),
   }));
+  /** Примітки, щойно поставлені в смузі (id блоку → id примітки): без тексту зникають, як порожній задум. */
+  const fresh = useRef(new Map<string, string>());
   if (!on || !me) {
     latest.current = null;
     return undefined;
@@ -131,18 +167,37 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
   };
   /**
    * Задум без кольору й тексту — порожній: зникає, щойно з нього вийшли (`SONG-107`).
+   * Так само нова примітка без тексту (давня без тексту — підсвітка в аркуші, лишається).
    * Не крок undo: ставили й покинули — в історії нічого, а undo тексту, який
-   * стерли до порожнього, повертає задум із ним.
+   * стерли до порожнього, повертає блок із ним.
    */
   const dropIfEmpty = (id: string) => {
+    const noteId = fresh.current.get(id);
+    if (noteId !== undefined) {
+      fresh.current.delete(id);
+      const found = findNote(song, noteId);
+      if (found && !found.note.body.trim()) song.doc.transact(() => removeNote(found.holder, "words", found.note, found.note.visibleFor));
+      setSelected((cur) => (cur === id ? null : cur));
+      return;
+    }
     const plan = plansMap(song.doc).get(id);
-    if (plan && plan.color === null && !plan.body.trim()) remove(id, false);
+    if (plan && plan.color === null && !plan.body.trim()) removeBlock(id, false);
   };
-  const remove = (id: string, own = true) => {
+  const removeBlock = (id: string, own = true) => {
     if (own) undoable(song, () => removePlan(song.doc, id));
     else song.doc.transact(() => removePlan(song.doc, id));
     setSelected((cur) => (cur === id ? null : cur));
   };
+  /** Правка примітки блоку — за id, бо запис переїжджає між маркерами. */
+  const withNote = (view: LaneBlock, fn: (found: NonNullable<ReturnType<typeof findNote>>) => void, opts?: { merge?: boolean }) => {
+    const found = view.note && findNote(song, view.note.note.id);
+    if (found) undoable(song, () => fn(found), opts);
+  };
+  /** Нові межі блоку: задуму — його межі; примітці — її час (головний). */
+  const writeSpan = (view: LaneBlock, start: PlanAt, end: PlanAt) =>
+    view.note
+      ? withNote(view, ({ holder, note }) => setNoteSpan(song, holder, note.id, { start, end }))
+      : undoable(song, () => setPlanSpan(song, view.plan.id, start, end));
 
   /** Закрити відкрите поле коментаря (фокус воно тоді не втратить: клік по смузі фокус не забирає). */
   const closeEditing = () => {
@@ -175,11 +230,18 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
       // Інакше клік забере фокус у щойно відкритого поля нового задуму, і той, порожній, одразу зникне.
       e.preventDefault();
       e.stopPropagation();
-      const { layer, start } = ghost;
+      const { layer, start, end } = ghost;
       onTap(e, () => {
         setGhost(null);
         let id: string | null = null;
-        undoable(song, () => (id = placePlan(song, layer, start, me)));
+        if (layer === null) undoable(song, () => (id = placePlan(song, start, me)));
+        else {
+          // Примітка від мене адресату доріжки (ADR-0022).
+          const noteId = newId();
+          undoable(song, () => addNoteSpan(song, { start, end }, { id: noteId, author: me, visibleFor: [layer], color: DEFAULT_COMMENT_COLOR, body: "", t: Date.now() }));
+          id = noteBlockId(layer, noteId);
+          fresh.current.set(id, noteId);
+        }
         setSelected(id);
         if (id) setEditing(id);
       });
@@ -213,7 +275,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
         setPreview(null);
       };
       const up = () => {
-        if (span.start !== view.start || span.end !== view.end) undoable(song, () => setPlanSpan(song, view.plan.id, span.start, span.end));
+        if (span.start !== view.start || span.end !== view.end) writeSpan(view, span.start, span.end);
         stop();
       };
       drag.current?.();
@@ -246,13 +308,15 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
         const g = geo(s.ln);
         const start = { ln: s.ln, tick: Math.min(g.length, Math.round(s.tick / g.snap) * g.snap) };
         drop = start;
-        const to = moveTarget(song, id, start, lines);
-        if (to) setPreview({ id, ...to, moving: true });
+        setPreview({ id, ...moveTarget(song, view, start, lines), moving: true });
       };
       const finish = (commit: boolean) => {
         stop();
         const start = drop;
-        if (commit && start) undoable(song, () => movePlan(song, id, start));
+        if (!commit || !start) return;
+        if (!view.note) return void undoable(song, () => movePlan(song, id, start));
+        const to = moveTarget(song, view, start);
+        writeSpan(view, to.start, to.end);
       };
       let stop = () => {};
 
@@ -331,8 +395,19 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
       setEditing((cur) => (cur === view.plan.id ? null : cur));
       dropIfEmpty(view.plan.id);
     },
-    remove: (view) => remove(view.plan.id),
+    remove(view) {
+      if (!view.note) return removeBlock(view.plan.id);
+      const nick = view.plan.layer!;
+      fresh.current.delete(view.plan.id);
+      withNote(view, ({ holder, note }) => removeNote(holder, "words", note, [nick]));
+      setSelected((cur) => (cur === view.plan.id ? null : cur));
+    },
+    setBody(view, body) {
+      if (view.note) withNote(view, ({ holder, note }) => updateNote(holder, "words", note.id, { body }), { merge: true });
+      else undoable(song, () => updatePlan(song.doc, view.plan.id, { body }), { merge: true });
+    },
     setColor: (view, color) => undoable(song, () => updatePlan(song.doc, view.plan.id, { color })),
+    setNote: (view, patch) => withNote(view, ({ holder, note }) => updateNote(holder, "words", note.id, patch)),
   };
   return { me, selected, editing, preview, ghost, actions };
 }

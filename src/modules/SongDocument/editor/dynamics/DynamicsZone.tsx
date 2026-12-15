@@ -1,7 +1,8 @@
 /**
- * Смужки динаміки відрізка: ліворуч — загальна доріжка, праворуч — моя. На
- * телефоні притиснуті до краю екрана (виходять на поле `Container`, `p-2`),
- * на широкому — до краю колонки. Поки відкрита панель динаміки — веди по
+ * Смужка динаміки відрізка — загальна доріжка, ліворуч (до 2026-12-15 праворуч
+ * була ще моя; тепер доріжки учасників — примітки, ADR-0022). На телефоні
+ * притиснута до краю екрана (виходить на поле `Container`, `p-2`), на
+ * широкому — до краю колонки. Поки відкрита панель динаміки — веди по
  * смужці пальцем, щоб фарбувати.
  *
  * Смужка — це **час рядка, повернутий вертикально** (`SONG-119`): висота
@@ -14,7 +15,7 @@
  * шматок висоти, разом — одна смужка).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { DYNAMICS_STEPS, DynamicsLayer, DynamicsStepKey, layout, lineKind, lineTicks, readMeta, stripeExtent, stripeOf, type PlanView } from "../../model";
+import { DYNAMICS_STEPS, DynamicsStepKey, layout, lineKind, lineTicks, readMeta, stripeExtent, stripeOf, type PlanView } from "../../model";
 import { STRIP_WIDTH, stripBackground } from "./look";
 import { useEditorCtx } from "../context";
 
@@ -23,12 +24,7 @@ export function DynamicsZone({ ln }: { ln: number }) {
   const at = layout(ctx.song)[ln];
   // Порожній рядок і примітка смужок не мають: мазок проходить повз них.
   if (!at || lineKind(at) !== "segment") return null;
-  return (
-    <>
-      <Stripe ln={ln} layer={null} />
-      {ctx.me && <Stripe ln={ln} layer={ctx.me} />}
-    </>
-  );
+  return <Stripe ln={ln} />;
 }
 
 const EMPTY = "rgba(120, 95, 50, 0.07)";
@@ -80,10 +76,10 @@ function useSlice(ref: RefObject<HTMLDivElement | null>, ln: number, side: strin
 
 type Piece = { from: number; to: number; color: DynamicsStepKey | null; view: PlanView | null };
 
-function Stripe({ ln, layer }: { ln: number; layer: DynamicsLayer }) {
+function Stripe({ ln }: { ln: number }) {
   const ctx = useEditorCtx();
   const ref = useRef<HTMLDivElement>(null);
-  const side = layer === null ? "left" : "right";
+  const side = "left";
   const slice = useSlice(ref, ln, side);
   const [open, setOpen] = useState<{ view: PlanView; y: number } | null>(null);
   // Підказку закриває будь-який дотик поза нею.
@@ -98,8 +94,8 @@ function Stripe({ ln, layer }: { ln: number; layer: DynamicsLayer }) {
   const len = lineTicks(at.line, readMeta(ctx.song.doc).timeSignature);
   // Рядок без тактів — уся висота на його кінець (`SONG-134`): задум фарбує його цілим.
   const extent = stripeExtent(len);
-  const preview = ctx.stroke?.preview(at.line, layer);
-  const views = layer === null ? ctx.dynamics.shared : ctx.dynamics.mine;
+  const preview = ctx.stroke?.preview(at.line);
+  const views = ctx.dynamics;
   const pieces: Piece[] =
     preview === undefined
       ? stripeOf(views, ln, len).map((p) => ({ from: p.from, to: p.to, color: p.view.plan.color, view: p.view }))
@@ -118,9 +114,9 @@ function Stripe({ ln, layer }: { ln: number; layer: DynamicsLayer }) {
       contentEditable={false}
       data-dyn-line={ln}
       data-dyn-side={side}
-      {...(ctx.stroke?.zoneProps(ln, layer) ?? {})}
+      {...(ctx.stroke?.zoneProps(ln) ?? {})}
       onMouseDown={(e) => e.preventDefault()}
-      className={`absolute select-none top-0 bottom-0 ${side === "left" ? "-left-2 md:left-0" : "-right-2 md:right-0"}`}
+      className="absolute select-none top-0 bottom-0 -left-2 md:left-0"
       style={{
         width: STRIP_WIDTH,
         zIndex: open ? 30 : 1,
@@ -146,13 +142,13 @@ function Stripe({ ln, layer }: { ln: number; layer: DynamicsLayer }) {
           />
         ))}
       </div>
-      {open && <PlanTip view={open.view} side={side} y={open.y} layer={layer} onClose={() => setOpen(null)} />}
+      {open && <PlanTip view={open.view} y={open.y} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-/** Підказка задуму біля смужки: крок динаміки, коментар, хто написав (`SONG-119`). */
-function PlanTip({ view, side, y, layer, onClose }: { view: PlanView; side: string; y: number; layer: DynamicsLayer; onClose: () => void }) {
+/** Підказка задуму біля смужки: крок динаміки й коментар (`SONG-119`). */
+function PlanTip({ view, y, onClose }: { view: PlanView; y: number; onClose: () => void }) {
   // Хто написав (`plan.author`) не показуємо — лише зберігаємо (`SONG-110`).
   const { color, body } = view.plan;
   const step = color ? DYNAMICS_STEPS.find((s) => s.key === color) : null;
@@ -160,7 +156,7 @@ function PlanTip({ view, side, y, layer, onClose }: { view: PlanView; side: stri
     <div
       role="tooltip"
       className="absolute z-30 w-max max-w-[min(18rem,70vw)] rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs leading-snug text-stone-700 shadow-lg"
-      style={{ top: Math.max(0, y - 12), ...(side === "left" ? { left: STRIP_WIDTH + 4 } : { right: STRIP_WIDTH + 4 }) }}
+      style={{ top: Math.max(0, y - 12), left: STRIP_WIDTH + 4 }}
       onPointerDown={(e) => {
         e.stopPropagation();
         onClose();
@@ -169,7 +165,6 @@ function PlanTip({ view, side, y, layer, onClose }: { view: PlanView; side: stri
       <div className="flex items-center gap-1.5 font-semibold">
         <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: stripBackground(color) }} />
         {step?.label ?? "Без динаміки"}
-        <span className="font-normal text-stone-400">· {layer === null ? "загальна" : "моя"}</span>
       </div>
       {body && <div className="mt-0.5 whitespace-pre-wrap">{body}</div>}
     </div>

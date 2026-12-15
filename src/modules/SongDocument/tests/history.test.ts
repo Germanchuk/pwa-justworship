@@ -7,12 +7,10 @@ import { Editor } from "slate";
 import {
   addLane,
   addPlan,
-  addPlanLane,
   linesOf,
   plansMap,
   readCapo,
   readMeta,
-  readPlanLanes,
   redo,
   removePlan,
   songLanes,
@@ -67,17 +65,14 @@ describe("історія правок пісні", () => {
     expect(readMeta(A.doc)).toMatchObject({ bpm: 70, name: "", key: "C" });
   });
 
-  it("доріжки, доріжки задумів, задуми й шапка — в історії; капо (особисте) — ні", () => {
+  it("доріжки, задуми й шапка — в історії; капо (особисте) — ні", () => {
     const { A } = makePair(SEED);
     undoable(A, () => addLane(A, "tab", linesOf(A)));
-    undoable(A, () => addPlanLane(A.doc, "Вокалісти", "Оля"));
-    undoable(A, () => addPlan(A, null, START, END, "Оля", "loud", "тихо"));
+    undoable(A, () => addPlan(A, START, END, "Оля", "loud", "тихо"));
     undoable(A, () => writeCapo(A.doc, "Оля", { fret: 2 }));
     undo(A); // капо — не крок: скасовується задум
     expect(readCapo(A.doc, "Оля").fret).toBe(2);
     expect(plansMap(A.doc).size).toBe(0);
-    undo(A);
-    expect(readPlanLanes(A.doc)).toHaveLength(0);
     undo(A);
     expect(songLanes(A.doc).map((l) => l.kind)).not.toContain("tab");
   });
@@ -96,7 +91,7 @@ describe("історія правок пісні", () => {
     const { A } = makePair(SEED);
     undoable(A, () => writeMeta(A.doc, { bpm: 70 }));
     let id = "";
-    undoable(A, () => (id = addPlan(A, null, START, END, "Оля")));
+    undoable(A, () => (id = addPlan(A, START, END, "Оля")));
     A.doc.transact(() => removePlan(A.doc, id)); // порожній зникає сам, поза історією
     undo(A);
     expect(plansMap(A.doc).size).toBe(0);
@@ -106,7 +101,7 @@ describe("історія правок пісні", () => {
   it("стер текст задуму до порожнього — задум зник; undo повертає його з текстом", () => {
     const { A } = makePair(SEED);
     let id = "";
-    undoable(A, () => (id = addPlan(A, null, START, END, "Оля", null, "тихо")));
+    undoable(A, () => (id = addPlan(A, START, END, "Оля", null, "тихо")));
     undoable(A, () => updatePlan(A.doc, id, { body: "" }), { merge: true });
     A.doc.transact(() => removePlan(A.doc, id));
     undo(A);
