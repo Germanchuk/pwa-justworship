@@ -15,6 +15,28 @@
 import * as Tone from "tone";
 import { createClick, type Click } from "#modules/SingleSong/services/DronePlayer/metronome";
 import { beatMs, momentAt, type AutoscrollRun, type TimedLine } from "./run";
+import { cuesBetween, hushSpeech, speak, warmUpSpeech } from "./cues";
+
+/** Семпли відліку підказок «три, два, один» (`SCROLL-42`), за номером. */
+const COUNT_URLS = import.meta.glob<string>("./voice/*.mp3", { eager: true, query: "?url", import: "default" });
+let countSamples: Promise<Record<number, AudioBuffer>> | null = null;
+const loadCount = () =>
+  (countSamples ??= Promise.all(
+    Object.entries(COUNT_URLS).map(async ([path, url]) => [Number(/(\d)\.mp3$/.exec(path)![1]), (await Tone.ToneAudioBuffer.fromUrl(url)).get()!] as const),
+  ).then(
+    (entries) => Object.fromEntries(entries),
+    (error) => {
+      countSamples = null; // наступний старт спробує ще раз
+      throw error;
+    },
+  ));
+
+/**
+ * Голосові підказки (JUS-62) поверх кліку: `parts` — свіжі входи в частини
+ * (`partEntries`), `on` — вмикач цього пристрою, читається щотакту, тож
+ * перемкнути можна й посеред пісні. Немає — клік без голосу (хост звуку).
+ */
+export type CueSource = { parts: () => Map<number, string>; on: () => boolean };
 
 /** Наскільки наперед ставити удари на час аудіо: таймер браузера смикається, аудіо — ні. */
 const LOOKAHEAD_MS = 200;
@@ -45,8 +67,21 @@ export function beatsBetween(run: AutoscrollRun, from: number, to: number, lines
  * рядки пісні: на кінці пісні клік стихає сам. Аудіо мусить бути розблоковане
  * (`Tone.start()` з дотику) — доки ні, клік чекає.
  */
-export function clickAlong(run: AutoscrollRun, lines: () => TimedLine[]): () => void {
+export function clickAlong(run: AutoscrollRun, lines: () => TimedLine[], cues?: CueSource): () => void {
   let click: Click | null = null;
+  let parts = cues?.parts() ?? new Map<number, string>();
+  /** Семпли відліку: вантажаться, коли підказки ввімкнені; не вдалось — до кінця пісні без відліку. */
+  let count: Record<number, AudioBuffer> | "loading" | "failed" | null = null;
+  const ensureCount = () => {
+    if (count) return;
+    count = "loading";
+    warmUpSpeech();
+    loadCount().then(
+      (c) => (count = c),
+      (error) => ((count = "failed"), console.warn("autoscroll cues: samples", error)),
+    );
+  };
+  if (cues?.on()) ensureCount();
   let done = 0; // до цієї миті (мс епохи) удари вже поставлені
   let timed = lines();
   let linesAt = Date.now();
@@ -59,12 +94,21 @@ export function clickAlong(run: AutoscrollRun, lines: () => TimedLine[]): () => 
     const now = Date.now();
     const fresh = ctx.currentTime * 1000 - now;
     if (offset === null || Math.abs(fresh - offset) > 20) offset = fresh;
-    if (now - linesAt > LINES_MS) [timed, linesAt] = [lines(), now];
+    if (now - linesAt > LINES_MS) [timed, parts, linesAt] = [lines(), cues?.parts() ?? parts, now];
     const from = Math.max(done, now - LATE_MS);
     const to = now + LOOKAHEAD_MS;
     const { beats, ended } = beatsBetween(run, from, to, timed);
     click ??= createClick();
     for (const t of beats) click.at(Math.max(ctx.currentTime, (t + offset) / 1000));
+    if (cues?.on()) {
+      ensureCount();
+      const samples = typeof count === "object" ? count : null;
+      for (const cue of cuesBetween(run, from, to, timed, parts)) {
+        // Напис браузер каже «зараз» і сам трохи зволікає — тож одразу, як підказка в межах наперед.
+        if (cue.kind === "name") speak(cue.text);
+        else if (samples?.[cue.n]) click.voice(samples[cue.n], Math.max(ctx.currentTime, (cue.at + offset) / 1000));
+      }
+    }
     done = to;
     if (ended) window.clearInterval(timer);
   };
@@ -73,6 +117,7 @@ export function clickAlong(run: AutoscrollRun, lines: () => TimedLine[]): () => 
   tick();
   return () => {
     window.clearInterval(timer);
+    if (cues) hushSpeech();
     click?.dispose();
   };
 }

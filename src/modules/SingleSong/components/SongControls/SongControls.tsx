@@ -4,7 +4,7 @@ import DronePlayer from "../../services/DronePlayer/DronePlayer";
 import {useCanPlay} from "../../mode";
 import {ViewingAsTile} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {PlaybackControls} from "./PlaybackControls";
-import {AutoscrollButton, CountInToggle} from "#modules/SongDocument/autoscroll/Autoscroll";
+import {AutoscrollButton, CountInToggle, CuesToggle} from "#modules/SongDocument/autoscroll/Autoscroll";
 import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
 import {SongMenuSlot} from "./menuSlot";
 
@@ -59,6 +59,7 @@ const ModeActions = () => {
       <PlaybackControls />
       <AutoscrollButton song={song} where="rows" />
       <CountInToggle song={song} />
+      <CuesToggle song={song} />
     </>
   );
 };

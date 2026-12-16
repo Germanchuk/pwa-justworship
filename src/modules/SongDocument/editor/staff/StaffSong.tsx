@@ -73,7 +73,7 @@ import {
   type StaffKind,
   type TabEffect,
 } from "../../model";
-import { AutoscrollButton, AutoscrollFollow, CountInToggle } from "../../autoscroll/Autoscroll";
+import { AutoscrollButton, AutoscrollFollow, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
 import { lanePlayer } from "../../playback/player";
 import type { Span } from "../../playback/timeline";
 import { chordRuns, chordInk } from "../chordInk";
@@ -384,6 +384,7 @@ export function StaffSong({ song }: { song: Song }) {
             {lane && <StaffPlay song={song} me={me} perBar={perBar} plan={plan} what={words.what} selectionKey={selected.map(barNo).join(",")} hidden={hidden} />}
             {reading && rows.length > 0 && <AutoscrollButton song={song} where="staff" scroller={scroller} className={STAFF_TILE} />}
             {reading && rows.length > 0 && <CountInToggle song={song} className={STAFF_TILE} />}
+            {reading && rows.length > 0 && <CuesToggle song={song} className={STAFF_TILE} />}
           </div>
         </div>
       )}

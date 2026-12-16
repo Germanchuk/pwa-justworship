@@ -5,6 +5,8 @@ import {bindMetronome, getMetronomeVolumeDb, unbindMetronome} from "./metronomeT
 export interface Click {
   /** Удар у момент `time` аудіоконтексту. */
   at(time: number): void;
+  /** Семпл голосу (відлік підказок, `SCROLL-42`) у момент `time` — тим самим шляхом, що й удар: трим, правий канал. */
+  voice(buffer: AudioBuffer, time: number): void;
   dispose(): void;
 }
 
@@ -30,6 +32,9 @@ interface Layer {
   /** Рівень шару відносно іншого, дБ. */
   db: number;
 }
+
+/** Рівень голосу відносно бази кліку, дБ: на слух — поруч із ударом, не над ним. */
+const VOICE_DB = -6;
 
 const WOOD: Layer = {decay: 0.008, filter: {type: "bandpass", frequency: 2200, Q: 2.5}, db: 0};
 const SNAP: Layer = {decay: 0.003, filter: {type: "bandpass", frequency: 3200, Q: 0.8}, db: -5};
@@ -62,6 +67,8 @@ export function createClick(): Click {
     const player = new Tone.Player({url: noiseBurst(layer.decay), volume: layer.db}).connect(filter);
     return {player, filter};
   });
+  // Голос тихіший за удар: семпл уже біля 0 дБFS, а база кліку додає ще +4.
+  let voiceGain: Tone.Gain | null = null;
   // Живий клік віддаємо ручці пульта: поки він існує, зміна трима чутна одразу.
   bindMetronome(volume);
 
@@ -69,7 +76,14 @@ export function createClick(): Click {
     at(time) {
       for (const {player} of layers) player.start(time);
     },
+    voice(buffer, time) {
+      voiceGain ??= new Tone.Gain(Tone.dbToGain(VOICE_DB)).connect(volume);
+      const source = new Tone.ToneBufferSource(buffer).connect(voiceGain);
+      source.onended = () => source.dispose();
+      source.start(time);
+    },
     dispose() {
+      voiceGain?.dispose();
       unbindMetronome(volume);
       for (const {player, filter} of layers) {
         player.dispose();

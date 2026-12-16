@@ -62,7 +62,7 @@ export type Phase =
   /** Позиція пройшла останній рядок — автоскрол скінчився (`SCROLL-10`). */
   | { kind: "ended" };
 
-const tickMs = (run: AutoscrollRun) => tickSeconds(run.bpm, run.timeSignature, 100) * 1000;
+export const tickMs = (run: AutoscrollRun) => tickSeconds(run.bpm, run.timeSignature, 100) * 1000;
 const beatsPerBar = (run: AutoscrollRun) => Number(run.timeSignature.split("/")[0]) || 4;
 
 /** Скільки триває такт, мс. */

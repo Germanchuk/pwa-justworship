@@ -11,6 +11,8 @@
  *            пристрої; поки автоскрол іде, його не видно
  *   клік:    метроном — лише під автоскрол, у його такт (`click.ts`): клацає
  *            хост звуку, а без нього — пристрій, з якого стартували
+ *   голос:   [📣] поруч — підказки структури поверх кліку на моєму пристрої
+ *            (`cues.ts`, JUS-62): «Брідж… три, два, один»; типово вимкнені
  *   рух:     плавний, кадр за кадром (Герман 2026-12-09): вертикально пісня
  *            тече вгору так, що рядок автоскролу тримається біля центру; у
  *            смузі мить (тонка синя риска) тримається на чверті видимої
@@ -28,7 +30,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as Tone from "tone";
-import { ChevronsDown, ChevronsRight, Timer } from "lucide-react";
+import { ChevronsDown, ChevronsRight, Megaphone, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useBandOnline } from "#modules/Band/room/useBandRoom";
@@ -44,6 +46,7 @@ import { STRIP_GUTTER } from "../editor/strip/Strip";
 import { frameClock } from "../editor/playback/follow";
 import { autoscrollChannel, DEVICE_ID, useAutoscrollRun } from "./channel";
 import { clickAlong } from "./click";
+import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
 import { needleLeft } from "../editor/staff/shared";
 import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, rebase, timedLines, withEnd, barMs, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
 
@@ -408,7 +411,7 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   // вийшов у правку чи з пісні — мій звук стихає (`PLAY-5`), хост клацає далі.
   useEffect(() => {
     if (!run || !reading || !mine || run.click !== "device") return;
-    return clickAlong(run, () => timedLines(song));
+    return clickAlong(run, () => timedLines(song), { parts: () => partEntries(song), on: cuesFlag.read });
   }, [run, reading, mine, song]);
 
   const marker = useRef<HTMLDivElement>(null);
@@ -451,6 +454,7 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     const click = routeFor({ localState: DronePlayer.getInstance().getState(), status: hostStatus }) === "host" ? "host" : "device";
     // Аудіо на iOS оживає лише з дотику (`PLAY-15`) — цей тап і є дотиком.
     if (click === "device") Tone.start().catch((error) => console.warn("autoscroll click: audio", error));
+    if (click === "device" && cuesFlag.read()) unlockSpeech();
     const draft: AutoscrollRun = {
       line,
       startedAt: Date.now() + START_LEAD_MS,
@@ -482,33 +486,40 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
 }
 
 /**
- * Такт відліку перед рухом (`SCROLL-7`) — вмикач на цьому пристрої: діє на
- * старти звідси. Типово ввімкнений.
+ * Вмикач на цьому пристрої (localStorage): діє на старти й клік звідси. Без
+ * сховища живе до перезавантаження — і так годиться.
  */
-const COUNT_IN_KEY = "autoscroll-count-in";
-const countInListeners = new Set<() => void>();
-
-function readCountIn(): boolean {
-  try {
-    return localStorage.getItem(COUNT_IN_KEY) !== "off";
-  } catch {
-    return true;
-  }
+function deviceFlag(key: string, fallback: boolean) {
+  const listeners = new Set<() => void>();
+  const read = (): boolean => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : v !== "off";
+    } catch {
+      return fallback;
+    }
+  };
+  const write = (on: boolean) => {
+    try {
+      localStorage.setItem(key, on ? "on" : "off");
+    } catch {
+      // див. вище
+    }
+    listeners.forEach((fn) => fn());
+  };
+  const subscribe = (fn: () => void) => {
+    listeners.add(fn);
+    return () => void listeners.delete(fn);
+  };
+  return { read, write, subscribe };
 }
 
-function writeCountIn(on: boolean) {
-  try {
-    localStorage.setItem(COUNT_IN_KEY, on ? "on" : "off");
-  } catch {
-    // Без сховища перемикач живе до перезавантаження — і так годиться.
-  }
-  countInListeners.forEach((fn) => fn());
-}
+/** Такт відліку перед рухом (`SCROLL-7`, `SCROLL-37`): типово ввімкнений. */
+const countIn = deviceFlag("autoscroll-count-in", true);
+const readCountIn = countIn.read;
 
-const subscribeCountIn = (fn: () => void) => {
-  countInListeners.add(fn);
-  return () => void countInListeners.delete(fn);
-};
+/** Голосові підказки структури (`SCROLL-41`, JUS-62): типово вимкнені. */
+const cuesFlag = deviceFlag(CUES_KEY, false);
 
 /**
  * Перемикач відліку — поруч із кнопкою автоскролу (`SCROLL-37`): увімкнений —
@@ -518,19 +529,46 @@ const subscribeCountIn = (fn: () => void) => {
 export function CountInToggle({ song, className }: { song: Song | null; className?: string }) {
   const songId = useSongId();
   const run = useAutoscrollRun(songId ?? null);
-  const on = useSyncExternalStore(subscribeCountIn, readCountIn);
+  const on = useSyncExternalStore(countIn.subscribe, countIn.read);
   if (run || !song) return null;
   return (
     <Button
       variant="ghost"
       size="icon"
       className={cn(MENU_TILE, on ? "border-primary text-primary" : "text-stone-400", className)}
-      onClick={() => writeCountIn(!on)}
+      onClick={() => countIn.write(!on)}
       aria-pressed={on}
       aria-label="Відлік перед автоскролом"
       title={on ? "Відлік у такт перед автоскролом — увімкнено" : "Автоскрол рушає одразу, без відліку"}
     >
       <Timer className="size-6" strokeWidth={2.25} />
+    </Button>
+  );
+}
+
+/**
+ * Перемикач голосових підказок (`SCROLL-41`, JUS-62) — поруч із відліком.
+ * Діє там, де клацає мій пристрій (`SCROLL-36`): поверх кліку голос каже
+ * наступну частину й відлічує вхід. Видно й поки автоскрол іде — перемкнути
+ * можна посеред пісні.
+ */
+export function CuesToggle({ song, className }: { song: Song | null; className?: string }) {
+  const on = useSyncExternalStore(cuesFlag.subscribe, cuesFlag.read);
+  if (!song) return null;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn(MENU_TILE, on ? "border-primary text-primary" : "text-stone-400", className)}
+      onClick={() => {
+        if (!on) unlockSpeech(); // iOS говорить лише після дотику
+        cuesFlag.write(!on);
+      }}
+      aria-pressed={on}
+      aria-label="Голосові підказки структури"
+      title={on ? "Голос каже наступну частину й відлічує «три, два, один» — увімкнено" : "Голосові підказки структури вимкнені"}
+    >
+      <Megaphone className="size-6" strokeWidth={2.25} />
     </Button>
   );
 }

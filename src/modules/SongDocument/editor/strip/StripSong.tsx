@@ -28,7 +28,7 @@ import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies } from "#
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { readMeta, Song, songLanes } from "../../model";
-import { AutoscrollButton, AutoscrollFollow, CountInToggle } from "../../autoscroll/Autoscroll";
+import { AutoscrollButton, AutoscrollFollow, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
 import { SongHeader } from "../header/SongHeader";
 import { BackButton, ModeToggle, SMALL_TILES } from "../header/SongTopBar";
 import { Strip } from "./Strip";
@@ -105,6 +105,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
           {/* Автоскрол гурту — біля дрона, лише в читанні (`SCROLL-4`, `SCROLL-5`). */}
           {reading && <AutoscrollButton song={song} where="strip" scroller={scroller} />}
           {reading && <CountInToggle song={song} />}
+          {reading && <CuesToggle song={song} />}
         </div>
         <div className="flex min-w-0 items-center justify-end gap-1.5">
           <SongActions />
