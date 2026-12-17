@@ -20,6 +20,9 @@
  *            миті стоїть під зоною «де ми», по ньому йде голка
  *   рядок:   вертикально — кружечок перед рядком; смуга — підсвічені такти
  *            рядка на таймлайні; нотний стан — підсвічені такти рядка
+ *   мітка:   поки не йде — бліда лінія через увесь екран: рядок під нею —
+ *            той, з якого стартує (`SCROLL-1`); на краях пісні вона
+ *            з'їжджає, тож досяжний кожен рядок (`focus.ts`)
  *   керує:   ініціатор гортає — позиція переїжджає для всіх туди, де він
  *            відпустив (`SCROLL-25`, `SCROLL-26`)
  *   край:    тонка синя тінь у тих, хто слідує; бурштинова з боків — у того,
@@ -28,7 +31,7 @@
  * Стартує будь-хто, зупиняє будь-хто, слідують усі на пісні в читанні. Без
  * «удвічі швидше» — воно лишається в зміні.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as Tone from "tone";
 import { ChevronsDown, ChevronsRight, Megaphone, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +47,9 @@ import { useAudioHostStatus } from "#modules/Band/audio/useBandAudio";
 import { readMeta, type Song } from "../model";
 import { STRIP_GUTTER } from "../editor/strip/Strip";
 import { frameClock } from "../editor/playback/follow";
+import { lanePlayer } from "../playback/player";
 import { autoscrollChannel, DEVICE_ID, useAutoscrollRun } from "./channel";
+import { focusAt, scrollFor, type Track } from "./focus";
 import { clickAlong } from "./click";
 import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
 import { needleLeft } from "../editor/staff/shared";
@@ -98,38 +103,128 @@ function usePhase(song: Song | null, run: AutoscrollRun | null): Phase | null {
 const STAFF_BAR = "[data-staff-bar]";
 const staffBarsOf = (box: HTMLElement, ln: number) => Array.from(box.querySelectorAll<HTMLElement>(`[data-staff-bar^="${ln}:"]`));
 const barFrom = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[1]) || 0;
+const barLine = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[0]);
 /** Висота зони «де ми» нотного стану: такт миті стоїть одразу під нею. */
 const staffTop = (box: HTMLElement) => (box.querySelector<HTMLElement>("[data-staff-now]")?.offsetHeight ?? 0) + 4;
 
 /**
- * Рядок, з якого стартувати: вертикально — біля центру екрана, у смузі — під
- * чвертю видимої ширини, там, де під час руху стоїть мить (`SCROLL-35`), на
- * нотному стані — рядок такту під зоною «де ми»; а поки видно початок пісні —
- * перший. Тоді стоп і старт знову продовжують з того самого рядка.
+ * Вісь прокрутки редактора — для мітки фокусу (`focus.ts`) і для руху: що
+ * гортається, де мітка, де стоять рядки й як намалювати лінію мітки.
  */
-function lineHere(where: Where, box: HTMLElement | null): number | null {
-  if (where === "rows") {
-    const rows = Array.from(document.querySelectorAll<HTMLElement>(ROWS)).filter((r) => Number(r.dataset.line) >= 0);
-    if (!rows.length) return null;
-    if (rows[0].getBoundingClientRect().top >= 0) return Number(rows[0].dataset.line);
-    const y = window.innerHeight / 2;
-    return Number((rows.find((r) => r.getBoundingClientRect().bottom > y) ?? rows[rows.length - 1]).dataset.line);
-  }
-  if (!box) return null;
-  if (where === "staff") {
-    const bars = Array.from(box.querySelectorAll<HTMLElement>(STAFF_BAR));
-    if (!bars.length) return null;
-    const lnOf = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[0]);
-    if (box.scrollTop <= 1) return lnOf(bars[0]);
-    const y = box.getBoundingClientRect().top + staffTop(box);
-    return lnOf(bars.find((b) => b.getBoundingClientRect().top + b.offsetHeight / 2 > y) ?? bars[bars.length - 1]);
-  }
-  const cells = Array.from(box.querySelectorAll<HTMLElement>("[data-strip-line]"));
-  if (!cells.length) return null;
-  const left = box.getBoundingClientRect().left + STRIP_GUTTER;
-  if (cells[0].getBoundingClientRect().left >= left - 1) return Number(cells[0].dataset.stripLine);
-  const x = left + (box.clientWidth - STRIP_GUTTER) * AT;
-  return Number((cells.find((c) => c.getBoundingClientRect().right > x) ?? cells[cells.length - 1]).dataset.stripLine);
+type Axis = {
+  read: () => number;
+  write: (v: number) => void;
+  max: number;
+  /** Місце мітки — px від початку видимої області: центр екрана, чверть ширини смуги, низ зони «де ми». */
+  spot: number;
+  /** Де рядок `ln` на осі, px від початку вмісту: вертикально — центр, у смузі — початок тактів, на нотному стані — верх першого такту. */
+  pos: (ln: number) => number | null;
+  /** Рядок під точкою `c` вмісту. */
+  lineAt: (c: number) => number | null;
+  /** Поставити лінію мітки на точку `c` вмісту (`SCROLL-1`). */
+  show: (el: HTMLElement, c: number) => void;
+};
+
+function rowsAxis(): Axis {
+  const height = window.innerHeight;
+  return {
+    read: () => window.scrollY,
+    write: (v) => window.scrollTo(0, v),
+    max: document.documentElement.scrollHeight - height,
+    spot: height / 2,
+    pos: (ln) => {
+      const r = document.querySelector<HTMLElement>(`[data-song-editor] .song-row[data-line="${ln}"]`)?.getBoundingClientRect();
+      return r ? r.top + window.scrollY + r.height / 2 : null;
+    },
+    lineAt: (c) => {
+      const y = c - window.scrollY;
+      const rows = Array.from(document.querySelectorAll<HTMLElement>(ROWS)).filter((r) => Number(r.dataset.line) >= 0);
+      const hit = rows.find((r) => r.getBoundingClientRect().bottom > y) ?? rows[rows.length - 1];
+      return hit ? Number(hit.dataset.line) : null;
+    },
+    show: (el, c) => {
+      el.style.transform = `translateY(${c - window.scrollY}px)`;
+      el.style.width = "100%";
+      el.style.height = "1px";
+      el.style.opacity = "1";
+    },
+  };
+}
+
+function stripAxis(box: HTMLElement): Axis {
+  const left = () => box.getBoundingClientRect().left;
+  return {
+    read: () => box.scrollLeft,
+    write: (v) => void (box.scrollLeft = v),
+    max: box.scrollWidth - box.clientWidth,
+    spot: STRIP_GUTTER + (box.clientWidth - STRIP_GUTTER) * AT,
+    pos: (ln) => {
+      const cell = box.querySelector<HTMLElement>(`[data-strip-line="${ln}"]`);
+      return cell ? cell.getBoundingClientRect().left - left() + box.scrollLeft : null;
+    },
+    lineAt: (c) => {
+      const x = c - box.scrollLeft + left();
+      const cells = Array.from(box.querySelectorAll<HTMLElement>("[data-strip-line]"));
+      const hit = cells.find((cell) => cell.getBoundingClientRect().right > x + 0.5) ?? cells[cells.length - 1];
+      return hit ? Number(hit.dataset.stripLine) : null;
+    },
+    show: (el, c) => {
+      const r = box.getBoundingClientRect();
+      const at = c - box.scrollLeft;
+      el.style.transform = `translate(${r.left + at}px, ${r.top}px)`;
+      el.style.width = "1px";
+      el.style.height = `${box.clientHeight}px`;
+      el.style.opacity = at < STRIP_GUTTER || at > box.clientWidth ? "0" : "1";
+    },
+  };
+}
+
+function staffAxis(box: HTMLElement): Axis {
+  const top = () => box.getBoundingClientRect().top;
+  return {
+    read: () => box.scrollTop,
+    write: (v) => void (box.scrollTop = v),
+    max: box.scrollHeight - box.clientHeight,
+    spot: staffTop(box),
+    pos: (ln) => {
+      const bar = staffBarsOf(box, ln)[0];
+      return bar ? bar.getBoundingClientRect().top - top() + box.scrollTop : null;
+    },
+    lineAt: (c) => {
+      const y = c - box.scrollTop + top();
+      const bars = Array.from(box.querySelectorAll<HTMLElement>(STAFF_BAR));
+      const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
+      return hit ? barLine(hit) : null;
+    },
+    show: (el, c) => {
+      const r = box.getBoundingClientRect();
+      el.style.transform = `translate(${r.left}px, ${r.top + c - box.scrollTop}px)`;
+      el.style.width = `${box.clientWidth}px`;
+      el.style.height = "1px";
+      el.style.opacity = "1";
+    },
+  };
+}
+
+const axisOf = (where: Where, box: HTMLElement | null): Axis | null => (where === "rows" ? rowsAxis() : !box ? null : where === "strip" ? stripAxis(box) : staffAxis(box));
+
+/** Межі мітки на осі: від першого рядка, що звучить, до останнього (`focus.ts`). */
+function trackOf(axis: Axis, lines: TimedLine[]): Track | null {
+  if (!lines.length) return null;
+  const first = axis.pos(lines[0].ln);
+  const last = axis.pos(lines[lines.length - 1].ln);
+  return first === null || last === null ? null : { max: axis.max, spot: axis.spot, first, last };
+}
+
+/**
+ * Фокусний рядок — рядок під міткою (`SCROLL-3`): з нього стартує автоскрол,
+ * тож стоп і новий старт продовжують з того самого рядка. На краях пісні мітка
+ * з'їжджає (`SCROLL-2`), тож скролом досяжний кожен рядок, і перший теж.
+ */
+function focusLine(where: Where, box: HTMLElement | null, lines: TimedLine[]): number | null {
+  const axis = axisOf(where, box);
+  const track = axis && trackOf(axis, lines);
+  return axis && track ? axis.lineAt(focusAt(track, axis.read())) : null;
 }
 
 /**
@@ -167,34 +262,30 @@ function xInLine(cell: HTMLElement, tick: number, ticks: number): number {
 type Aim = { want: number; read: () => number; write: (v: number) => void; paint?: () => void };
 type AimOf = (m: Moment) => Aim | null;
 
+/** Мить стоїть там, де стояла б мітка (`focus.ts`): посередині пісні — на своєму місці, на краях — з'їжджає. */
 function aimRows(lines: TimedLine[], m: Moment): Aim | null {
-  const row = (ln: number) => document.querySelector<HTMLElement>(`[data-song-editor] .song-row[data-line="${ln}"]`);
-  const cur = row(lines[m.at].ln);
-  if (!cur) return null;
-  const next = lines[m.at + 1] ? row(lines[m.at + 1].ln) : null;
-  const center = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    return r.top + window.scrollY + r.height / 2;
-  };
+  const axis = rowsAxis();
+  const track = trackOf(axis, lines);
+  const a = axis.pos(lines[m.at].ln);
+  if (!track || a === null) return null;
   // Між центром цього рядка й наступного — рівно за час рядка: пісня тече, а не стрибає.
-  const [a, b] = [center(cur), next ? center(next) : center(cur)];
+  const b = (lines[m.at + 1] && axis.pos(lines[m.at + 1].ln)) ?? a;
   const y = a + (b - a) * (m.tick / lines[m.at].ticks);
-  return {
-    want: clamp(y - window.innerHeight / 2, 0, document.documentElement.scrollHeight - window.innerHeight),
-    read: () => window.scrollY,
-    write: (v) => window.scrollTo(0, v),
-  };
+  return { want: scrollFor(track, y), read: axis.read, write: axis.write };
 }
 
 function aimStrip(box: HTMLElement | null, marker: HTMLElement | null, lines: TimedLine[], m: Moment): Aim | null {
   const cell = box?.querySelector<HTMLElement>(`[data-strip-line="${lines[m.at].ln}"]`);
   if (!box || !cell) return null;
+  const axis = stripAxis(box);
+  const track = trackOf(axis, lines);
+  if (!track) return null;
   const left = box.getBoundingClientRect().left;
   const x = cell.getBoundingClientRect().left - left + box.scrollLeft + xInLine(cell, m.tick, lines[m.at].ticks);
   return {
-    want: clamp(x - STRIP_GUTTER - (box.clientWidth - STRIP_GUTTER) * AT, 0, box.scrollWidth - box.clientWidth),
-    read: () => box.scrollLeft,
-    write: (v) => void (box.scrollLeft = v),
+    want: scrollFor(track, x),
+    read: axis.read,
+    write: axis.write,
     paint: () => {
       if (!marker) return;
       const at = x - box.scrollLeft;
@@ -223,7 +314,9 @@ function staffNeedleOff() {
 function aimStaff(box: HTMLElement | null, lines: TimedLine[], m: Moment): Aim | null {
   if (!box) return null;
   const bars = staffBarsOf(box, lines[m.at].ln);
-  if (!bars.length) return null;
+  const axis = staffAxis(box);
+  const track = trackOf(axis, lines);
+  if (!bars.length || !track) return null;
   let i = 0;
   while (i + 1 < bars.length && barFrom(bars[i + 1]) <= m.tick) i++;
   const bar = bars[i];
@@ -231,9 +324,9 @@ function aimStaff(box: HTMLElement | null, lines: TimedLine[], m: Moment): Aim |
   const inBar = clamp(m.tick - barFrom(bar), 0, ticks);
   const top = bar.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
   return {
-    want: clamp(top - staffTop(box), 0, box.scrollHeight - box.clientHeight),
-    read: () => box.scrollTop,
-    write: (v) => void (box.scrollTop = v),
+    want: scrollFor(track, top),
+    read: axis.read,
+    write: axis.write,
     paint: () => {
       if (staffNeedleBar !== bar) staffNeedleOff();
       const needle = bar.querySelector<HTMLElement>("[data-needle]");
@@ -380,12 +473,55 @@ const EDGE = {
   follower: "inset 0 0 0 1px rgb(59 130 246 / 0.35), inset 0 0 16px rgb(59 130 246 / 0.25)",
 };
 
+const GUIDE = "rgb(59 130 246 / 0.45)";
+
+/**
+ * Лінія мітки (`SCROLL-1`, Герман 2026-12-18: «завжди бачити, з якого рядка
+ * почнеться автоскрол»): тонка бліда лінія через увесь екран, як у
+ * телесуфлері, — вертикально й на нотному стані лежить упоперек, у смузі —
+ * уздовж. Рядок під нею — фокусний. Стоїть на своєму місці, на краях пісні
+ * з'їжджає (`focus.ts`). Ставлю її прямо в DOM на прокрутку: React на кожну —
+ * надто дорого.
+ */
+function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; lines: TimedLine[] }) {
+  const guide = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const el = guide.current;
+      const axis = axisOf(where, scroller?.current ?? null);
+      const track = axis && trackOf(axis, lines);
+      if (!el) return;
+      if (!axis || !track) return void (el.style.opacity = "0");
+      axis.show(el, focusAt(track, axis.read()));
+    };
+    const ask = () => {
+      if (!raf) raf = requestAnimationFrame(paint);
+    };
+    const target: HTMLElement | Window = (where !== "rows" && scroller?.current) || window;
+    target.addEventListener("scroll", ask, { passive: true });
+    window.addEventListener("resize", ask);
+    // Розмітка міняється й без прокрутки: правка гурту, картки приміток, шрифти.
+    const timer = window.setInterval(ask, 500);
+    ask();
+    return () => {
+      cancelAnimationFrame(raf);
+      target.removeEventListener("scroll", ask);
+      window.removeEventListener("resize", ask);
+      window.clearInterval(timer);
+    };
+  }, [where, scroller, lines]);
+  return <div ref={guide} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: GUIDE, opacity: 0 }} />;
+}
+
 /**
  * Слідування (`SCROLL-19`…`SCROLL-24`): поки автоскрол іде, усі на пісні в
  * читанні їдуть з ним — плавно, за миттю (`useGlide`). Глянути вбік можна, але
  * на наступному рядку екран повернеться (`SCROLL-22`); ініціатор, гортаючи,
  * переносить позицію для всіх (`SCROLL-25`). У правці не захоплює
- * (`SCROLL-20`). Тут же кінець пісні (`SCROLL-10`).
+ * (`SCROLL-20`). Тут же кінець пісні (`SCROLL-10`). Поки автоскрол не йде —
+ * лінія мітки (`FocusGuide`); поки грають доріжки, її не видно: там своя голка.
  */
 export function AutoscrollFollow({ song, where, scroller }: { song: Song; where: Where; scroller?: Box }) {
   const songId = useSongId();
@@ -394,6 +530,8 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   const reading = useSongMode() === "read";
   const mine = run?.device === DEVICE_ID;
   const ended = phase?.kind === "ended";
+  const lines = useMemo(() => timedLines(song), [song]);
+  const playing = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState) !== "idle";
 
   // Кінець пісні: запис стирає той, хто стартував, — за своїм рахунком. Решта —
   // лише як він пішов: з запасом після кінця за його рахунком (`followerStopAt`).
@@ -418,7 +556,10 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker);
 
   const ln = reading && phase && phase.kind !== "ended" ? phase.ln : null;
-  if (!run || !reading || ln === null) return null;
+  if (!reading) return null;
+  // Пісня без тактів не рушає (`SCROLL-13`) — показувати нема з чого.
+  if (!run) return lines.length > 0 && !playing ? <FocusGuide where={where} scroller={scroller} lines={lines} /> : null;
+  if (ln === null) return null;
   return (
     <>
       <style>{markCss(where, ln, phase?.kind !== "count-in" || phase.on)}</style>
@@ -446,7 +587,9 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
   const toggle = () => {
     if (songId == null || !song) return;
     if (run) return autoscrollChannel().stop(songId);
-    const line = lineHere(where, scroller?.current ?? null);
+    // Пісня без тактів — автоскрол скінчився, щойно стартував (`SCROLL-13`), звідки б не почати.
+    const lines = timedLines(song);
+    const line = lines.length ? focusLine(where, scroller?.current ?? null, lines) : 0;
     if (line === null) return;
     const { bpm, timeSignature } = readMeta(song.doc);
     // Клік іде туди ж, куди йшов би пед (`routeFor`): мій пед звучить тут —
