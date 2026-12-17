@@ -6,7 +6,7 @@
  */
 import type { CSSProperties } from "react";
 import type { RhythmNote } from "../../model";
-import { GRID_LINE, GRID_STEP, GUT, INK, SHADE, shadedParts, w, x } from "./shared";
+import { GRID_LINE, GRID_STEP, GUT, INK, mid, SHADE, shadedParts, w, x } from "./shared";
 
 /**
  * Сітка такту табів (`SONG-154`), завжди — і в правці, і в читанні: бліді лінії на
@@ -52,11 +52,10 @@ const BLEED = 7;
 const beam: CSSProperties = { height: 3, background: INK };
 
 /**
- * Ребра груп і прапорці окремих нот такту (штилі вниз, прапорці йдуть угору
- * від низу штиля): `dx` — зсув штиля від початку часу ноти, `beamY(k)` — верх
- * k-го ребра (з 1).
+ * Ребра груп і прапорці окремих нот такту (штилі вниз — посередині клітинки
+ * ноти, прапорці йдуть угору від низу штиля): `beamY(k)` — верх k-го ребра (з 1).
  */
-export function Beams({ notes, groups, ticks, dx, beamY }: { notes: RhythmNote[]; groups: number[][]; ticks: number; dx: number; beamY: (k: number) => number }) {
+export function Beams({ notes, groups, ticks, beamY }: { notes: RhythmNote[]; groups: number[][]; ticks: number; beamY: (k: number) => number }) {
   const beamsAt = (k: number) => {
     const out: { from: number; to?: number; side?: -1 | 1 }[] = [];
     groups.forEach((g) => {
@@ -83,7 +82,7 @@ export function Beams({ notes, groups, ticks, dx, beamY }: { notes: RhythmNote[]
             style={{
               ...beam,
               top: beamY(k),
-              ...(b.to !== undefined ? { left: x(b.from, ticks, dx), width: w(b.to - b.from, ticks) } : { left: x(b.from, ticks, b.side === 1 ? dx : dx - 7), width: 7 }),
+              ...(b.to !== undefined ? { left: mid(b.from, ticks), width: w(b.to - b.from, ticks) } : { left: mid(b.from, ticks, b.side === 1 ? 0 : -7), width: 7 }),
             }}
           />
         )),
@@ -95,7 +94,7 @@ export function Beams({ notes, groups, ticks, dx, beamY }: { notes: RhythmNote[]
             <div
               key={`f${notes[i].time}-${k}`}
               className="absolute origin-left"
-              style={{ ...beam, height: 2, width: 8, left: x(notes[i].time, ticks, dx), top: beamY(k + 1), transform: "rotate(-35deg)" }}
+              style={{ ...beam, height: 2, width: 8, left: mid(notes[i].time, ticks), top: beamY(k + 1), transform: "rotate(-35deg)" }}
             />
           )),
         )}

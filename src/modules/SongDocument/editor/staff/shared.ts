@@ -7,17 +7,17 @@ import { useRef, type PointerEvent } from "react";
 import * as Y from "yjs";
 import { allLanes, barRhythm, isStaffKind, songLanes, TICKS, type LaneDef, type StaffKind } from "../../model";
 
-/** Такт: поле назв ліній ліворуч, відступи всередині такту, зсув знака від початку його часу. */
+/** Такт: поле назв ліній ліворуч; час — від нього до правого краю, клітинка 1/32 — від риски до риски. */
 export const GUT = 18;
-export const PAD = 8;
-export const HALF = 9;
 
 /** Лівий край часу `t` (від початку такту) серед `ticks` тіків такту — `calc` від ширини такту. */
-export const x = (t: number, ticks: number, plus = 0) => `calc(${GUT + PAD + plus}px + (100% - ${GUT + 2 * PAD}px) * ${t / ticks})`;
+export const x = (t: number, ticks: number, plus = 0) => `calc(${GUT + plus}px + (100% - ${GUT}px) * ${t / ticks})`;
 /** Ширина проміжку `dt` тіків. */
-export const w = (dt: number, ticks: number) => `calc((100% - ${GUT + 2 * PAD}px) * ${dt / ticks})`;
-/** Голка програвання на тіку `t` такту з `ticks` тіків — там, де стоять знаки нот. */
-export const needleLeft = (t: number, ticks: number) => x(t, ticks, HALF);
+export const w = (dt: number, ticks: number) => `calc((100% - ${GUT}px) * ${dt / ticks})`;
+/** Середина клітинки 1/32, що починається на `t`, — там стоять знаки нот (лад, штиль, пауза). */
+export const mid = (t: number, ticks: number, plus = 0) => x(t + GRID_STEP / 2, ticks, plus);
+/** Голка програвання на тіку `t` такту з `ticks` тіків: іде крізь клітинку, на початку ноти — на її лівому краю. */
+export const needleLeft = (t: number, ticks: number) => x(t, ticks);
 /** Ширина такту: неповний останній — своєю часткою. */
 export const barWidth = (ticks: number, perBar: number) => (ticks < perBar ? `calc(${GUT}px + (100% - ${GUT}px) * ${ticks / perBar})` : "100%");
 
@@ -29,6 +29,17 @@ export const CURSOR = "#f3b443";
 export const PICK = "#de8f14";
 /** Виділений такт — блакитний. */
 export const SELECTED = "rgba(59, 130, 246, 0.16)";
+/**
+ * Виділення — суцільною смугою від краю до краю екрана (Герман 2026-12-18):
+ * тінь на всю ширину, обрізана по висоті такту. Тінь не гортається вбік, на
+ * відміну від широкого елемента.
+ */
+export const SELECTED_BLEED = { background: SELECTED, boxShadow: `0 0 0 100vmax ${SELECTED}`, clipPath: "inset(0 -100vmax)" } as const;
+/**
+ * Тривалість ноти табів — легкий фон на її струні в кожній клітинці, де вона
+ * звучить (Герман 2026-12-18). Прозорий: крізь нього видно сітку й струну.
+ */
+export const SOUND = "rgba(41, 37, 36, 0.11)";
 /** Сітка такту (`SONG-154`): бліді лінії 1/32 і фон кожної другої долі (непрозорий — ним же підкладки ладів). */
 export const GRID_LINE = "rgba(120, 113, 108, 0.14)";
 export const SHADE = "#efe9da";

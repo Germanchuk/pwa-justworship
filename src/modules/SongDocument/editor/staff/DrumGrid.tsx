@@ -14,7 +14,8 @@
  * Удар не на початку клітинки (тріоль, записана до 2.16, чи смуга з іншим
  * кроком) показаний у клітинці, куди припадає. Решта — як у такті табів
  * (`TabStaff`): курсор-стовпчик (тут — завжди на одну клітинку), знаки повтору,
- * довгий тап — виділити, голка програвання.
+ * довгий тап — виділити (далі, поки є виділені, — і звичайний), голка
+ * програвання.
  *
  * Порожні клітинки — не елементи: тло з градієнтами (шви між клітинками —
  * папір); елемент — лише в ударів. Геометрія — CSS (`calc` від частки такту):
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { snapTime, type StaffColumn } from "../../model";
 import type { Kit } from "./kits";
 import { RepeatSign } from "./parts";
-import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, HALF, INK, PAD, PAPER, SELECTED, shadedParts, useLongPress, w, x } from "./shared";
+import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
 
 /** Верх сітки (над нею — номер такту), висота рядка удару з швом, поле під сіткою. */
 const TOP = 14;
@@ -49,27 +50,30 @@ type Props = {
   /** Правка: тап — курсор на клітинку під пальцем (час її початку від початку такту). */
   onPick?: (time: number) => void;
   selected?: boolean;
+  /** Довгий тап — виділити такт чи зняти; поки є виділені (`selecting`), і звичайний тап. */
   onSelect?: () => void;
+  selecting?: boolean;
 };
 
-export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat, columns, cursor, repeats, onPick, selected, onSelect }: Props) {
+export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat, columns, cursor, repeats, onPick, selected, onSelect, selecting }: Props) {
   const press = useLongPress(onSelect);
   const rows = kit.voices.length;
   const gridH = rows * ROW;
   const rowOf = (line: number) => kit.voices.findIndex((v) => v.line === line);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (press.fired() || !onPick) return; // довгий тап — це виділення
+    if (press.fired()) return; // довгий тап — це виділення
+    if (selecting && onSelect) return onSelect();
+    if (!onPick) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const width = r.width - GUT - 2 * PAD;
-    onPick(snapTime(((e.clientX - r.left - GUT - PAD) / width) * ticks, GRID_STEP, ticks));
+    onPick(snapTime(((e.clientX - r.left - GUT) / (r.width - GUT)) * ticks, GRID_STEP, ticks));
   };
 
   const grid = { left: x(0, ticks), width: w(ticks, ticks), top: TOP, height: gridH };
   return (
     <div
       className="relative select-none [-webkit-touch-callout:none]"
-      style={{ height: TOP + gridH + BOTTOM, width: barWidth(ticks, perBar), cursor: onPick ? "pointer" : undefined }}
+      style={{ height: TOP + gridH + BOTTOM, width: barWidth(ticks, perBar), cursor: onPick || selecting ? "pointer" : undefined }}
       onClick={onClick}
       {...press.handlers}
     >
@@ -123,10 +127,10 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
           );
         });
       })}
-      {/* Голка — на початку клітинки, що звучить: `left` їй ставить програвач там, де в табів знак ноти (на `HALF` правіше). */}
-      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ top: TOP - 6, height: gridH + 12, marginLeft: -HALF }} />
-      {/* Виділення — накладкою поверх, з множенням: тонує й клітинки. */}
-      {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-y-0 right-0 rounded-sm mix-blend-multiply" style={{ left: GUT, background: SELECTED }} />}
+      {/* Голка — `left` їй ставить програвач: на початку клітинки, що звучить, далі крізь неї. */}
+      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ top: TOP - 6, height: gridH + 12 }} />
+      {/* Виділення — накладкою поверх, з множенням (тонує й клітинки), від краю до краю екрана. */}
+      {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />}
     </div>
   );
 });

@@ -1,6 +1,6 @@
 import React, {useRef, useState} from "react";
 import {EllipsisHorizontalIcon} from "@heroicons/react/24/outline";
-import {ChevronRight} from "lucide-react";
+import {ChevronRight, FileText} from "lucide-react";
 
 import {
   DropdownMenu,
@@ -15,6 +15,7 @@ import {cn} from "@/lib/utils";
 import {AudienceItems, useAudience} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
 import {setDynamicsPanel, useDynamicsPanel} from "#modules/SongDocument/editor/dynamics/panel";
 import {EditorPicker, useEditorName} from "#modules/SongDocument/editor/header/EditorPicker";
+import {chooseSongEditor, useSongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
 import {createDocument} from "../../services";
 import {useCanEditContent} from "../../mode";
 import {getActiveSongEditor} from "../SlateLyricsPlayground/songEditorRegistry";
@@ -29,7 +30,8 @@ import {MENU_TILE} from "./tile";
  * випадними списками збоку: на вузькому екрані тим нема куди стати, і вони
  * закривались від найменшого руху.
  *
- *   Редактор   Аркуш ›       ← шторка з редакторами й доріжками пісні
+ *   Аркуш                    ← одразу в Аркуш, лише поза ним (Герман 2026-12-18)
+ *   Редактор   Таби ›        ← шторка з редакторами й доріжками пісні
  *                              (`SONG-124`, `EditorPicker`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
  *   Завантажити .docx
@@ -41,6 +43,7 @@ export const SongActions = () => {
   const canDelete = useCanEditContent();
   const dynamics = useDynamicsPanel();
   const editor = useEditorName();
+  const sheet = useSongEditorKind() === "vertical";
   const [picker, setPicker] = useState(false);
   const audience = useAudience();
   const deleteDialog = useRef<HTMLDialogElement>(null);
@@ -58,6 +61,12 @@ export const SongActions = () => {
           <EllipsisHorizontalIcon className="size-7" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="bottom" align="end" className="min-w-56">
+          {!sheet && (
+            <DropdownMenuItem onSelect={() => chooseSongEditor("vertical")}>
+              <FileText className="text-[#1e3a8a]" />
+              Аркуш
+            </DropdownMenuItem>
+          )}
           {/* Шторка — після того, як меню закрилось: інакше воно забирає фокус і дотики назад собі. */}
           <DropdownMenuItem onSelect={() => setTimeout(() => setPicker(true))}>
             <editor.Icon className="text-[#1e3a8a]" />

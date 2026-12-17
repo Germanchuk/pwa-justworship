@@ -21,9 +21,10 @@
  *   4 e ┤──────────────── │
  *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи пади
  *
- * Довгий тап по такту виділяє його чи знімає (`SONG-147`): виділені такти
- * копіюються й очищаються разом і крутяться по колу. Виділення — лише на цьому
- * пристрої; знімає його «✕» на плашці внизу.
+ * Довгий тап по такту виділяє його чи знімає (`SONG-147`), а поки є виділені,
+ * — і звичайний тап (курсор тоді стоїть): виділені такти копіюються й
+ * очищаються разом і крутяться по колу. Виділення — суцільною смугою від краю
+ * до краю екрана, лише на цьому пристрої; знімає його «✕» на плашці внизу.
  *
  * Пише в доріжку пісні (ADR-0008) — ту саму, що показує смуга; тривалість
  * нот — `lengths` слота, паузи — `rests` (`model/staff.ts`, ADR-0015, ADR-0017,
@@ -84,7 +85,7 @@ import { useSongSession } from "../useSongSession";
 import { DrumGrid } from "./DrumGrid";
 import { DrumPads } from "./DrumPads";
 import { drumPadsPx, kitOf, type Kit } from "./kits";
-import { barsWord, GRID_STEP, PAPER, staffLane } from "./shared";
+import { barsWord, GRID_STEP, PAPER, SELECTED_BLEED, staffLane } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay, type StaffPlan } from "./StaffPlay";
 import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
@@ -396,13 +397,24 @@ export function StaffSong({ song }: { song: Song }) {
           <div className="pl-1 pr-2 pt-1">
             {rows.map((row, i) => (
               <Fragment key={`${row.at.first}:${row.at.at}`}>
-                {/* Межі між тактами різних рядків — пунктир, різних частин — товста риска. */}
-                {i > 0 &&
-                  (rows[i - 1].part !== row.part ? (
-                    <div aria-hidden data-staff-part-rule="" className="mx-1 my-2 h-[3px] rounded-full bg-stone-600" />
-                  ) : (
-                    <div aria-hidden data-staff-line-rule="" className="mx-3 my-0.5 border-t border-dashed border-stone-400" />
-                  ))}
+                {/* Межі між тактами різних рядків — пунктир, різних частин — товста риска; між двома виділеними — теж виділена. */}
+                {i > 0 && (
+                  <div aria-hidden className="relative" data-staff-part-rule={rows[i - 1].part !== row.part ? "" : undefined} data-staff-line-rule={rows[i - 1].part !== row.part ? undefined : ""}>
+                    {/* Відступи — всередині обгортки (не `my-*`): виділення заливає й їх. */}
+                    {rows[i - 1].part !== row.part ? (
+                      <div className="py-2">
+                        <div className="mx-1 h-[3px] rounded-full bg-stone-600" />
+                      </div>
+                    ) : (
+                      <div className="py-0.5">
+                        <div className="mx-3 border-t border-dashed border-stone-400" />
+                      </div>
+                    )}
+                    {selected.some((b) => b.row === rows[i - 1] && b.from + b.ticks === rows[i - 1].ticks) && selected.some((b) => b.row === row && b.from === 0) && (
+                      <div className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />
+                    )}
+                  </div>
+                )}
                 <RowStaves
                   index={i}
                   row={row}
@@ -416,6 +428,7 @@ export function StaffSong({ song }: { song: Song }) {
                   cursorString={live?.string ?? null}
                   onPick={(pos, string) => moveTo({ line: row.at.line, pos, string })}
                   selected={selected.filter((b) => b.row === row).map((b) => b.from)}
+                  selecting={selected.length > 0}
                   onToggle={(from) => toggleBar(row.at.line, from)}
                 />
               </Fragment>
@@ -540,12 +553,14 @@ type StavesProps = {
   onPick: (pos: number, string: number | null) => void;
   /** Початки виділених тактів рядка. */
   selected: readonly number[];
-  /** Довгий тап по такту, що починається з `from`. */
+  /** Є виділені такти — звичайний тап теж виділяє й знімає. */
+  selecting: boolean;
+  /** Довгий тап по такту, що починається з `from` (а поки `selecting` — і звичайний). */
   onToggle: (from: number) => void;
 };
 
 /** Такти рядка — стан за станом, без слів: їх показує зона «де ми». `data-staff-bar` — «рядок:початок», по ньому програвач знаходить такт. */
-function RowStaves({ index, row, kit, perBar, beat, dur, canEdit, cursor, cursorSpan, cursorString, onPick, selected, onToggle }: StavesProps) {
+function RowStaves({ index, row, kit, perBar, beat, dur, canEdit, cursor, cursorSpan, cursorString, onPick, selected, selecting, onToggle }: StavesProps) {
   const { ticks, start, columns } = row;
   const bars = Array.from({ length: Math.ceil(ticks / perBar) }, (_, b) => ({ from: b * perBar, ticks: Math.min(perBar, ticks - b * perBar) }));
   return bars.map((bar) => {
@@ -559,6 +574,7 @@ function RowStaves({ index, row, kit, perBar, beat, dur, canEdit, cursor, cursor
       columns: columns.filter((c) => c.time >= bar.from && c.time < bar.from + bar.ticks).map((c) => ({ ...c, time: c.time - bar.from })),
       repeats: row.repeats.get(bar.from / perBar),
       selected: selected.includes(bar.from),
+      selecting,
       onSelect: () => onToggle(bar.from),
     };
     const at = cursor !== null && cursor >= bar.from && cursor < bar.from + bar.ticks ? { time: cursor - bar.from, span: Math.min(cursorSpan, bar.ticks - (cursor - bar.from)) } : null;

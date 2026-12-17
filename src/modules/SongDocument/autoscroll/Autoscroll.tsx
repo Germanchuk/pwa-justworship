@@ -460,16 +460,18 @@ function markCss(where: Where, ln: number, on: boolean) {
   const alpha = on ? 1 : 0.15;
   if (where === "rows")
     return `[data-song-editor] .song-row[data-line="${ln}"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 9px; height: 9px; border-radius: 9999px; background: ${BLUE}; opacity: ${alpha}; pointer-events: none; z-index: 2; }`;
+  // Нотний стан — ледь-ледь (Герман 2026-12-18: «значно менш нав'язливо»): головне там — голка.
   if (where === "staff")
-    return `[data-staff-bar^="${ln}:"]::before { content: ""; position: absolute; inset: 0; border-radius: 4px; background: rgb(59 130 246 / ${0.14 * alpha}); box-shadow: inset 3px 0 0 rgb(59 130 246 / ${alpha}); pointer-events: none; }`;
+    return `[data-staff-bar^="${ln}:"]::before { content: ""; position: absolute; inset: 0; background: rgb(59 130 246 / ${0.05 * alpha}); box-shadow: inset 2px 0 0 rgb(59 130 246 / ${0.35 * alpha}); pointer-events: none; }`;
   return `[data-strip-line="${ln}"] { background: rgb(59 130 246 / ${0.18 * alpha}); box-shadow: inset 0 -3px 0 rgb(59 130 246 / ${alpha}); }`;
 }
 
-const AMBER = "rgb(245 158 11 / 0.55)";
-const AMBER_GLOW = "rgb(245 158 11 / 0.45)";
+const AMBER = "rgb(245 158 11 / 0.5)";
+const AMBER_GLOW = "rgb(245 158 11 / 0.18)";
 const EDGE = {
-  // Лише ліворуч і праворуч: від'ємний розкид ховає тінь зверху й знизу (`SCROLL-29`).
-  starter: [`inset 3px 0 0 ${AMBER}`, `inset -3px 0 0 ${AMBER}`, `inset 28px 0 28px -14px ${AMBER_GLOW}`, `inset -28px 0 28px -14px ${AMBER_GLOW}`].join(", "),
+  // Лише ліворуч і праворуч (`SCROLL-29`): тонка риска й вузький відсвіт біля неї (Герман 2026-12-18: «зменш»).
+  // Від'ємний розкид ховає відсвіт зверху й знизу.
+  starter: [`inset 2px 0 0 ${AMBER}`, `inset -2px 0 0 ${AMBER}`, `inset 8px 0 8px -6px ${AMBER_GLOW}`, `inset -8px 0 8px -6px ${AMBER_GLOW}`].join(", "),
   follower: "inset 0 0 0 1px rgb(59 130 246 / 0.35), inset 0 0 16px rgb(59 130 246 / 0.25)",
 };
 

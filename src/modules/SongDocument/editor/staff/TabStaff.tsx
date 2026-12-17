@@ -1,13 +1,19 @@
 /**
  * Такт табів у редакторі для Акіма (`SONG-137`, `SONG-138`) — нотний стан на
  * всю ширину, як у табулатурних редакторах: шість струн (e згори), лади на
- * лініях, паузи — класичними знаками посередині (`SONG-149`), під станом —
- * ритм (штилі, ребра, крапки, тріолі й квінтолі). Над станом і на ньому —
- * прийоми нот і знаки повтору (`SONG-144`, `SONG-145`). Час іде пропорційно
- * ширині: такт — уся ширина, неповний останній — своя частка.
+ * лініях — кожен посередині своєї клітинки 1/32 (`SONG-154`), а скільки нота
+ * звучить, видно легким фоном на її струні в усіх її клітинках (Герман
+ * 2026-12-18); паузи — класичними знаками посередині (`SONG-149`), під
+ * станом — ритм (штилі, ребра, крапки, тріолі й квінтолі). Над станом і на
+ * ньому — прийоми нот і знаки повтору (`SONG-144`, `SONG-145`). Час іде
+ * пропорційно ширині: такт — уся ширина, неповний останній — своя частка.
  *
- * Довгий тап — виділити такт чи зняти (`SONG-147`), і в читанні. Голку
- * програвання (`data-needle`) показує й водить `StaffPlay`.
+ *   e ┤──┼──┼──┼──┼──┼──┼──┼──│
+ *   B ┤─[10▒▒▒▒▒▒▒▒]──[8▒▒▒]──│   ← лад у першій клітинці, ▒ — поки звучить
+ *
+ * Довгий тап — виділити такт чи зняти (`SONG-147`), і в читанні; поки є
+ * виділені, звичайний тап теж виділяє й знімає. Голку програвання
+ * (`data-needle`) показує й водить `StaffPlay`.
  *
  * Геометрія — CSS (`calc` від частки такту), без вимірів: JS лише переводить
  * тап у час такту.
@@ -16,7 +22,7 @@ import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { barRhythm, snapTime, TAB_STRINGS, type StaffColumn, type TabEffect } from "../../model";
 import { BarGrid, Beams, RepeatSign, RestGlyph } from "./parts";
-import { barWidth, CURSOR, GUT, HALF, HIT_PX, inShade, INK, PAD, PAPER, PICK, SELECTED, SHADE, tupletMarks, useLongPress, w, x } from "./shared";
+import { barWidth, CURSOR, GRID_STEP, GUT, HIT_PX, inShade, INK, mid, PAPER, PICK, SELECTED_BLEED, SHADE, SOUND, tupletMarks, useLongPress, w, x } from "./shared";
 
 /**
  * Висота смуги номера такту, крок між струнами, висота штиля. Стан щільний
@@ -27,6 +33,8 @@ const GAP = 14;
 const STEM_TOP = TOP + 5 * GAP + 5;
 const STEM = 18;
 const HEIGHT = STEM_TOP + STEM + 10;
+/** Фон тривалості й підкладка ладу — смуга такої висоти посередині струни. */
+const SOUND_H = 12;
 
 type Props = {
   /** Номер такту в пісні: «3», неповний — «3.4». */
@@ -47,27 +55,29 @@ type Props = {
   dur: number;
   /** Такт виділений (`SONG-147`). */
   selected?: boolean;
-  /** Довгий тап — виділити такт чи зняти. */
+  /** Довгий тап — виділити такт чи зняти; поки є виділені (`selecting`), і звичайний тап. */
   onSelect?: () => void;
+  selecting?: boolean;
 };
 
-export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, columns, cursor, repeats, onPick, dur, selected, onSelect }: Props) {
+export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, columns, cursor, repeats, onPick, dur, selected, onSelect, selecting }: Props) {
   const { notes, groups } = barRhythm(columns, ticks, beat);
   const press = useLongPress(onSelect);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (press.fired() || !onPick) return; // довгий тап — це виділення
+    if (press.fired()) return; // довгий тап — це виділення
+    if (selecting && onSelect) return onSelect();
+    if (!onPick) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const width = r.width - GUT - 2 * PAD;
     const px = e.clientX - r.left;
     const line = Math.min(5, Math.max(0, Math.round((e.clientY - r.top - TOP) / GAP)));
-    const centre = (t: number) => GUT + PAD + (t / ticks) * width + HALF;
-    const hit = columns.reduce<StaffColumn | null>((best, c) => {
-      const d = Math.abs(centre(c.time) - px);
-      return d <= HIT_PX && (!best || d < Math.abs(centre(best.time) - px)) ? c : best;
-    }, null);
+    const pxPerTick = (r.width - GUT) / ticks;
+    const tick = (px - GUT) / pxPerTick;
+    // Лад стоїть посередині своєї клітинки: тап у межах пальця від нього — його колонка.
+    const off = (c: StaffColumn) => Math.abs(tick - (c.time + GRID_STEP / 2)) * pxPerTick;
+    const hit = columns.reduce<StaffColumn | null>((best, c) => (off(c) <= HIT_PX && (!best || off(c) < off(best)) ? c : best), null);
     if (hit) return onPick(hit.time, line);
-    onPick(snapTime(((px - GUT - PAD) / width) * ticks, dur, ticks), line);
+    onPick(snapTime(tick, dur, ticks), line);
   };
   /** Звучить на екрані: від колонки до наступної чи кінця такту. */
   const shownOf = (i: number) => notes[i]?.shown ?? 0;
@@ -77,7 +87,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
   return (
     <div
       className="relative select-none [-webkit-touch-callout:none]"
-      style={{ height: HEIGHT, width: barWidth(ticks, perBar), cursor: onPick ? "pointer" : undefined }}
+      style={{ height: HEIGHT, width: barWidth(ticks, perBar), cursor: onPick || selecting ? "pointer" : undefined }}
       onClick={onClick}
       {...press.handlers}
     >
@@ -115,13 +125,24 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
       {columns.flatMap((c, i) =>
         c.notes.map((n) => {
           const inCursor = !!cursor && cursor.time === c.time;
-          const next = columns.slice(i + 1).find((o) => o.notes.some((m) => m.line === n.line))?.time ?? c.time + shownOf(i);
+          const later = columns.slice(i + 1);
+          const next = later.find((o) => o.notes.some((m) => m.line === n.line))?.time ?? c.time + shownOf(i);
+          // Звучить свою тривалість (без неї — до наступної колонки), але не далі за наступну ноту на цій струні, паузу й кінець такту.
+          const stop = later.find((o) => o.rest || o.notes.some((m) => m.line === n.line))?.time ?? ticks;
+          const end = Math.min(c.time + (n.length ?? c.length ?? shownOf(i)), stop, ticks);
+          const base = inCursor ? (cursor.line === n.line ? PICK : CURSOR) : inShade(c.time, beat) ? SHADE : PAPER;
           return (
             <span key={n.key}>
-              {n.effects && <NoteEffects effects={n.effects} string={n.line} left={x(c.time, ticks, HALF)} slide={w(next - c.time, ticks)} />}
+              <span aria-hidden data-staff-sound="" className="absolute rounded-[2px]" style={{ left: x(c.time, ticks), width: w(Math.max(end - c.time, GRID_STEP), ticks), top: TOP + n.line * GAP - SOUND_H / 2, height: SOUND_H, background: SOUND }} />
+              {n.effects && <NoteEffects effects={n.effects} string={n.line} left={mid(c.time, ticks)} slide={w(next - c.time, ticks)} />}
+              {/* Підкладка ладу ховає струну під ним — того ж кольору, що фон тривалості на тому, що під ладом. */}
+              {/* Одна цифра — посередині клітинки; дві ширші за неї — від її лівого краю, зайве йде у фон цієї ж ноти. */}
               <span
-                className="absolute -translate-x-1/2 -translate-y-1/2 px-px font-mono text-[13px] font-medium leading-none tabular-nums"
-                style={{ left: x(c.time, ticks, HALF), top: TOP + n.line * GAP, color: INK, background: inCursor ? (cursor.line === n.line ? PICK : CURSOR) : inShade(c.time, beat) ? SHADE : PAPER }}
+                className={cn(
+                  "absolute flex -translate-y-1/2 items-center font-mono font-medium tabular-nums",
+                  n.value.length > 1 ? "text-[11px] tracking-[-0.06em]" : "-translate-x-1/2 px-px text-[13px]",
+                )}
+                style={{ left: n.value.length > 1 ? x(c.time, ticks) : mid(c.time, ticks), top: TOP + n.line * GAP, height: SOUND_H, color: INK, background: `linear-gradient(${SOUND}, ${SOUND}), ${base}` }}
               >
                 {n.value}
               </span>
@@ -130,7 +151,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
         }),
       )}
       {palmMutes(columns, shownOf).map(({ from, to }) => (
-        <div key={`pm${from}`} aria-hidden className="absolute flex items-center gap-0.5" style={{ left: x(from, ticks, HALF - 7), width: `calc(${w(to - from, ticks)} + 7px)`, top: 0, height: 10 }}>
+        <div key={`pm${from}`} aria-hidden className="absolute flex items-center gap-0.5" style={{ left: mid(from, ticks, -7), width: `calc(${w(to - from, ticks)} + 7px)`, top: 0, height: 10 }}>
           <span className="text-[8px] font-semibold leading-none text-stone-700">P.M.</span>
           <span className="flex-1 border-t border-dashed border-stone-500" />
         </div>
@@ -138,7 +159,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
       {notes.map(
         (n) =>
           n.rest && (
-            <div key={`r${n.time}`} aria-hidden data-staff-rest="" className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: x(n.time, ticks, HALF), top: TOP + 2.5 * GAP }}>
+            <div key={`r${n.time}`} aria-hidden data-staff-rest="" className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: mid(n.time, ticks), top: TOP + 2.5 * GAP }}>
               <RestGlyph base={n.base} dotted={n.dotted} />
             </div>
           ),
@@ -146,24 +167,24 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
       {notes.map((n) =>
         n.base >= 384 || n.rest ? null : (
           <div key={`s${n.time}`}>
-            <div className="absolute" style={{ ...stem, left: x(n.time, ticks, HALF), top: STEM_TOP, height: n.base >= 192 ? STEM / 2 : STEM }} />
-            {n.dotted && <div className="absolute size-[3px] rounded-full" style={{ left: x(n.time, ticks, HALF + 4), top: STEM_TOP + STEM - 4, background: INK }} />}
+            <div className="absolute" style={{ ...stem, left: mid(n.time, ticks), top: STEM_TOP, height: n.base >= 192 ? STEM / 2 : STEM }} />
+            {n.dotted && <div className="absolute size-[3px] rounded-full" style={{ left: mid(n.time, ticks, 4), top: STEM_TOP + STEM - 4, background: INK }} />}
           </div>
         ),
       )}
-      <Beams notes={notes} groups={groups} ticks={ticks} dx={HALF} beamY={beamY} />
+      <Beams notes={notes} groups={groups} ticks={ticks} beamY={beamY} />
       {tupletMarks(notes, groups).map(({ from, to, n }) => (
         <span
           key={`t${from}`}
           className="absolute -translate-x-1/2 text-[9px] italic leading-none text-stone-600"
-          style={{ left: `calc(${x(from, ticks, HALF)} / 2 + ${x(to, ticks, HALF)} / 2)`, top: STEM_TOP + STEM + 1 }}
+          style={{ left: `calc(${mid(from, ticks)} / 2 + ${mid(to, ticks)} / 2)`, top: STEM_TOP + STEM + 1 }}
         >
           {n}
         </span>
       ))}
       <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ top: TOP - 8, height: 5 * GAP + 16 }} />
-      {/* Виділення — накладкою поверх, з множенням: тонує й підкладки ладів, а не лише папір між ними. */}
-      {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-y-0 right-0 rounded-sm mix-blend-multiply" style={{ left: GUT, background: SELECTED }} />}
+      {/* Виділення — накладкою поверх, з множенням (тонує й підкладки ладів), від краю до краю екрана. */}
+      {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />}
     </div>
   );
 });
