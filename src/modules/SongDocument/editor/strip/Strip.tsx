@@ -9,8 +9,7 @@
  *     | Приспів ───────────────▶ (структурна примітка пливе, поки триває)
  *   ◎ | [тихо, клавіші]  [▓▓▓▓]  (динаміка: загальна доріжка задумів)
  *   ОЛ| [арпеджіо        ]       (далі — учасників: примітки їм, ADR-0022)
- *   e | -3---5--- | ---7----    (таби — назви струн, кахон — ударів)
- *   ♪ | Am   F    | C   G       (решта — іконкою)
+ *   ♪ | [Am ][F  ]| [C  ][G  ]  (доріжки — іконкою; акорди — блоками своєї тривалості)
  *   … | Ти святий | Господь
  *
  * Ширина колонки — такти рядка, а в часі рядок триває стільки, скільки його
@@ -20,22 +19,20 @@
  * структурна примітка колонки не має — вона заголовок усього, що за нею, до
  * наступної.
  *
- * Сама смуга — лише вигляд: виділені кроки (`steps`) їй передають, а
- * виділяють і правлять поза нею (`useStripSteps`, `StripCellEditor`,
- * `usePianoEdit`).
+ * Доріжки смуги — лише текстові: слова, акорди й текстові доріжки, далі
+ * задуми й доріжки учасників. Клітинкових (таби, кахон, піаніно,
+ * прямокутники) тут немає (з 2026-12-18): таби й кахон — у своїх редакторах.
  */
-import * as Y from "yjs";
 import { cn } from "@/lib/utils";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { transposeChordTextForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
 import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import {
   allLanes,
   barSizes,
-  CELL_KINDS,
-  CellKind,
   byAge,
+  chordBlocks,
   DynamicsLayer,
   eighthsPerBar,
   isTimeRange,
@@ -54,32 +51,22 @@ import {
   resolvePlans,
   stepsPerBeat,
   textLines,
-  PIANO_ROWS,
-  PIANO_TOP,
   planLaneName,
-  rowsOf,
+  pulseTicks,
   scaleOf,
   Song,
   undoable,
-  updateNote,
 } from "../../model";
-import { INK, PIANO_ROW_PX, ROW_PX, rowPxOf, stepGeometry, STEPS_FONT_PX, stepsVersion } from "../elements/stepGeometry";
-import { StepRows, type LineDraft } from "../elements/StepRows";
-import { vocalRecorder, type Draft } from "../../playback/recorder";
 import { LANE_ICON, SECTION_ICON, TIMELINE_ICON } from "../laneIcons";
-import { setPlayMark, usePlayMark } from "../playback/mark";
-import { NoteCardBox } from "../notes/NoteCard";
-import type { StepsSel } from "./useStripSteps";
 import { PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
 import { ghostView, layerKey, noteBlock, PLAN_ROW_PX, planGeometry, planKey, type LaneBlock, type PlanEdit, type PlanSpan } from "./planGeometry";
 import { sameProps } from "./sameProps";
 import { useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { chordInk, chordRuns } from "../chordInk";
+import { chordBlockInk, chordInk, chordRuns } from "../chordInk";
 
 /**
  * Поле зліва — не прокручується, і воно вузьке, щоб пісні лишалось місце:
- * таби й кахон підписані самими назвами ліній (струни, удари — і так ясно,
- * що це), решта доріжок — іконкою, як у шапці пісні (`LANE_ICON`; назва — підказкою).
+ * доріжки — іконкою, як у шапці пісні (`LANE_ICON`; назва — підказкою).
  */
 export const STRIP_GUTTER = 22;
 const SECTION_PX = 24;
@@ -155,16 +142,12 @@ type Props = {
   /** Доріжки, які людина бачить, — згори донизу. */
   lanes: string[];
   zoom: number | undefined;
-  /** Розмір кроку — ширина комірки сітки на таймлайні й доріжках динаміки (`stepSize`); клітинкові доріжки — на `STEP_PX`. */
+  /** Розмір кроку — ширина комірки сітки на таймлайні й доріжках динаміки (`stepSize`). */
   stepPx: number;
   /** Капо, що діє (акорди транспоновані). */
   capo: number;
   notes: NoteView[];
-  /** Виділені кроки клітинкової доріжки (`useStripSteps`). */
-  steps?: StepsSel | null;
-  /** Картки приміток правляться (в будь-якому режимі, як у редакторі); без цього — лише показ. */
-  cardsEdit?: CardsEdit;
-  /** Режим правки: ноти піаніно беруться й тягнуться (`usePianoEdit`), клавіш видно більше. */
+  /** Режим правки: слова й акорди правляться на місці (`SONG-130`). */
   edit?: boolean;
   /** Доріжки під акордами й словами, які людина бачить, — згори донизу: загальна (`null`) і учасників. */
   dynamics: DynamicsLayer[];
@@ -172,18 +155,11 @@ type Props = {
   plans?: PlanEdit;
 };
 
-/** Правка карток: чиїми очима дивлюсь і картки, щойно додані без тексту (`useStripSteps`). */
-type CardsEdit = { viewers: string[]; drafts: string[]; dropDraft: (id: string) => void };
-
-export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, steps = null, cardsEdit, edit = false, plans }: Props) {
+export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, edit = false, plans }: Props) {
   const { timeSignature, key } = readMeta(song.doc);
   const { cols, sections } = columnsOf(song, timeSignature);
   const defs = allLanes(song.doc);
   const kindOf = (id: string) => (id === "words" || id === "chords" ? id : defs.find((l) => l.id === id)?.kind);
-  const draft = useSyncExternalStore(vocalRecorder.listen, vocalRecorder.getDraft);
-  const pianoRows = Object.fromEntries(lanes.filter((id) => kindOf(id) === "piano").map((id) => [id, usedKeys(song, id, draft?.lane === id ? draft : null, edit)]));
-  // Чернетка запису вокалу — по рядках (той самий об'єкт, доки чернетка та сама: кроки не перемальовуються даремно).
-  const drafts = useMemo(() => draftsByLine(draft), [draft]);
   // Блоки — по доріжках: на загальній задуми, на доріжці учасника — примітки, де він серед адресатів,
   // хоч би чиїми очима дивились (ADR-0022). Блоки доріжки можуть налазити — видно новіший (`SONG-105`).
   // Той, що зараз тягнуть чи переносять, — уже на місці показу до запису.
@@ -213,7 +189,7 @@ export function Strip({ song, me, lanes, dynamics, zoom, stepPx, capo, notes, st
     }
     return span;
   };
-  const ctx: Ctx = { song, me, lanes, dynamics, zoom, stepPx, capo, notes, timeSignature, key, defs, kindOf, pianoRows, steps, cardsEdit, edit, draft: draft && { lane: draft.lane, lines: drafts }, planData, shownSpan, plans };
+  const ctx: Ctx = { song, me, lanes, dynamics, zoom, stepPx, capo, notes, timeSignature, key, defs, kindOf, edit, planData, shownSpan, plans };
   return <StripGrid ctx={ctx} cols={cols} sections={sections} className="pb-6" />;
 }
 
@@ -232,29 +208,12 @@ type Ctx = {
   key: string;
   defs: ReturnType<typeof allLanes>;
   kindOf: (id: string) => string | undefined;
-  /** Клавіші, що видно в доріжках піаніно, — спільні для всіх рядків пісні. */
-  pianoRows: Record<string, number[]>;
-  steps: StepsSel | null;
   song: Song;
-  cardsEdit: CardsEdit | undefined;
-  /** Чернетка запису вокалу — доріжка й ноти по рядках. */
-  draft: { lane: string; lines: Map<number, LineDraft> } | null;
   edit: boolean;
   planData: Record<string, ShownPlan[]>;
   shownSpan: (v: LaneBlock) => { first: number; last: number };
   plans: PlanEdit | undefined;
 };
-
-function draftsByLine(draft: Draft | null): Map<number, LineDraft> {
-  const out = new Map<number, LineDraft>();
-  draft?.spans.forEach((s) => {
-    const d = out.get(s.line) ?? { notes: [], spans: [] };
-    d.spans.push({ from: s.from, to: s.to });
-    out.set(s.line, d);
-  });
-  draft?.notes.forEach((n) => out.get(n.line)?.notes.push(n));
-  return out;
-}
 
 /** Місце клітинки в сітці смуги: колонка рядка `col` (за полем доріжок) і ряд `row`. */
 const place = (col: number, row: number, extra: CSSProperties = {}): CSSProperties => ({ gridColumn: col + 2, gridRow: row, ...extra });
@@ -266,18 +225,13 @@ const cellStyle = (col: number, row: number, closes: boolean) => place(col, row,
  * рядок — обрізане по його краю (`clip`, а не `hidden`: липке всередині пливе далі).
  */
 const NO_GROW: CSSProperties = { width: 0, minWidth: "100%", overflow: "clip" };
-/**
- * Клітинкові доріжки (таби, кахон, піаніно) теж колонок не розширюють: ширину
- * рядка задають таймлайн і задуми, що йдуть за розміром кроку (`stepSize`,
- * `SONG-123`), а ці доріжки — ще на `STEP_PX`. На дрібнішому кроці вони
- * обрізані по краю рядка (лише вбік: вниз нічого не ріжеться).
- */
-const NO_GROW_X: CSSProperties = { width: 0, minWidth: "100%", overflowX: "clip" };
 
 /** Текстова доріжка рядка (слова, акорди, вигуки): що показати й як. */
 type TextLook = { lane: string; kind: string | undefined; raw: string; shown: string; transposed: boolean };
+/** Шрифт текстових доріжок смуги — більший, ніж в аркуші: смугу читають здалеку (Герман 2026-12-18). */
+const TEXT_PX = 20;
 const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
-  fontSize: 16,
+  fontSize: TEXT_PX,
   lineHeight: 1.6,
   // Акорди — бліді, а такти, що займають час, — яскраві (`SONG-132`, `ChordText`).
   color: lane === "chords" ? chordInk(false, transposed) : TEXT_INK[kind === "text" ? "text" : lane],
@@ -285,7 +239,7 @@ const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
   fontStyle: kind === "text" ? "italic" : undefined,
 });
 const textKey = (t: TextLook) => `${t.lane}\u0001${t.kind}\u0001${t.transposed ? 1 : 0}\u0001${t.shown}`;
-/** Відбиток позначок приміток — усе, що з них видно на доріжці (`StepRows` порівнює так само). */
+/** Відбиток позначок приміток — усе, що з них видно на доріжці. */
 const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:${n.note.color}:${n.at?.from}:${n.at?.to}:${isTimeRange(n.note) ? 1 : 0}`).join(",");
 
 /**
@@ -295,25 +249,18 @@ const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:
  * із відбитком (`sameProps`).
  */
 
-/** Такти рядка на таймлайні: такти пісні наскрізно; тап — грати звідси. */
-const RulerCell = memo(function RulerCell(p: { col: number; ln: number; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number; marked: boolean }) {
-  const { col, ln, start, length, timeSignature, zoom, stepPx, marked } = p;
+/**
+ * Такти рядка на таймлайні: такти пісні наскрізно. За рядком таймлайну
+ * (`data-strip-line`, такти — його діти) автоскрол знаходить, де мить пісні.
+ */
+const RulerCell = memo(function RulerCell(p: { col: number; ln: number; start: number; length: number; timeSignature: string; zoom: number | undefined; stepPx: number }) {
+  const { col, ln, start, length, timeSignature, zoom, stepPx } = p;
   const hits = scaleOf("tab", timeSignature, zoom);
   const per = eighthsPerBar(timeSignature);
   const sizes = barSizes(length, timeSignature, hits);
   return (
     <div className="relative" style={place(col, 1, { position: "sticky", top: 0, zIndex: 1, height: RULER_PX, background: PAPER })}>
-      <button
-        type="button"
-        data-strip-line={ln}
-        data-cells={hits.cells}
-        data-cell-ticks={hits.tick}
-        data-bar-ticks={hits.ticks}
-        data-step-px={stepPx}
-        title="Грати звідси"
-        onClick={() => setPlayMark(ln)}
-        className="flex h-full items-stretch text-left text-xs text-stone-600"
-      >
+      <div data-strip-line={ln} data-bar-ticks={hits.ticks} className="flex h-full items-stretch text-left text-xs text-stone-600">
         {sizes.map((size, b) => {
           const eighth = start + b * per;
           return (
@@ -322,11 +269,10 @@ const RulerCell = memo(function RulerCell(p: { col: number; ln: number; start: n
             <span key={b} className="relative flex shrink-0 items-center pb-px leading-none" style={{ width: size * stepPx, paddingLeft: 4, background: RULER_TICK }}>
               {Math.floor(eighth / per) + 1}
               {eighth % per ? `.${+(eighth % per).toFixed(2)}` : ""}
-              {b === 0 && marked && <span className="ml-0.5 text-red-500">▶</span>}
             </span>
           );
         })}
-      </button>
+      </div>
     </div>
   );
 });
@@ -384,21 +330,20 @@ type TextCellProps = {
   /** Мертва зона (`SONG-133`): тактів немає, тож колонку розширює сам текст. */
   dead: boolean;
 };
+
 /**
- * Текст доріжки рядка пливе за людиною вздовж свого рядка, як напис структурної
- * примітки (`SONG-98`). Усі текстові доріжки рядка — однакової ширини (невидимі
- * копії сусідніх), тож пливуть разом і акорди лишаються над своїми складами.
- *
- * У правці тап по словах чи акордах рядка — поле з його текстом на тому ж місці
- * (`SONG-130`): Enter чи тап поза ним — записати, Esc — скасувати.
+ * Правка слів чи акордів рядка на місці (`SONG-130`): `start` відкриває поле з
+ * текстом рядка там само, де клітинка (`cell` — її стиль); Enter чи тап поза
+ * полем — записати, Esc — скасувати. Без маркера (`target`) правки немає.
  */
-const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, song, target, dead }: TextCellProps) {
+function useLineEdit(song: Song, target: Line | null, own: TextLook, cell: CSSProperties) {
   const [value, setValue] = useState<string | null>(null);
   // Esc знімає поле, а браузер при цьому ще може кинути blur — тоді не записувати.
   const cancelled = useRef(false);
-  if (value !== null && target)
-    return (
-      <div style={{ ...cellStyle(col, row, closes), ...(dead ? {} : NO_GROW), overflow: "visible", zIndex: 3 }}>
+  const start = target ? () => ((cancelled.current = false), setValue(own.raw)) : undefined;
+  const field =
+    value !== null && target ? (
+      <div style={{ ...cell, overflow: "visible", zIndex: 3 }}>
         <input
           autoFocus
           value={value}
@@ -419,10 +364,25 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, 
           style={{ ...textStyle(own), left: STRIP_GUTTER, width: `max(100%, ${value.length + 3}ch)`, background: PAPER }}
         />
       </div>
-    );
+    ) : null;
+  return { start, field };
+}
+
+/**
+ * Текст доріжки рядка пливе за людиною вздовж свого рядка, як напис структурної
+ * примітки (`SONG-98`). Усі текстові доріжки рядка — однакової ширини (невидимі
+ * копії сусідніх), тож пливуть разом.
+ *
+ * У правці тап по словах чи акордах рядка — поле з його текстом на тому ж місці
+ * (`SONG-130`).
+ */
+const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, song, target, dead }: TextCellProps) {
+  const cell = { ...cellStyle(col, row, closes), ...(dead ? {} : NO_GROW) };
+  const { start, field } = useLineEdit(song, target, own, cell);
+  if (field) return field;
   return (
-    <div style={{ ...cellStyle(col, row, closes), ...(dead ? {} : NO_GROW) }} onClick={target ? () => ((cancelled.current = false), setValue(own.raw)) : undefined}>
-      <div data-strip-float="" className={cn("sticky w-max whitespace-pre px-1.5", target && "cursor-text")} style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
+    <div style={cell} onClick={start}>
+      <div className={cn("sticky w-max whitespace-pre px-1.5", target && "cursor-text")} style={{ ...textStyle(own), left: STRIP_GUTTER, minHeight: "1.6em" }}>
         <Marked
           text={own.transposed ? own.shown : own.raw}
           marks={own.transposed ? NO_MARKS : marks.filter((n) => !isTimeRange(n.note))}
@@ -437,6 +397,86 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, 
     </div>
   );
 }, sameProps<TextCellProps>("own", "others", "marks"));
+
+/** Висота ряду блоків акордів — як рядок тексту доріжки. */
+const CHORDS_ROW_PX = Math.round(TEXT_PX * 1.6);
+
+type ChordsCellProps = {
+  col: number;
+  row: number;
+  closes: boolean;
+  own: TextLook;
+  /** Відбиток `own` (`textKey`). */
+  lookKey: string;
+  marks: NoteView[];
+  marksKey: string;
+  song: Song;
+  target: Line | null;
+  line: Line;
+  timeSignature: string;
+  zoom: number | undefined;
+  stepPx: number;
+  /** Тональність і капо — назви блоків транспоновані, коли `own.transposed`. */
+  songKey: string;
+  capo: number;
+};
+/**
+ * Акорди рядка з тактами — блоками в часі (Герман 2026-12-18), як прямокутники:
+ * блок — акорд із крапками, що його тягнуть, завширшки його тривалість на
+ * таймлайні (`chordBlocks`); тиша — порожнє місце. Акорди поза тактами тут не
+ * видно — вони в аркуші; рядок без тактів — текстом (`TextCell`, мертва зона).
+ * Назва пливе вздовж свого блоку, як слова вздовж рядка. Позначка примітки на
+ * акорді — заливкою блоку. У правці тап — поле з текстом рядка, як у словах
+ * (`SONG-130`).
+ */
+const ChordsCell = memo(function ChordsCell(p: ChordsCellProps) {
+  const { col, row, closes, own, marks, song, target, line, timeSignature, zoom, stepPx, songKey, capo } = p;
+  const cell = { ...cellStyle(col, row, closes), ...NO_GROW };
+  const { start, field } = useLineEdit(song, target, own, cell);
+  if (field) return field;
+  const { xOf, width } = planGeometry(line, timeSignature, zoom, stepPx);
+  const ticks = pulseTicks(timeSignature);
+  const ink = chordBlockInk(own.transposed);
+  return (
+    <div style={cell} onClick={start} className={cn(target && "cursor-text")}>
+      <div className="relative" style={{ width, height: CHORDS_ROW_PX }}>
+        {chordBlocks(own.raw, timeSignature).map((b) => {
+          const left = xOf(b.from * ticks);
+          const on = marks.filter((n) => !isTimeRange(n.note) && n.at!.from < b.charTo && n.at!.to > b.charFrom);
+          const colors = on.map((n) => n.note.color);
+          const fills = colors.filter((c) => !isStrike(c)).map(highlightBg);
+          const name = own.transposed ? transposeChordTextForCapo(b.name, songKey as SongKeyValue, capo) : b.name;
+          return (
+            <span
+              key={b.charFrom}
+              title={name}
+              data-notes={on.map((n) => n.note.id).join(" ") || undefined}
+              // `clip`, а не `hidden`: назва всередині пливе далі (липка).
+              className="absolute overflow-clip whitespace-nowrap rounded-[3px] font-bold"
+              style={{
+                left: left + 1,
+                width: Math.max(2, xOf(b.to * ticks) - left - 2),
+                top: 2,
+                bottom: 2,
+                fontSize: TEXT_PX,
+                lineHeight: `${CHORDS_ROW_PX - 6}px`,
+                color: ink.text,
+                border: `1px solid ${ink.edge}`,
+                backgroundColor: ink.fill,
+                backgroundImage: fills.map((c) => `linear-gradient(${c}, ${c})`).join(", ") || undefined,
+                ...(colors.some(isStrike) ? { textDecoration: "line-through", textDecorationColor: STRIKE_INK, textDecorationThickness: 2 } : {}),
+              }}
+            >
+              <span className="sticky inline-block px-1" style={{ left: STRIP_GUTTER }}>
+                {name}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}, sameProps<ChordsCellProps>("own", "marks"));
 
 /**
  * Записати правку слів чи акордів зі смуги: рядок тексту знаходимо за маркером
@@ -462,57 +502,6 @@ function textTarget(song: Song, at: LineAt, lane: string): Line | null {
   if (lane === "words") return at.texts === 2 ? textLines(song)[at.first + 1].line : first.kind === "words" ? first.line : null;
   return null;
 }
-
-type StepsCellProps = {
-  col: number;
-  row: number;
-  closes: boolean;
-  ln: number;
-  lane: string;
-  kind: CellKind;
-  line: Line;
-  slot: Y.Map<unknown>;
-  timeSignature: string;
-  zoom: number | undefined;
-  /** Відбиток кроків (`stepsVersion`). */
-  version: string;
-  /** Піаніно: клавіші, що видно (`rowsKey` — їхній відбиток). */
-  rows: number[] | undefined;
-  rowsKey: string;
-  marks: NoteView[];
-  marksKey: string;
-  selFrom: number | null;
-  selTo: number | null;
-  draft: LineDraft | null;
-  editNotes: boolean;
-};
-/** Кроки клітинкової доріжки рядка. */
-const StepsCell = memo(function StepsCell(p: StepsCellProps) {
-  const { col, row, closes, ln, lane, kind, line, slot, timeSignature, zoom, version, rows, marks, selFrom, selTo, draft, editNotes } = p;
-  return (
-    // Тло — папір: у клітинкових доріжок своя сітка на `STEP_PX` (`StepRows`), спільна під ними двоїлась би.
-    <div style={{ ...cellStyle(col, row, closes), ...NO_GROW_X, background: PAPER }}>
-      <div className="py-0.5" style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: STEPS_FONT_PX, lineHeight: 1.35, color: INK[kind] }}>
-        <StepsBox ln={ln} lane={lane} kind={kind} line={line} timeSignature={timeSignature} zoom={zoom} rows={rows?.length} keyTop={rows?.[0]}>
-          <StepRows
-            version={version}
-            kind={kind}
-            slot={slot}
-            line={line}
-            timeSignature={timeSignature}
-            zoom={zoom}
-            marks={marks}
-            selected={selFrom === null || selTo === null ? null : { from: selFrom, to: selTo }}
-            rows={rows}
-            end={closes}
-            draft={draft}
-            editNotes={editNotes}
-          />
-        </StepsBox>
-      </div>
-    </div>
-  );
-}, sameProps<StepsCellProps>("rows", "marks"));
 
 /**
  * Сітка колонки рядка — під усіма доріжками (`rows`): звичайний елемент сітки
@@ -540,8 +529,7 @@ const NO_MARKS: NoteView[] = [];
 
 /** Сітка смуги з колонок `cols` — однієї на всю пісню чи однієї на рядок. */
 function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[]; sections: Section[]; className: string }) {
-  const { song, me, lanes, dynamics, zoom, capo, notes, timeSignature, key, defs, kindOf, steps, cardsEdit } = ctx;
-  const mark = usePlayMark();
+  const { song, me, lanes, dynamics, zoom, capo, notes, timeSignature, key, defs, kindOf } = ctx;
   const nameOf = useNameOf();
 
   // Поле доріжок: межа з піснею — його права лінія, тож при прокрутці вбік вона лишається.
@@ -629,7 +617,6 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
         timeSignature={timeSignature}
         zoom={zoom}
         stepPx={ctx.stepPx}
-        marked={mark === c.ln}
       />,
     );
   });
@@ -639,13 +626,13 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
   // далі доріжки динаміки, далі решта доріжок пісні в особистому порядку (Герман 2026-12-06).
   const head = ["chords", "words"].filter((id) => lanes.includes(id));
   const rest = lanes.filter((id) => !head.includes(id));
-  const dynamicsRow = 3 + head.length * 2;
-  const cardsRowOf = new Map([...head.map((id, r) => [id, 3 + r * 2] as const), ...rest.map((id, r) => [id, dynamicsRow + dynamics.length + r * 2] as const)]);
+  const dynamicsRow = 3 + head.length;
+  const rowOf = new Map([...head.map((id, r) => [id, 3 + r] as const), ...rest.map((id, r) => [id, dynamicsRow + dynamics.length + r] as const)]);
   const editing = ctx.plans?.editing ?? null;
   const selected = ctx.plans?.selected ?? null;
 
   // Сітка — від першої доріжки до останньої, по колонці на рядок; плитка однакова для всіх рядків.
-  const endRow = dynamicsRow + dynamics.length + rest.length * 2;
+  const endRow = dynamicsRow + dynamics.length + rest.length;
   const grid: ReactNode[] = [];
   if (endRow > 3) {
     const tile = gridTile(timeSignature, zoom, ctx.stepPx);
@@ -754,13 +741,12 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     if (n.pieces.length > 1) n.pieces.forEach((p) => lanes.includes(p.lane) && addMark({ ...n, line: p.line, lane: p.lane, at: { line: p.line, from: p.from, to: p.to } }));
     else addMark(n);
   });
-  // Текстові доріжки рядка — що в кожній показати; раз на колонку, бо кожна клітинка тексту несе й копії сусідніх.
-  const textLanes = lanes.filter((id) => !(CELL_KINDS as readonly string[]).includes(kindOf(id) ?? ""));
+  // Доріжки рядка — що в кожній показати; раз на колонку, бо кожна клітинка тексту несе й копії сусідніх.
   const looksOf = new Map<number, TextLook[]>();
   const looks = (c: Column) => {
     let out = looksOf.get(c.ln);
     if (!out) {
-      out = textLanes.map((lane): TextLook => {
+      out = lanes.map((lane): TextLook => {
         const raw = lane === "words" ? c.at.words : lane === "chords" ? c.at.chords : (laneText(c.at.line, lane)?.toString() ?? "");
         const transposed = lane === "chords" && capo > 0;
         return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : raw, transposed };
@@ -770,98 +756,64 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     return out;
   };
 
-  // Кожна доріжка — два ряди: картки приміток і сам вміст. Картки — окремим
-  // рядом над доріжкою, тож вміст усіх рядків пісні завжди на одному рівні.
+  // Кожна доріжка — ряд: слова, акорди й текстові доріжки; іконка — в полі.
   lanes.forEach((id) => {
-    const cardsRow = cardsRowOf.get(id)!;
-    const row = cardsRow + 1;
+    const row = rowOf.get(id)!;
     const kind = kindOf(id);
-    const cells = (CELL_KINDS as readonly string[]).includes(kind ?? "");
     const name = id === "words" ? "Слова" : id === "chords" ? "Акорди" : (defs.find((l) => l.id === id)?.name ?? "");
-    items.push(<div key={`gc${id}`} style={{ gridColumn: 1, gridRow: cardsRow, ...sticky() }} />);
-    const Icon = kind && (!cells || kind === "blocks") ? LANE_ICON[kind as LaneKind] : null;
-    // Піаніно: клавіші від найнижчої до найвищої вживаної в пісні (із запасом, у правці — більшим), без нот — октава від C4.
-    const pianoRows = kind === "piano" ? ctx.pianoRows[id] : undefined;
-    const rowsKey = pianoRows?.join() ?? "";
-    const labels = pianoRows ? pianoRows.map((row) => PIANO_ROWS[row]) : rowsOf(kind as CellKind);
-    const labelPx = kind === "piano" ? PIANO_ROW_PX : ROW_PX;
+    const Icon = kind ? LANE_ICON[kind as LaneKind] : null;
     items.push(
       <div key={`g${id}`} title={name} className="flex justify-end pr-1" style={{ gridColumn: 1, gridRow: row, ...sticky({ boxShadow: `${GUTTER_EDGE}, ${RULE}` }) }}>
-        {Icon ? (
-          <Icon aria-label={name} className="mt-1 size-3.5 shrink-0 text-stone-400" />
-        ) : (
-          <span aria-label={name} className={cn("pt-0.5 text-right font-mono text-stone-400", kind === "piano" ? "text-[8px]" : "text-[11px]")}>
-            {labels.map((n, i) => (
-              <div key={i} style={{ height: labelPx, lineHeight: `${labelPx}px` }}>
-                {/* Піаніно — підписані лише межі октав (C). */}
-                {kind !== "piano" || (n.startsWith("C") && !n.startsWith("C#")) ? n : ""}
-              </div>
-            ))}
-          </span>
-        )}
+        {Icon && <Icon aria-label={name} className="mt-2.5 size-3.5 shrink-0 text-stone-400" />}
       </div>,
     );
     cols.forEach((c, col) => {
       if (c.empty) return;
       const marks = marksOf.get(`${c.ln}\u0001${id}`) ?? NO_MARKS;
-      const slot = c.at.line.get(id);
-      // Мертва зона кроків не має: рядок без тактів часу не займає (`SONG-133`).
-      if (cells && c.dead) items.push(<div key={`${id}:${col}`} style={cellStyle(col, row, closes(col))} />);
-      else if (cells && slot instanceof Y.Map && slot.has("cells")) {
-        const sel = steps && steps.ln === c.ln && steps.lane === id ? steps : null;
+      if (id === "chords" && !c.dead) {
+        const own = looks(c).find((t) => t.lane === id)!;
         items.push(
-          <StepsCell
-            key={`${id}:${col}`}
-            col={col}
-            row={row}
-            closes={closes(col)}
-            ln={c.ln}
-            lane={id}
-            kind={kind as CellKind}
-            line={c.at.line}
-            slot={slot as Y.Map<unknown>}
-            timeSignature={timeSignature}
-            zoom={zoom}
-            version={stepsVersion(slot as Y.Map<unknown>, c.at.line, timeSignature)}
-            rows={pianoRows}
-            rowsKey={rowsKey}
-            marks={marks}
-            marksKey={marksKey(marks)}
-            selFrom={sel?.from ?? null}
-            selTo={sel?.to ?? null}
-            draft={(ctx.draft?.lane === id && ctx.draft.lines.get(c.ln)) || null}
-            editNotes={ctx.edit && kind === "piano"}
-          />,
-        );
-      } else if (!cells) {
-        const all = looks(c);
-        const own = all.find((t) => t.lane === id)!;
-        items.push(
-          <TextCell
+          <ChordsCell
             key={`${id}:${col}`}
             col={col}
             row={row}
             closes={closes(col)}
             own={own}
-            others={all.filter((t) => t !== own)}
+            lookKey={textKey(own)}
             marks={marks}
-            looksKey={`${id}\u0002${all.map(textKey).join("\u0002")}`}
             marksKey={marksKey(marks)}
             song={song}
             target={ctx.edit && !own.transposed ? textTarget(song, c.at, id) : null}
-            dead={c.dead}
+            line={c.at.line}
+            timeSignature={timeSignature}
+            zoom={zoom}
+            stepPx={ctx.stepPx}
+            songKey={key}
+            capo={capo}
           />,
         );
-      } else items.push(<div key={`${id}:${col}`} style={{ ...cellStyle(col, row, closes(col)), background: PAPER }} />);
+        return;
+      }
+      // Акорди з тактами — блоками (`ChordsCell`), тож разом із рештою тексту пливуть лише в мертвій зоні.
+      const all = looks(c).filter((t) => t.lane === id || c.dead || t.lane !== "chords");
+      const own = all.find((t) => t.lane === id)!;
+      items.push(
+        <TextCell
+          key={`${id}:${col}`}
+          col={col}
+          row={row}
+          closes={closes(col)}
+          own={own}
+          others={all.filter((t) => t !== own)}
+          marks={marks}
+          looksKey={`${id}\u0002${all.map(textKey).join("\u0002")}`}
+          marksKey={marksKey(marks)}
+          song={song}
+          target={ctx.edit && !own.transposed ? textTarget(song, c.at, id) : null}
+          dead={c.dead}
+        />,
+      );
     });
-    // Картки — лише над клітинковими доріжками (`NOTE-50`): примітки до тексту пісні — блоками на доріжках
-    // своїх адресатів (ADR-0022), над словами лишається підсвітка.
-    if (!cells) return;
-    const shown = new Set(cols.filter((c) => !c.empty).map((c) => c.ln));
-    const cards = notes.filter(
-      (n) => shown.has(n.line) && n.lane === id && n.status === "visible" && n.at && (n.note.body || cardsEdit?.drafts.includes(n.note.id)),
-    );
-    items.push(<LaneCards key={`c${id}`} song={song} cards={cards} edit={cardsEdit} style={{ gridColumn: `2 / span ${cols.length}`, gridRow: cardsRow }} />);
   });
 
   return (
@@ -875,34 +827,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     >
       {grid}
       {items}
-      <div data-strip-needle="" className="pointer-events-none absolute top-0 bottom-0 z-[4] w-0.5 -ml-px bg-red-500/80" style={{ display: "none" }} />
-      {/* Виділення правки — стовпчик і комірка в ньому (`StripCellEditor` ставить їх сам, поза React); під липкими рядами — їхня висота в `data-head-px`. */}
-      <div data-strip-column="" className="pointer-events-none absolute" style={{ display: "none", background: "rgba(59,130,246,0.14)" }} />
-      <div data-strip-cursor="" data-head-px={headPx} className="pointer-events-none absolute" style={{ display: "none", boxShadow: "inset 0 0 0 99px rgba(59,130,246,0.3)", outline: "2px solid #3b82f6" }} />
     </div>
   );
 }
-
-/**
- * Клавіші піаніно доріжки `lane`, на яких у пісні є ноти, — суцільним
- * проміжком із запасом у дві; без нот — октава від C4. У правці запас —
- * сім клавіш (і довкола октави без нот), щоб було куди ставити й тягнути.
- */
-function usedKeys(song: Song, lane: string, draft: Draft | null, edit: boolean): number[] {
-  const rows = layout(song).flatMap((l) => {
-    const cells = (l.line.get(lane) as Y.Map<unknown> | undefined)?.get?.("cells");
-    return cells instanceof Y.Map ? Array.from(cells.keys(), (key) => Number(String(key).split("/")[1]) - 1).filter((r) => r >= 0) : [];
-  });
-  // Заспіване в чернетці теж має бути видно.
-  draft?.notes.forEach((n) => rows.push(PIANO_TOP - n.midi));
-  const pad = rows.length ? (edit ? EDIT_PAD : 2) : edit ? EDIT_PAD : 0;
-  const [high, low] = rows.length ? [Math.min(...rows), Math.max(...rows)] : [PIANO_ROWS.indexOf("C5"), PIANO_ROWS.indexOf("C4")];
-  const [top, bottom] = [Math.max(0, high - pad), Math.min(PIANO_ROWS.length - 1, low + pad)];
-  return Array.from({ length: bottom - top + 1 }, (_, i) => top + i);
-}
-
-/** Запас клавіш піаніно над найвищою й під найнижчою нотою в правці — кварта-квінта. */
-const EDIT_PAD = 7;
 
 /**
  * Текст доріжки з позначками приміток — шарами їхніх кольорів, закреслення —
@@ -932,119 +859,6 @@ function Marked({ text, marks, chords }: { text: string; marks: readonly NoteVie
         );
       })}
     </>
-  );
-}
-
-/**
- * Рамка кроків доріжки рядка з її геометрією в `data-*` — за нею правка
- * (`StripCellEditor`) знаходить комірку під пальцем без React: ті самі
- * розміри, що й малюють кроки (`stepGeometry`).
- */
-function StepsBox({ ln, lane, kind, line, timeSignature, zoom, rows, keyTop, children }: { ln: number; lane: string; kind: CellKind; line: LineAt["line"]; timeSignature: string; zoom: number | undefined; rows?: number; keyTop?: number; children: ReactNode }) {
-  const { scale, stepPx, sizes } = stepGeometry(kind, line, timeSignature, zoom);
-  return (
-    <div
-      data-strip-steps=""
-      data-ln={ln}
-      data-lane={lane}
-      data-kind={kind}
-      data-cells={scale.cells}
-      data-step-px={stepPx}
-      data-sizes={sizes.join()}
-      data-rows={rows ?? rowsOf(kind).length}
-      data-row-px={rowPxOf(kind)}
-      // Піаніно: клавіша першої лінії (видно не всі 88).
-      data-key-top={keyTop}
-      // Довгий натиск тут — наше виділення кроків (`useStripSteps`), а не системне виділення тексту чи меню iOS.
-      className="select-none [-webkit-touch-callout:none]"
-    >
-      {children}
-    </div>
-  );
-}
-
-/** Проміжок між картками в ряду й між рядами карток. */
-const CARD_GAP = 4;
-
-/**
- * Картки приміток доріжки — рядом над нею (`NOTE-50`). Кожна починається там
- * само, де її позначка, і завширшки як її текст. Картки йдуть за часом і
- * стають у перший ряд, де ні на що не налазять: без накладок — в один ряд,
- * з накладкою — раніша вище, пізніша рядом нижче.
- *
- * Де позначка — питаємо в самої смуги (`data-notes`, `data-note-fill`): так
- * однаково для кроків, піаніно й тексту. Тому розкладка — після малювання.
- */
-/** Наскільки текст, що пливе за людиною (`data-strip-float`), зараз зсунутий від свого місця в комірці. */
-function floatShift(el: Element): number {
-  const float = el.closest<HTMLElement>("[data-strip-float]");
-  const cell = float?.parentElement;
-  return float && cell ? float.getBoundingClientRect().left - cell.getBoundingClientRect().left : 0;
-}
-
-function LaneCards({ song, cards, edit, style }: { song: Song; cards: NoteView[]; edit: CardsEdit | undefined; style: CSSProperties }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [spots, setSpots] = useState<Record<string, { left: number; top: number }>>({});
-  const [height, setHeight] = useState(0);
-  // Картка змінила розмір (довантажився шрифт, пишуть текст) — розкласти заново.
-  const [, refit] = useState(0);
-  const [observer] = useState(() => (typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => refit((n) => n + 1))));
-  useEffect(() => () => observer?.disconnect(), [observer]);
-  useEffect(() => ref.current?.querySelectorAll("[data-card]").forEach((c) => observer?.observe(c)));
-
-  // Щоразу після малювання: позначки рухаються разом із рештою смуги (масштаб, правка); пише лише те, що змінилось.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    // Карток немає — і міряти нічого: вимір змушує браузер розкласти всю смугу посеред перемальовування.
-    if (!cards.length) {
-      if (height) setHeight(0);
-      if (Object.keys(spots).length) setSpots({});
-      return;
-    }
-    const el = ref.current;
-    const strip = el?.closest("[data-strip]");
-    if (!el || !strip) return;
-    const base = el.getBoundingClientRect().left;
-    const placed = cards
-      .map((n) => {
-        const id = CSS.escape(n.note.id);
-        // Текст, що пливе (`data-strip-float`), міряємо там, де він стоїть без прокрутки.
-        const lefts = Array.from(strip.querySelectorAll(`[data-notes~="${id}"], [data-note-fill~="${id}"]`), (a) => a.getBoundingClientRect().left - floatShift(a));
-        const card = el.querySelector<HTMLElement>(`[data-card="${id}"]`);
-        return { id: n.note.id, left: Math.round((lefts.length ? Math.min(...lefts) : base) - base), width: card?.offsetWidth ?? 0, height: card?.offsetHeight ?? 0 };
-      })
-      .sort((a, b) => a.left - b.left);
-    // Ряди: де кожен закінчується і яка в нього висота.
-    const rows: { end: number; height: number }[] = [];
-    const at: Record<string, { left: number; row: number }> = {};
-    for (const c of placed) {
-      let row = rows.findIndex((r) => r.end + CARD_GAP <= c.left);
-      if (row < 0) row = rows.push({ end: 0, height: 0 }) - 1;
-      rows[row] = { end: c.left + c.width, height: Math.max(rows[row].height, c.height) };
-      at[c.id] = { left: c.left, row };
-    }
-    const tops = rows.map((_, i) => rows.slice(0, i).reduce((sum, r) => sum + r.height + CARD_GAP, CARD_GAP));
-    const next = Object.fromEntries(Object.entries(at).map(([id, { left, row }]) => [id, { left, top: tops[row] }]));
-    const total = rows.length ? tops[rows.length - 1] + rows[rows.length - 1].height + CARD_GAP : 0;
-    if (JSON.stringify(next) !== JSON.stringify(spots)) setSpots(next);
-    if (total !== height) setHeight(total);
-  });
-
-  return (
-    <div ref={ref} className="relative" style={{ ...style, height }}>
-      {cards.map((n) => (
-        <div key={n.note.id} data-card={n.note.id} className="absolute w-max max-w-72" style={spots[n.note.id] ?? { left: 0, top: 0, visibility: "hidden" }}>
-          <NoteCardBox
-            fit
-            view={n}
-            canAnnotate={!!edit}
-            viewers={edit?.viewers ?? []}
-            onBody={(body) => undoable(song, () => updateNote(n.holder, n.lane, n.note.id, { body }), { merge: true })}
-            onBlur={() => edit?.dropDraft(n.note.id)}
-          />
-        </div>
-      ))}
-    </div>
   );
 }
 

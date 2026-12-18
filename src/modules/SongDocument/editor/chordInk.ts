@@ -11,6 +11,12 @@ const TRANSPOSED_INK = { bright: "#6366f1", pale: "rgb(99 102 241 / 0.5)" };
 
 export const chordInk = (timed: boolean, transposed = false) => (transposed ? TRANSPOSED_INK : INK)[timed ? "bright" : "pale"];
 
+/** Блок акорду в смузі: назва, легка заливка й рамка; транспоновані капо — своїм кольором. */
+export const chordBlockInk = (transposed: boolean) =>
+  transposed
+    ? { text: "#4338ca", fill: "rgb(99 102 241 / 0.12)", edge: "rgb(67 56 202 / 0.45)" }
+    : { text: "#1e40af", fill: "rgb(59 130 246 / 0.12)", edge: "rgb(30 64 175 / 0.4)" };
+
 /** Рядок акордів шматками поспіль: `[від, до)` і чи займає шматок час. */
 export function chordRuns(text: string): { from: number; to: number; timed: boolean }[] {
   const out: { from: number; to: number; timed: boolean }[] = [];

@@ -13,7 +13,6 @@ import { IS_PROD } from "@/utils/serviceUrls";
 import {
   addLane,
   allLanes,
-  CELL_KINDS,
   isBuiltinKind,
   KIND_NAMES,
   linesOf,
@@ -90,7 +89,8 @@ export function LanesPanel({ song, onClose }: Props) {
             >
               + Слова (вигуки)
             </button>
-            {CELL_KINDS.map((kind) => (
+            {/* Піаніно й прямокутників не додають (з 2026-12-18): їм ніде бути — ні смуги, ні свого редактора. */}
+            {(["tab", "cajon"] as const).map((kind) => (
               <button
                 key={kind}
                 type="button"

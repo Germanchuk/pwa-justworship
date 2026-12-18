@@ -4,7 +4,7 @@
  * не мають; рядок без тактів — нульової довжини.
  */
 import { describe, expect, it } from "vitest";
-import { chordPulses, layout, lineLength, replaceIn, timedSpans } from "../model";
+import { chordBlocks, chordPulses, layout, lineLength, replaceIn, timedSpans } from "../model";
 import { chordRuns } from "../editor/chordInk";
 import { change, makePair } from "./harness";
 
@@ -83,6 +83,49 @@ describe("яскраве й бліде (`SONG-132`)", () => {
     expect(chordRuns("| C . ! . |")).toEqual([
       { from: 0, to: 5, timed: true },
       { from: 5, to: 11, timed: false },
+    ]);
+  });
+});
+
+describe("акорди блоками в смузі", () => {
+  const spans = (chords: string, ts = "4/4") => chordBlocks(chords, ts).map((b) => [b.name, b.from, b.to]);
+
+  it("акорд тягнуть його крапки; кожен такт — свої блоки", () => {
+    expect(spans("| G . . D/F# |")).toEqual([
+      ["G", 0, 3],
+      ["D/F#", 3, 4],
+    ]);
+    expect(spans("| C | C . . . |")).toEqual([
+      ["C", 0, 4],
+      ["C", 4, 8],
+    ]);
+    expect(spans("| C . . . . . . Em |")).toEqual([
+      ["C", 0, 3.5],
+      ["Em", 3.5, 4],
+    ]);
+  });
+
+  it("тиша й крапки на початку такту блоку не дають", () => {
+    expect(spans("| . . . D/F# |")).toEqual([["D/F#", 3, 4]]);
+    expect(spans("| C . _ . | G |")).toEqual([
+      ["C", 0, 2],
+      ["G", 4, 8],
+    ]);
+  });
+
+  it("лише такти, що займають час: поза рисками й після `!` — нічого", () => {
+    expect(spans("Am | C | G")).toEqual([["C", 0, 4]]);
+    expect(spans("| F . ! . | G |")).toEqual([
+      ["F", 0, 2],
+      ["G", 2, 6],
+    ]);
+    expect(spans("| | C G")).toEqual([]);
+  });
+
+  it("межі в тексті — акорд разом зі своїми крапками", () => {
+    expect(chordBlocks("| G . . D |", "4/4").map((b) => [b.charFrom, b.charTo])).toEqual([
+      [2, 7],
+      [8, 9],
     ]);
   });
 });

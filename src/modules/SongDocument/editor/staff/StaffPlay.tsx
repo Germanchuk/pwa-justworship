@@ -21,7 +21,7 @@ import { readTempo, Song } from "../../model";
 import { lanePlayer } from "../../playback/player";
 import type { Span } from "../../playback/timeline";
 import { TempoMenu } from "../playback/Transport";
-import { STRIP_BUTTON } from "../strip/StripTransport";
+import { STRIP_BUTTON } from "../header/SongTopBar";
 import { needleLeft } from "./shared";
 
 /** Такт, що грає, — жовта накладка з множенням: тонує й підкладки ладів. */

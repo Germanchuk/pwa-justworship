@@ -21,8 +21,7 @@
 import * as Tone from "tone";
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
-import { barTicks, layout, Line, readMeta, Song, TICKS } from "../model";
-import type { PlayedSpan } from "./pitch";
+import { barTicks, readMeta, Song, TICKS } from "../model";
 import { createKit, loadSamples, type Kit } from "./instruments";
 import { linePlan, nextLine, Span, tickSeconds } from "./timeline";
 
@@ -41,12 +40,6 @@ type Start = {
   hidden: () => readonly string[];
   /** Особистий темп у відсотках (читається порядково). */
   percent: () => number;
-  /**
-   * Запис вокалу: кожен рядок, щойно покладений у час, — сюди (`PlayedSpan`:
-   * де він у часі аудіоконтексту). Під час запису повтору немає — пісня йде
-   * вперед, як записали, так і лягло.
-   */
-  onSpan?: (span: PlayedSpan, line: Line) => void;
   /** Грати лише ці проміжки (`from` тоді — перший з них); повтор (↻) смуги їх не чіпає. */
   sequence?: Sequence;
 };
@@ -123,7 +116,7 @@ class LanePlayer {
       beat: unitTicks * spt,
       beats,
     };
-    this.loopSpan = this.repeat && !start.onSpan && !seq ? (start.loop ?? { ...start.from, from: 0 }) : null;
+    this.loopSpan = this.repeat && !seq ? (start.loop ?? { ...start.from, from: 0 }) : null;
     this.setState("count");
     this.schedule();
   };
@@ -154,7 +147,7 @@ class LanePlayer {
   setLoop = (on: boolean, span?: Span) => {
     this.repeat = on;
     const s = this.session;
-    if (s && !s.start.onSpan) {
+    if (s) {
       const line = this.needle()?.line ?? s.start.from.line;
       const plan = linePlan(s.start.song, line, s.start.hidden());
       this.loopSpan = on ? (span ?? (plan ? { line, from: 0, to: plan.length } : null)) : null;
@@ -233,8 +226,6 @@ class LanePlayer {
       });
       const end = s.cursor + (to - span.from) * spt;
       s.played.push({ span: { ...span, to }, at: s.cursor, end, spt });
-      const line = layout(s.start.song)[span.line]?.line;
-      if (s.start.onSpan && line) s.start.onSpan({ line: span.line, from: span.from, to, at: s.cursor, end, spt }, line);
       s.played = s.played.filter((p) => p.end > now - 1);
       s.cursor = end;
       s.next = s.seq ? this.afterSeq(s) : (this.loopSpan ?? nextLine(s.start.song, span.line, s.start.hidden()));

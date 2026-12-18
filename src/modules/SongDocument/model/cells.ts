@@ -64,8 +64,6 @@ export const PIANO_ROWS: readonly string[] = Array.from({ length: 88 }, (_, row)
 });
 /** MIDI клавіші на лінії `row` (з 0) доріжки піаніно. */
 export const pianoMidi = (row: number) => PIANO_TOP - row;
-/** Чорна клавіша на лінії `row` — тінню, як у DAW. */
-export const isBlackKey = (row: number) => NOTE_NAMES[pianoMidi(row) % 12].includes("#");
 
 /** Лінії доріжки згори донизу: струни табів, удари кахона, клавіші піаніно; у прямокутників одна, без назви. */
 export const rowsOf = (kind: CellKind): readonly string[] =>
@@ -262,8 +260,11 @@ export const lineLength = (line: Line, timeSignature: string): number => ticksOf
 // Запам'ятована на ревізію документа (`memo.ts`): смуга питає її тисячі разів на перемальовування.
 const ticksOf = memoOnDoc((line: Line, timeSignature: string) => {
   const row = rowOfLine(line);
-  return row ? Math.round((chordPulses(row.chords, timeSignature) * TICKS) / meter(timeSignature)[1]) : 0;
+  return row ? Math.round(chordPulses(row.chords, timeSignature) * pulseTicks(timeSignature)) : 0;
 });
+
+/** Тіків у долі (одиниці знаменника): долі рядка акордів (`chordPulses`, `chordBlocks`) — у тіки позначок. */
+export const pulseTicks = (timeSignature: string) => TICKS / meter(timeSignature)[1];
 
 /** Довжина рядка словами: «2 такти + 3/8». */
 export function lengthLabel(eighths: number, timeSignature: string): string {
@@ -347,58 +348,6 @@ export function cellsQuote(kind: CellKind, slot: Y.Map<unknown>, from: number, t
 
 /** Тіків позначок у повному такті розміру. */
 export const barTicks = (timeSignature: string) => eighthsPerBar(timeSignature) * EIGHTH_TICKS;
-
-/**
- * Стерти записане в слоті на проміжку `from…to` (тіки позначок) — видалення
- * виділених кроків, усіх ліній. Прямокутник, якого шматок стерли, за
- * проміжком теж обривається (його «-» далі). Викликати в транзакції.
- */
-export function eraseSpan(kind: CellKind, slot: Y.Map<unknown>, from: number, to: number, timeSignature: string) {
-  const grid = Number(slot.get("grid")) || gridOf(kind);
-  const [n, d] = meter(timeSignature);
-  const perBar = Math.max(1, Math.round((n * grid) / d));
-  const cells = slot.get("cells") as Y.Map<string>;
-  const indexOf = (key: string) => {
-    const k = parseKey(key);
-    return k ? (k.bar - 1) * perBar + k.step - 1 : -1;
-  };
-  const [first, end] = [Math.ceil((from * grid) / TICKS), Math.ceil((to * grid) / TICKS)];
-  Array.from(cells.keys()).forEach((key) => {
-    const i = indexOf(key);
-    if (i >= first && i < end) cells.delete(key);
-  });
-  if (kind !== "blocks") return;
-  const keyAt = (i: number) => `${Math.floor(i / perBar) + 1}.${(i % perBar) + 1}`;
-  for (let i = end; cells.get(keyAt(i)) === "-"; i++) cells.delete(keyAt(i));
-}
-
-/** Записане на проміжку доріжки — що копіюють і переносять кроки смуги: час клітинок — від його початку, `length` — його довжина (тіки позначок). */
-export type CellsClip = { kind: CellKind; length: number; cells: TimedCell[] };
-
-/** Записане в слоті на проміжку `from…to` (тіки позначок), усіх ліній. */
-export function copySpan(kind: CellKind, slot: Y.Map<unknown>, from: number, to: number, timeSignature: string): CellsClip {
-  const cells = timedCells(kind, slot, timeSignature).filter((c) => c.time >= from && c.time < to);
-  return { kind, length: to - from, cells: cells.map((c) => ({ ...c, time: c.time - from })) };
-}
-
-/**
- * Покласти `clip` у слот з `at` (тіки позначок): що там було на його
- * довжину — стерто, що за `end` (кінець рядка) — відкинуто. Викликати в
- * транзакції.
- */
-export function pasteSpan(slot: Y.Map<unknown>, at: number, clip: CellsClip, end: number, timeSignature: string) {
-  const to = Math.min(at + clip.length, end);
-  eraseSpan(clip.kind, slot, at, to, timeSignature);
-  const grid = Number(slot.get("grid")) || gridOf(clip.kind);
-  const [n, d] = meter(timeSignature);
-  const perBar = Math.max(1, Math.round((n * grid) / d));
-  const cells = slot.get("cells") as Y.Map<string>;
-  clip.cells.forEach((c) => {
-    if (at + c.time >= to) return;
-    const i = Math.round(((at + c.time) * grid) / TICKS);
-    cells.set(`${Math.floor(i / perBar) + 1}.${(i % perBar) + 1}${clip.kind === "blocks" ? "" : `/${c.string}`}`, c.value);
-  });
-}
 
 /** Такти: числом — стільки повних, масивом — розміри кожного (`barSizes`). */
 type Bars = number | readonly number[];
@@ -650,100 +599,6 @@ export function typeCell(
   }
   cells.set(key(at), ch);
   return next;
-}
-
-/**
- * Тап по комірці піаніно: порожньо — нота, нота точно на долі комірки — геть,
- * як і довга нота, що ще звучить у цій комірці. Нота поруч (дрібніша за
- * масштаб) не чіпається — як і в друку; тоді тап ставить ще одну на долю.
- * Викликати в транзакції.
- */
-export function toggleCell(kind: CellKind, slot: Y.Map<unknown>, scale: Scale, at: CellAt) {
-  const cells = slot.get("cells") as Y.Map<string>;
-  const key = cellKey(kind, scale, at);
-  if (cells.has(key)) return void cells.delete(key);
-  const held = kind === "piano" ? heldAt(slot, scale, at) : null;
-  if (held) cells.delete(held);
-  else cells.set(key, HIT);
-}
-
-/** Ключ довгої ноти піаніно, що звучить на долі комірки `at` (почалась раніше); `null` — такої немає. */
-function heldAt(slot: Y.Map<unknown>, scale: Scale, at: CellAt): string | null {
-  const per = TICKS / scale.grid;
-  const tick = (Math.floor(at.step / scale.cells) * scale.ticks + (at.step % scale.cells) * scale.tick) * per;
-  const perBar = scale.ticks;
-  for (const [key, value] of (slot.get("cells") as Y.Map<string>).entries()) {
-    const k = parseKey(key);
-    if (!k || k.string !== at.string + 1) continue;
-    const start = ((k.bar - 1) * perBar + k.step - 1) * per;
-    if (start < tick && tick < start + noteLength(value)) return key;
-  }
-  return null;
-}
-
-/** Нота з мікрофона (запис вокалу): `time`, `length` — тіки `TICKS` від початку рядка, `midi` — висота. */
-export type SungNote = { time: number; length: number; midi: number };
-
-/**
- * Записати заспівані ноти в слот піаніно замість того, що там було на
- * проміжку `from…to` (тіки позначок), — як punch-in у DAW. Нота, що
- * почалась до проміжку й звучить у ньому, обрізається до його початку.
- * Викликати в транзакції.
- */
-export function writeSung(slot: Y.Map<unknown>, from: number, to: number, notes: readonly SungNote[], timeSignature: string) {
-  eraseSpan("piano", slot, from, to, timeSignature);
-  timedCells("piano", slot, timeSignature).forEach(({ time, string, value }) => {
-    const length = noteLength(value);
-    if (time < from && time + length > from) putPianoNote(slot, { time, row: string - 1, value: noteValue(from - time) }, timeSignature);
-  });
-  notes.forEach(({ time, length, midi }) => {
-    const row = PIANO_TOP - midi;
-    if (row < 0 || row >= PIANO_ROWS.length || time < from || time >= to) return;
-    putPianoNote(slot, { time, row, value: noteValue(length) }, timeSignature);
-  });
-}
-
-/** Нота піаніно в рядку: `time` — тіки позначок від початку рядка, `row` — клавіша (з 0), `value` — `o` (ваншот) чи `o<тіки>`. */
-export type PianoNote = { time: number; row: number; value: string };
-
-/** Ключ запису ноти піаніно на `time` (тіки позначок від початку рядка) і клавіші `row` (з 0). */
-function pianoKey(slot: Y.Map<unknown>, time: number, row: number, timeSignature: string) {
-  const grid = Number(slot.get("grid")) || TICKS;
-  const [n, d] = meter(timeSignature);
-  const perBar = Math.max(1, Math.round((n * grid) / d));
-  const i = Math.round((time * grid) / TICKS);
-  return `${Math.floor(i / perBar) + 1}.${(i % perBar) + 1}/${row + 1}`;
-}
-
-/** Нота піаніно за ключем запису; немає — `null`. */
-export function pianoNote(slot: Y.Map<unknown>, key: string, timeSignature: string): PianoNote | null {
-  const value = (slot.get("cells") as Y.Map<string>).get(key);
-  const k = parseKey(key);
-  if (!value || !k) return null;
-  const grid = Number(slot.get("grid")) || TICKS;
-  const [n, d] = meter(timeSignature);
-  const perBar = Math.max(1, Math.round((n * grid) / d));
-  return { time: (((k.bar - 1) * perBar + k.step - 1) * TICKS) / grid, row: k.string - 1, value };
-}
-
-/**
- * Записати ноту піаніно — нову чи розтягнуту (на тому самому місці ключ
- * той самий, тож нота просто отримує нову тривалість). Нота, що вже
- * починалась там само на тій самій клавіші, замінюється. Викликати в транзакції.
- */
-export function putPianoNote(slot: Y.Map<unknown>, note: PianoNote, timeSignature: string) {
-  (slot.get("cells") as Y.Map<string>).set(pianoKey(slot, note.time, note.row, timeSignature), note.value);
-}
-
-/**
- * Перенести ноту `key` слота `from` на `time` і клавішу `row` слота `to` (той
- * самий рядок чи інший, тієї самої доріжки) — з її тривалістю. Викликати в транзакції.
- */
-export function movePianoNote(from: Y.Map<unknown>, key: string, to: Y.Map<unknown>, time: number, row: number, timeSignature: string) {
-  const note = pianoNote(from, key, timeSignature);
-  if (!note) return;
-  (from.get("cells") as Y.Map<string>).delete(key);
-  putPianoNote(to, { time, row, value: note.value }, timeSignature);
 }
 
 /**

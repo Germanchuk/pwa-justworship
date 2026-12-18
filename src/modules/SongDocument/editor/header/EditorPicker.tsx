@@ -6,12 +6,14 @@
  *               [≡]  Смуга — усі доріжки на часі, як у DAW
  *   ДОРІЖКИ     [🎸] Таби · Акім — редактор табів
  *               [🥁] Кахон — редактор ударних
- *               [🎹] Піаніно — у смузі
+ *               [≡]  Вигуки — у смузі
  *   [+ Нова доріжка]                                ← лише в правці (`SONG-79`)
  *
  * Таби й кахон відкривають свій редактор — табів (`SONG-135`) і ударних
- * (`SONG-155`), решта — смугу: свого редактора в них ще немає. «Нова
- * доріжка» — вид і назва (`SONG-153`).
+ * (`SONG-155`), текстові доріжки — смугу. Піаніно й прямокутників тут немає
+ * (з 2026-12-18): у смузі клітинкових доріжок не показують, а свого
+ * редактора в них немає — наявні лишаються в пісні, але ніде не видно.
+ * «Нова доріжка» — вид і назва (`SONG-153`).
  */
 import { useEffect, useState } from "react";
 import { Check, FileText, Plus, Rows3, type LucideIcon } from "lucide-react";
@@ -33,7 +35,7 @@ const WHOLE: { kind: Exclude<SongEditorKind, "lane">; name: string; note: string
 ];
 
 /** Види нової доріжки — у тому порядку, як їх пропонує форма. */
-const ADD_KINDS: readonly (CellKind | "text")[] = ["tab", "cajon", "piano", "blocks", "text"];
+const ADD_KINDS: readonly (CellKind | "text")[] = ["tab", "cajon", "text"];
 
 /** Свій редактор у доріжки — на нотному стані: таби (`SONG-135`) і кахон (`SONG-155`). */
 const ownEditor = isStaffKind;
@@ -46,7 +48,8 @@ function useLanes() {
   useDocVersion(song?.doc ?? null);
   const kind = useSongEditorKind();
   const chosen = useChosenLane();
-  const lanes = song ? songLanes(song.doc).filter((l) => !isBuiltinKind(l.kind)) : [];
+  // Доріжки, яким є де бути: зі своїм редактором (таби, кахон) і текстові — у смузі.
+  const lanes = song ? songLanes(song.doc).filter((l) => !isBuiltinKind(l.kind) && (ownEditor(l.kind) || l.kind === "text")) : [];
   const staff = kind === "lane" && song ? staffLane(song.doc, chosen) : null;
   return { song, kind, lanes, staff };
 }
@@ -105,7 +108,7 @@ export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChan
                     key={l.id}
                     Icon={LANE_ICON[l.kind]}
                     name={l.name || KIND_NAMES[l.kind]}
-                    note={EDITOR_NOTE[l.kind] ?? (l.id === added ? "щойно додано · у смузі" : "у смузі — свого редактора ще немає")}
+                    note={EDITOR_NOTE[l.kind] ?? (l.id === added ? "щойно додано · у смузі" : "у смузі")}
                     current={l.id === staff?.lane?.id}
                     onClick={() => (ownEditor(l.kind) ? pick("lane", l.id) : pick("horizontal"))}
                   />

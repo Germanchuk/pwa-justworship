@@ -4,22 +4,20 @@
  *
  * Згори — **одна панель** з усім керуванням, як у DAW (Герман 2026-12-06):
  *
- *   [←] [Назва ▾]          [темп 🎤 ⌖ ↻ ▶] [дрон]          [⋯] [📖|✏️]
- *    проєкт                 транспорт — посередині          меню й режим
+ *   [←] [Назва ▾]          [дрон] [автоскрол]          [⋯] [📖|✏️]
+ *    проєкт                 посередині — звук гурту        меню й режим
  *
  * Назва — уся мета-дата пісні (темп, розмір, тональність, капо, «Показ»,
  * «Доріжки») окремою панеллю, щоб не забирала місце в пісні. Під панеллю —
  * таймлайн і сама пісня однією смугою (`Strip`), гортається вбік і вниз;
  * таймлайн завжди згори.
  *
- * Правка — задуми динаміки й довжина рядка (`usePlanEdit`), ноти піаніно, як
- * у FL Studio (`usePianoEdit`), лежачи ще таби — дошкою ладів справа
- * (`StripCellEditor`); слова й акорди наявних рядків — на місці, тапом
- * (`SONG-130`, `Strip`); структура — в Аркуші (вертикальному редакторі).
- * Примітки — в обох режимах, на кроках (`useStripSteps`: лежачи — довгим
- * натиском, на ПК — затримкою кнопки чи протягом): палітра й меню позначки —
- * панеллю справа (`StripNotes`). Лежачи у правці виділені кроки ще копіюють і
- * переносять (`clip.ts`).
+ * Клітинкових доріжок (таби, кахон, піаніно, прямокутники) у смузі немає (з
+ * 2026-12-18): таби й кахон — у своїх редакторах.
+ *
+ * Правка — задуми на загальній доріжці й примітки на доріжках учасників
+ * (`usePlanEdit`), в обох режимах; слова й акорди наявних рядків — на місці,
+ * тапом (`SONG-130`, `Strip`); структура — в Аркуші (вертикальному редакторі).
  */
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
@@ -27,28 +25,21 @@ import { cn } from "@/lib/utils";
 import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies } from "#modules/SingleSong/mode";
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
-import { readMeta, Song, songLanes } from "../../model";
+import { readMeta, Song } from "../../model";
 import { AutoscrollButton, AutoscrollFollow, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
 import { SongHeader } from "../header/SongHeader";
 import { BackButton, ModeToggle, SMALL_TILES } from "../header/SongTopBar";
 import { Strip } from "./Strip";
-import { STRIP_BUTTON, StripTransport } from "./StripTransport";
 import { useDynamicsLanes, useStripView } from "./useStripView";
-import { StripCellEditor } from "./StripCellEditor";
-import { StripNotes } from "./StripNotes";
-import { usePianoEdit } from "./usePianoEdit";
 import { usePlanEdit } from "./usePlanEdit";
-import { useStripSteps } from "./useStripSteps";
 
-/** Кнопки палітри й меню позначки — теж менші. */
-const SMALL_ITEMS = "[&_.size-11]:size-9 [&_.size-11]:rounded-[11px] [&_svg]:max-h-5 [&_svg]:max-w-5";
 const PAPER = "#f8f5eb";
 
 const HINT = {
   desktop:
-    "На ПК правляться задуми на загальній доріжці й примітки на доріжках учасників (клік по доріжці — контур, клік по контуру — новий блок; краї тягнуться, блок переносять; клік по виділеному — текст і колір) і піаніно — як у FL Studio: клік ставить ноту, протяг переносить, край — довжина, правий клік стирає. Слова й акорди — клік по них (Enter — записати, Esc — скасувати); структуру — в Аркуші (⋯ → «Редактор» → «Аркуш»).",
+    "На ПК правляться задуми на загальній доріжці й примітки на доріжках учасників (клік по доріжці — контур, клік по контуру — новий блок; краї тягнуться, блок переносять; клік по виділеному — текст і колір). Слова й акорди — клік по них (Enter — записати, Esc — скасувати); структуру — в Аркуші (⋯ → «Редактор» → «Аркуш»).",
   landscape:
-    "Лежачи правляться задуми на загальній доріжці й примітки на доріжках учасників (тап по доріжці — контур, тап по контуру — новий блок; краї тягнуться, блок переносять затримавши палець; тап по виділеному — текст і колір), таби (дошка справа) і піаніно: тап ставить ноту, тап по ноті стирає, протяг ноти переносить, край — довжина. Слова й акорди — тап по них; структуру — в Аркуші (⋯ → «Редактор» → «Аркуш»).",
+    "Лежачи правляться задуми на загальній доріжці й примітки на доріжках учасників (тап по доріжці — контур, тап по контуру — новий блок; краї тягнуться, блок переносять затримавши палець; тап по виділеному — текст і колір). Слова й акорди — тап по них; структуру — в Аркуші (⋯ → «Редактор» → «Аркуш»).",
 };
 
 export function StripSong({ song, format }: { song: Song; format: "desktop" | "landscape" }) {
@@ -61,15 +52,9 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
   const [metaOpen, setMetaOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const meta = readMeta(song.doc);
-  const phone = format === "landscape";
   const dynamicsLanes = useDynamicsLanes(song, me);
-  const tabsShown = songLanes(song.doc).some((l) => l.kind === "tab" && view.lanes.includes(l.id));
-  // Кроки — в обох режимах: примітки; лежачи у правці ще копіювати й переносити.
-  const sel = useStripSteps(scroller, { song, zoom: view.zoom, notes: view.notes, on: canAnnotate && !!me, edit: phone && canEdit, pianoEdit: canEdit });
-  usePianoEdit(scroller, { song, zoom: view.zoom, on: canEdit });
-  // Задуми динаміки — в обох режимах, як примітки на кроках (`SONG-106`, `SONG-120`).
+  // Задуми й примітки на доріжках — в обох режимах (`SONG-106`, `SONG-120`).
   const plans = usePlanEdit({ song, me, zoom: view.zoom, stepPx: view.stepPx, on: canAnnotate });
-  const notesUi = !!me && (!!sel.steps || sel.picked.length > 0);
 
   // Сторінка під цим виглядом не гортається: гортається сама смуга.
   useEffect(() => {
@@ -100,7 +85,6 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
           </button>
         </div>
         <div className="flex items-center gap-1.5">
-          <StripTransport song={song} me={me} scroller={scroller} canEdit={canEdit} zoom={view.zoom} />
           <PlaybackControls />
           {/* Автоскрол гурту — біля дрона, лише в читанні (`SCROLL-4`, `SCROLL-5`). */}
           {reading && <AutoscrollButton song={song} where="strip" scroller={scroller} />}
@@ -120,17 +104,9 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
       )}
       <div className="flex min-h-0 flex-1">
         <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain" onClick={() => metaOpen && setMetaOpen(false)}>
-          <Strip song={song} {...view} steps={sel.steps} cardsEdit={canAnnotate && me ? { viewers: view.viewers, ...sel } : undefined} edit={canEdit} plans={plans} />
+          <Strip song={song} {...view} edit={canEdit} plans={plans} />
         </div>
-        {/* Лежачи у правці — таби: дошка ладів справа (`StripCellEditor`). */}
-        {phone && canEdit && tabsShown && <StripCellEditor song={song} me={me} scroller={scroller} paused={notesUi} clip={sel.clip} />}
-        {/* Палітра й меню позначки на виділених кроках — панеллю справа. */}
         <AutoscrollFollow song={song} where="strip" scroller={scroller} />
-        {notesUi && me && (
-          <div className="flex shrink-0 flex-col overflow-y-auto border-l border-stone-300 bg-[#f8f5eb] p-1.5">
-            <StripNotes song={song} me={me} viewers={view.viewers} notes={view.notes} {...sel} edit={phone && canEdit} className={SMALL_ITEMS} />
-          </div>
-        )}
       </div>
     </div>
   );

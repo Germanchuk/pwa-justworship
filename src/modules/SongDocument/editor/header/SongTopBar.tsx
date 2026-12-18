@@ -19,8 +19,10 @@ import { useSetSongMode, useSongMode, type SongMode } from "#modules/SingleSong/
 import { useConnectionIndicator } from "#modules/SingleSong/components/ConnectionStatus/useConnectionIndicator";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { readCapo, readMeta, type Song } from "../../model";
-import { STRIP_BUTTON } from "../strip/StripTransport";
 import { SongHeader } from "./SongHeader";
+
+/** Кругла кнопка панелі горизонтальних редакторів (смуга, нотний стан). */
+export const STRIP_BUTTON = "inline-flex size-10 shrink-0 items-center justify-center rounded-[14px] glass";
 
 export const MODES: { key: SongMode; label: string; Icon: typeof BookOpen }[] = [
   { key: "read", label: "Читання — програвання акордів", Icon: BookOpen },

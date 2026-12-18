@@ -17,6 +17,7 @@ import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPla
 import "#modules/SingleSong/components/SlateLyricsPlayground/elements/SongMetaRow/SongMetaRow.css";
 import "#modules/SingleSong/components/SlateLyricsPlayground/display/DisplayToggles.css";
 import {
+  CELL_KINDS,
   isBuiltinKind,
   readCapo,
   readHiddenLanes,
@@ -87,8 +88,11 @@ export function SongHeader({ song, me, canEdit, capoApplies, simple = false, dyn
 
   // Перемикачі показу — у вікні «Показ», а не в шапці: учасників бува з десяток.
   // Вертикальна правка показує слова й акорди завжди (`MODE-30`) — їхніх перемикачів там немає.
+  // У смузі клітинкових доріжок немає (з 2026-12-18) — і перемикачів їм там немає.
   const textFixed = canEdit && !strip;
-  const showLanes = songLanes(doc).filter((l) => (isBuiltinKind(l.kind) ? !textFixed : !simple));
+  const showLanes = songLanes(doc).filter((l) =>
+    isBuiltinKind(l.kind) ? !textFixed : !simple && !(strip && (CELL_KINDS as readonly string[]).includes(l.kind)),
+  );
   const showDynamics = dynamicsLanes ?? [];
   const hiddenCount = [...showLanes.map((l) => l.id), ...showDynamics.map(dynLaneId)].filter((id) => hidden.includes(id)).length;
 

@@ -9,19 +9,10 @@ import {
   barSizes,
   cellAt,
   cellSpan,
-  copySpan,
-  movePianoNote,
-  noteValue,
-  pianoNote,
-  putPianoNote,
-  lineTicks,
-  pasteSpan,
   PIANO_ROWS,
   pianoMidi,
   noteLength,
-  writeSung,
   recognizeCells,
-  toggleCell,
   endOf,
   lengthLabel,
   lineLength,
@@ -253,20 +244,6 @@ describe("таби", () => {
     expect(parsed.cells).toEqual({ "1.49/2": "12", "1.361/6": "3" });
   });
 
-  it("кроки копіюються в інше місце всіма струнами: записане там на довжину копії стерто, за кінцем рядка — відкинуто", () => {
-    const { net, id, type } = withLane("tab");
-    type("3", 0, { step: 0, string: 5 });
-    type("5", 0, { step: 1, string: 1 });
-    type("7", 1, { step: 4, string: 0 }); // стане під вставку — зітреться
-    const [from] = cellSpan(sc("tab"), 0);
-    const [, to] = cellSpan(sc("tab"), 1);
-    const clip = copySpan("tab", slotOf(net.A, 0, id), from, to, "4/4");
-    const at = (ln: number, step: number) => change(net.A, () => pasteSpan(slotOf(net.A, ln, id), cellSpan(sc("tab"), step)[0], clip, lineTicks(linesOf(net.A)[ln], "4/4"), "4/4"));
-    at(1, 4);
-    at(1, 15); // другий крок копії — за кінцем рядка
-    expect(cellsJSON(net.B, 1, id)).toEqual({ "1.97/6": "3", "1.121/2": "5", "1.361/6": "3" });
-    expect(cellsJSON(net.B, 0, id)).toEqual({ "1.1/6": "3", "1.25/2": "5" }); // звідки копіювали — як було
-  });
 });
 
 describe("прямокутники", () => {
@@ -449,12 +426,8 @@ describe("піаніно (piano roll)", () => {
     expect(pianoMidi(C4)).toBe(60);
   });
 
-  it("тап ставить ноту, тап по ній — прибирає; друк «o» — теж нота", () => {
+  it("друк «o» — нота", () => {
     const { net, id, type } = withLane("piano");
-    change(net.A, () => toggleCell("piano", slotOf(net.A, 0, id), sc("piano"), { step: 2, string: C4 }));
-    expect(cellsJSON(net.B, 0, id)).toEqual({ [`1.49/${C4 + 1}`]: "o" });
-    change(net.A, () => toggleCell("piano", slotOf(net.A, 0, id), sc("piano"), { step: 2, string: C4 }));
-    expect(cellsJSON(net.B, 0, id)).toEqual({});
     type("o", 0, { step: 4, string: E4 });
     expect(cellsJSON(net.B, 0, id)).toEqual({ [`1.97/${E4 + 1}`]: "o" });
   });
@@ -482,55 +455,11 @@ describe("піаніно (piano roll)", () => {
     expect(parseCells("piano", [`C4|${d(14)}o=|==${d(14)}|`], sc("piano"))!.cells).toEqual({ [`1.337/${C4 + 1}`]: "o96" });
   });
 
-  it("тап по комірці, де ще звучить довга нота, прибирає її", () => {
-    const { net, id } = withLane("piano");
-    change(net.A, () => (slotOf(net.A, 0, id).get("cells") as Y.Map<string>).set(`1.1/${C4 + 1}`, "o96"));
-    change(net.A, () => toggleCell("piano", slotOf(net.A, 0, id), sc("piano"), { step: 2, string: C4 }));
-    expect(cellsJSON(net.B, 0, id)).toEqual({});
-  });
-
-  it("заспіване лягає замість записаного на проміжку дубля; нота, що в нього заходить, обрізається", () => {
-    const { net, id } = withLane("piano");
-    change(net.A, () => {
-      const cells = slotOf(net.A, 0, id).get("cells") as Y.Map<string>;
-      cells.set(`1.1/${C4 + 1}`, "o192"); // з початку — пів такту, заходить у дубль
-      cells.set(`1.241/${E4 + 1}`, "o"); // у дублі — геть
-      cells.set(`1.361/${E4 + 1}`, "o"); // за дублем — лишається
-    });
-    change(net.A, () => writeSung(slotOf(net.A, 0, id), 96, 336, [{ time: 144, length: 48, midi: 64 }], "4/4"));
-    expect(cellsJSON(net.B, 0, id)).toEqual({ [`1.1/${C4 + 1}`]: "o96", [`1.145/${E4 + 1}`]: "o48", [`1.361/${E4 + 1}`]: "o" });
-  });
-
-  describe("правка в смузі, як у FL Studio", () => {
-    it("нова нота — на своєму часі й клавіші, з тривалістю; читається назад", () => {
-      const { net, id } = withLane("piano");
-      change(net.A, () => putPianoNote(slotOf(net.A, 0, id), { time: 48, row: C4, value: noteValue(24) }, "4/4"));
-      expect(cellsJSON(net.B, 0, id)).toEqual({ [`1.49/${C4 + 1}`]: "o24" });
-      expect(pianoNote(slotOf(net.B, 0, id), `1.49/${C4 + 1}`, "4/4")).toEqual({ time: 48, row: C4, value: "o24" });
-    });
-
-    it("розтягнута нота — той самий ключ, нова тривалість", () => {
-      const { net, id } = withLane("piano");
-      change(net.A, () => putPianoNote(slotOf(net.A, 0, id), { time: 48, row: C4, value: "o" }, "4/4"));
-      change(net.A, () => putPianoNote(slotOf(net.A, 0, id), { time: 48, row: C4, value: noteValue(96) }, "4/4"));
-      expect(cellsJSON(net.B, 0, id)).toEqual({ [`1.49/${C4 + 1}`]: "o96" });
-    });
-
-    it("перенесена нота — в часі, по висоті й у сусідній рядок, з тією самою тривалістю", () => {
-      const { net, id } = withLane("piano");
-      change(net.A, () => putPianoNote(slotOf(net.A, 0, id), { time: 0, row: C4, value: "o72" }, "4/4"));
-      change(net.A, () => movePianoNote(slotOf(net.A, 0, id), `1.1/${C4 + 1}`, slotOf(net.A, 0, id), 384 + 24, E4, "4/4"));
-      expect(cellsJSON(net.B, 0, id)).toEqual({ [`2.25/${E4 + 1}`]: "o72" });
-      change(net.A, () => movePianoNote(slotOf(net.A, 0, id), `2.25/${E4 + 1}`, slotOf(net.A, 1, id), 96, C4, "4/4"));
-      expect([cellsJSON(net.B, 0, id), cellsJSON(net.B, 1, id)]).toEqual([{}, { [`1.97/${C4 + 1}`]: "o72" }]);
-    });
-
-    it("комірка тіку — обернене до її проміжку, і в 6/8 на тріолях", () => {
-      for (const [ts, zoom] of [["4/4", 16], ["6/8", 24], ["3/4", 32]] as const) {
-        const s = sc("piano", zoom, ts);
-        [0, 1, s.cells - 1, s.cells, s.cells + 3].forEach((i) => expect(cellAt(s, cellSpan(s, i)[0])).toBe(i));
-      }
-      expect(cellAt(sc("piano"), 36)).toBe(1.5); // між долями — дробова
-    });
+  it("комірка тіку — обернене до її проміжку, і в 6/8 на тріолях", () => {
+    for (const [ts, zoom] of [["4/4", 16], ["6/8", 24], ["3/4", 32]] as const) {
+      const s = sc("piano", zoom, ts);
+      [0, 1, s.cells - 1, s.cells, s.cells + 3].forEach((i) => expect(cellAt(s, cellSpan(s, i)[0])).toBe(i));
+    }
+    expect(cellAt(sc("piano"), 36)).toBe(1.5); // між долями — дробова
   });
 });

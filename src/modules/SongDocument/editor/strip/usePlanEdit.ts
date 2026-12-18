@@ -56,7 +56,9 @@ import {
 import { DEFAULT_COMMENT_COLOR } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { newId } from "../notes/NotesTools";
 import { layerKey, noteBlockId, planGeometry, type LaneBlock, type PlanActions, type PlanEdit } from "./planGeometry";
-import { LONG_PRESS_MS } from "./useStripSteps";
+
+/** Затримка пальця, після якої блок береться переносити (`SONG-121`). */
+const LONG_PRESS_MS = 450;
 
 /** Наскільки палець може зсунутись, щоб це ще був тап, px. */
 const TAP_SLOP = 10;
@@ -64,8 +66,8 @@ const TAP_SLOP = 10;
 const DRAG_SLOP = 4;
 
 /**
- * Прокрутку смуги на час перенесення пальцем заморожуємо самим `overflow`
- * (як у `useStripSteps`): прокрутні предки ряду — до сторінки. Повертає «розморозити».
+ * Прокрутку смуги на час перенесення пальцем заморожуємо самим `overflow`:
+ * прокрутні предки ряду — до сторінки. Повертає «розморозити».
  */
 function freezeScroll(from: HTMLElement): () => void {
   const frozen: [HTMLElement, string][] = [];

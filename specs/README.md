@@ -58,7 +58,6 @@
     - [copy-paste](entities/band/song/features/copy-paste/requirements.md) — копіювання й вставка
     - [drone](entities/band/song/features/drone/requirements.md) — дрон; метроном — під автоскрол
     - [lane-playback](entities/band/song/features/lane-playback/requirements.md) — програвання доріжок
-    - [vocal-recording](entities/band/song/features/vocal-recording/requirements.md) — запис вокалу
     - [export](entities/band/song/features/export/requirements.md) — експорт у .docx
   - [list](entities/band/list/requirements.md) — список служіння
     - [item](entities/band/list/item/requirements.md) — пункт списку
