@@ -2,7 +2,7 @@
 import { cellSlotsOf, layout, rowOfText, textLines, textSlotsOf } from "../read";
 import type { LaneType, Line, Song } from "../song";
 import { Audience, canSee, isPublic, isTimeRange, laneOfText, NoteRecord, notesOf, resolveRange, TextAt, type TextNote } from "./marks";
-import { placeNote, type Span, type TextPiece } from "./time";
+import { placeNote, type Span, type TextEnds, type TextPiece } from "./time";
 
 /** Шматок позначки: рядок тексту й символи — і де він у пісні (рядок, доріжка). */
 export type NotePiece = TextPiece & { line: number; lane: "words" | "chords" };
@@ -20,6 +20,8 @@ export type NoteView = {
   pieces: NotePiece[];
   /** Примітка до тексту пісні: де вона в часі — на доріжках адресатів у смузі (ADR-0022). */
   span: Span | null;
+  /** Примітка до тексту пісні: межі позначки в тексті — те, що виділяє «Змінити область». */
+  ends: TextEnds | null;
   status: "visible" | "hidden" | "lost";
 };
 
@@ -55,19 +57,21 @@ export function resolveNotes(song: Song, audience: Audience | null, isShown: (li
       // До тексту пісні — і в часі (ADR-0022).
       const place = placeNote(song, note as TextNote, lines);
       const pieces = (place?.pieces ?? []).map((p): NotePiece => ({ ...p, ...laneOfText(song, p.tl) }));
-      const first = pieces[0];
-      const at = first ? { line: first.line, from: first.from, to: first.to } : null;
-      const lane = first?.lane ?? "words";
+      // Картка — над рядком позначки, де вона починається (`NOTE-51`): показ підсвічує й сусідній рядок тексту,
+      // але картка, місце й схованість — за самою позначкою; без шматка там — перші слова.
+      const head = pieces.find((p) => p.tl === place?.ends?.a.line) ?? pieces.find((p) => p.lane === "words") ?? pieces[0];
+      const at = head ? { line: head.line, from: head.from, to: head.to } : null;
+      const lane = head?.lane ?? "words";
       const line = at?.line ?? Math.max(owner, 0);
       const status = !at ? "lost" : isShown(line, lane) ? "visible" : "hidden";
-      return [{ note, lane, holder, line, at, pieces, span: place?.span ?? null, status }];
+      return [{ note, lane, holder, line, at, pieces, span: place?.span ?? null, ends: place?.ends ?? null, status }];
     }
     const found = resolveRange(song, lines, owner, note, isTimeRange(note) ? undefined : slot);
     const lane = found?.lane ?? slot;
     const at = found && { line: found.line, from: found.from, to: found.to };
     const line = at?.line ?? Math.max(owner, 0);
     const status = !at ? "lost" : isShown(line, lane) ? "visible" : "hidden";
-    return [{ note, lane, holder, line, at, pieces: [], span: null, status }];
+    return [{ note, lane, holder, line, at, pieces: [], span: null, ends: null, status }];
   });
 }
 

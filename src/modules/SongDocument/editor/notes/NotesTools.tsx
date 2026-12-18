@@ -202,9 +202,10 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
     if (isTimeRange(n.note)) return;
     const sel = window.getSelection();
     const tl = n.at ? textOfLane(song, n.at.line, n.lane) : -1;
-    // Крізь рядки — від першого шматка до останнього.
-    const first = n.pieces[0] ?? (n.at && { tl, from: n.at.from });
-    const last = n.pieces[n.pieces.length - 1] ?? (n.at && { tl, to: n.at.to });
+    // Межі самої позначки (крізь рядки — від першого символу до останнього), а не шматки показу:
+    // показ обрізає й сусідній рядок тексту (`NOTE-51`), а виділяти треба те, що позначено.
+    const first = n.ends ? { tl: n.ends.a.line, from: n.ends.a.offset } : (n.pieces[0] ?? (n.at && { tl, from: n.at.from }));
+    const last = n.ends ? { tl: n.ends.f.line, to: n.ends.f.offset } : (n.pieces[n.pieces.length - 1] ?? (n.at && { tl, to: n.at.to }));
     const anchor = first && first.tl >= 0 && lanes.toView({ line: first.tl, offset: first.from });
     const focus = last && last.tl >= 0 && lanes.toView({ line: last.tl, offset: last.to });
     if (!sel || !anchor || !focus) return;

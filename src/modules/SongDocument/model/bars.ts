@@ -38,6 +38,33 @@ export const timedSpans = (chords: string): [number, number][] =>
   timedBars(chords, "4/4").map((bar) => [bar.charStart, bar.marked ? bar.tokens[bar.tokens.length - 1].charEnd : bar.charEnd]);
 
 /**
+ * Вузол часу в рядку акордів: доля від початку рядка й символ, що на ній стоїть.
+ */
+export type ChordKnot = { pulse: number; char: number };
+
+/**
+ * Час рядка акордів у символах (ADR-0023): риски й початок і кінець кожного
+ * слота тактів, що займають час. Між сусідніми вузлами і час, і символи
+ * лінійні, тож місце в акордах ↔ доля переводиться точно. За символом — у
+ * порядку тексту; на одній долі може стояти кілька вузлів (кінець слота,
+ * риска, наступний акорд).
+ */
+export function chordKnots(chords: string, timeSignature: string): ChordKnot[] {
+  const out: ChordKnot[] = [];
+  let at = 0;
+  for (const bar of timedBars(chords, timeSignature)) {
+    out.push({ pulse: at, char: bar.charStart });
+    bar.tokens.forEach((tk, i) => {
+      out.push({ pulse: at + i * bar.slotSize, char: tk.charStart });
+      out.push({ pulse: at + (i + 1) * bar.slotSize, char: tk.charEnd });
+    });
+    at += bar.length;
+    out.push({ pulse: at, char: bar.marked ? bar.tokens[bar.tokens.length - 1].charEnd : bar.charEnd });
+  }
+  return out.sort((a, b) => a.char - b.char || a.pulse - b.pulse);
+}
+
+/**
  * Акорд блоком у часі (смуга, Герман 2026-12-18): `from`–`to` — долі від
  * початку рядка, `charFrom`–`charTo` — акорд із крапками, що його тягнуть, у
  * тексті рядка (туди лягають позначки приміток).

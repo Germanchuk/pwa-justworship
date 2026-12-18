@@ -78,3 +78,4 @@
 - [google-sign-in](changes/google-sign-in/proposal.md) — вхід через Google, примусова привʼязка, ім'я з Google замість нікнейма
 - [dynamics-lanes](changes/dynamics-lanes/proposal.md) — динаміка — задуми на доріжках (у проді з 2026-12-09, не архівована)
 - [notes-on-lanes](changes/notes-on-lanes/proposal.md) — доріжки учасників у смузі — примітки на тексті; текст і час, головне — остання правка
+- [note-edges-by-grid](changes/note-edges-by-grid/proposal.md) — межі примітки: є сітка — час, немає — текст; в аркуші крайні рядки обрізані за місцем межі (ADR-0023)
