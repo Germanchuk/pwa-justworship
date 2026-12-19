@@ -18,6 +18,8 @@ import { setPlayMark, usePlayMark } from "../playback/mark";
 import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
+/** Кегль слів в аркуші (`SONG-161`); акорди, структурні примітки й порожні рядки — 16 px. */
+const WORDS_PX = 18;
 
 export function LineElement({ attributes, children, element }: RenderElementProps) {
   const ctx = useEditorCtx();
@@ -51,7 +53,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       style={{
         ...MARGIN_LINE,
         paddingLeft: GUTTER,
-        fontSize: 16,
+        // Слова — крупніші (`SONG-161`, Герман 2026-12-19): з них співають, а акорди й примітки лише читають.
+        fontSize: kind === "words" ? WORDS_PX : 16,
         lineHeight: LINE_EM,
         minHeight: `${LINE_EM}em`,
         boxShadow: RULE,
