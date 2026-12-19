@@ -55,7 +55,7 @@ export function resolveNotes(song: Song, audience: Audience | null, isShown: (li
     if (audience && !canSee(note, audience)) return [];
     if (slot === "words" && !isTimeRange(note)) {
       // До тексту пісні — і в часі (ADR-0022).
-      const place = placeNote(song, note as TextNote, lines);
+      const place = placeNote(song, note as TextNote, lines, isShown);
       const pieces = (place?.pieces ?? []).map((p): NotePiece => ({ ...p, ...laneOfText(song, p.tl) }));
       // Картка — над рядком позначки, де вона починається (`NOTE-51`): показ підсвічує й сусідній рядок тексту,
       // але картка, місце й схованість — за самою позначкою; без шматка там — перші слова.
