@@ -37,7 +37,7 @@
  * Стартує будь-хто, зупиняє будь-хто, слідують усі на пісні в читанні. Без
  * «удвічі швидше» — воно лишається в зміні.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as Tone from "tone";
 import { ChevronsDown, ChevronsRight, Megaphone, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -465,7 +465,10 @@ function inputTracker() {
  * (`SCROLL-25`, `SCROLL-26`). Риску смуги й голку нотного стану малює цей самий
  * цикл — прямо в DOM: React на кожен кадр — надто дорого.
  */
-function useGlide(where: Where, song: Song, songId: string | number | null, run: AutoscrollRun | null, on: boolean, mine: boolean, scroller: Box | undefined, marker: RefObject<HTMLDivElement | null>) {
+/** Що ініціатор бачить, поки гортає (`SCROLL-47`): лінія мітки й підсвітка такту, з якого гурт продовжить. */
+type SteerView = { guide: RefObject<HTMLDivElement | null>; css: RefObject<HTMLStyleElement | null> };
+
+function useGlide(where: Where, song: Song, songId: string | number | null, run: AutoscrollRun | null, on: boolean, mine: boolean, scroller: Box | undefined, marker: RefObject<HTMLDivElement | null>, view: SteerView) {
   useEffect(() => {
     if (!run || !on || songId == null) return;
     let lines = timedLines(song);
@@ -483,6 +486,40 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
     let steer: { read: number; moved: number } | null = null; // ініціатор гортає
     let sent: number | null = null; // коли пішов новий запис ініціатора
     let raf = 0;
+    /**
+     * Ініціатор гортає (`SCROLL-47`): замість голки гурту — мітка, як до
+     * старту, і підсвічений такт під нею; відпустить — гурт продовжить звідти.
+     * `false` — сховати й повернути голку.
+     */
+    const showSteer = (on: boolean) => {
+      const box = scroller?.current ?? null;
+      const guide = view.guide.current;
+      const axis = on ? axisOf(where, box) : null;
+      const track = axis && trackOf(axis, lines);
+      if (guide) {
+        if (axis && track) axis.show(guide, focusAt(track, axis.read()));
+        else guide.style.opacity = "0";
+      }
+      const css = on ? (focusStart(where, box, lines)?.css ?? "") : "";
+      if (view.css.current && view.css.current.textContent !== css) view.css.current.textContent = css;
+      if (on) {
+        if (marker.current) marker.current.style.opacity = "0";
+        staffNeedleOff();
+      }
+    };
+    /**
+     * Звідки гурт продовжить, коли ініціатор відпустив: у смузі й на нотному
+     * стані — з початку такту під міткою (`SCROLL-47`, як і старт, `SCROLL-46`);
+     * в аркуші — з миті під лінією-голкою (`locate`).
+     */
+    const resumeAt = (read: number): { at: number; tick: number } | null => {
+      if (where !== "rows") {
+        const from = focusStart(where, scroller?.current ?? null, lines);
+        const i = from ? lines.findIndex((t) => t.ln >= from.line) : -1;
+        if (from && i >= 0) return { at: i, tick: lines[i].ln === from.line ? from.tick : 0 };
+      }
+      return locate((a, t) => aimOf({ at: a, tick: t, counting: null })?.want ?? null, lines, read);
+    };
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const dt = clock(now);
@@ -500,7 +537,7 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
       } else if (mine && (steer || manual)) {
         if (!steer || Math.abs(read - steer.read) > 0.5) steer = { read, moved: now };
         if (!input.state.holding && now - steer.moved > SETTLE_MS && now - input.state.last > SETTLE_MS) {
-          const at = locate((a, t) => aimOf({ at: a, tick: t, counting: null })?.want ?? null, lines, read);
+          const at = resumeAt(read);
           if (at) autoscrollChannel().start(songId, rebase(run, Date.now(), at.at, at.tick, lines));
           steer = null;
           sent = now;
@@ -516,7 +553,12 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
         }
       }
       wrote = aim.read();
-      aim.paint?.();
+      // Гортаю я — видно, звідки гурт продовжить; поки чекаю свого запису — теж, щоб голка не блимнула на старому місці.
+      if (mine && (steer || sent !== null)) showSteer(true);
+      else {
+        showSteer(false);
+        aim.paint?.();
+      }
     };
     raf = requestAnimationFrame(frame);
     return () => {
@@ -524,8 +566,9 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
       window.clearInterval(refresh);
       input.off();
       staffNeedleOff();
+      showSteer(false);
     };
-  }, [where, song, songId, run, on, mine, scroller, marker]);
+  }, [where, song, songId, run, on, mine, scroller, marker, view]);
 }
 
 /**
@@ -696,7 +739,10 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   useKeepAnchor(song, songId ?? null, run, mine);
 
   const marker = useRef<HTMLDivElement>(null);
-  useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker);
+  const steerGuide = useRef<HTMLDivElement>(null);
+  const steerCss = useRef<HTMLStyleElement>(null);
+  const view = useMemo(() => ({ guide: steerGuide, css: steerCss }), []);
+  useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker, view);
 
   const ln = reading && phase && phase.kind !== "ended" ? phase.ln : null;
   if (!reading) return null;
@@ -706,6 +752,9 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   return (
     <>
       <style>{markCss(where, ln, phase?.kind !== "count-in" || phase.on)}</style>
+      {/* Гортає ініціатор — мітка й такт, з якого гурт продовжить (`SCROLL-47`); ставить їх цикл кадрів. Після стилю руху — щоб перекрити. */}
+      <style ref={steerCss} />
+      <div ref={steerGuide} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: GUIDE, opacity: 0 }} />
       {/* Мить у смузі — тонка риска через усю висоту; ставить її цикл кадрів (`useGlide`). */}
       {where === "strip" && <div ref={marker} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5] w-0.5" style={{ background: "rgb(59 130 246 / 0.7)", opacity: 0 }} />}
       {/* Голка аркуша — та сама лінія, що й мітка, трохи яскравіша (`aimRows`). */}
