@@ -49,6 +49,16 @@ export function timedLines(song: Song): TimedLine[] {
 }
 
 /**
+ * Що це за рядки `timedLines` — головні маркери (Y.Map), по одному на кожен.
+ * Номер рядка після правки вище зсувається, а маркер лишається тим самим (і
+ * в усіх однаковим), тож за ним позиція тримається свого рядка (`reanchor`).
+ */
+export function timedKeys(song: Song): unknown[] {
+  const { timeSignature } = readMeta(song.doc);
+  return layout(song).flatMap((l) => (lineKind(l) === "segment" && lineTicks(l.line, timeSignature) ? [l.line] : []));
+}
+
+/**
  * Чи є в пісні рядки, що звучать, хай і без тактів. Жодного — пісня ще не
  * прийшла, і кінця автоскролу з цього не виводять; є, але без тактів
  * (`SONG-131`), — часу вони не займають, і автоскрол одразу скінчився (`SCROLL-10`).
@@ -142,6 +152,47 @@ export function locate(want: (at: number, tick: number) => number | null, lines:
     return { at, tick: Math.round(hi) };
   }
   return lines.length ? { at: lines.length - 1, tick: 0 } : null;
+}
+
+/** Рядки, що звучать, і їхні маркери — знімок пісні на одну ревізію. */
+export type Timed = { lines: TimedLine[]; keys: unknown[] };
+
+/**
+ * Пісню поправили, поки автоскрол іде (`SCROLL-44`): позиція лишається на тому
+ * самому рядку й тій самій миті в ньому, хоч би що змінилось — довжини рядків,
+ * що вже минули, рядки, вставлені чи видалені вище. Інакше рахунок від
+ * `line` і `startedAt` перескочив би: додали такт у рядок, що минув, — гурт
+ * відкотився б на такт назад. Рядок, на якому позиція, видалили чи лишили без
+ * тактів — позиція на початку наступного, що лишився. Повертає новий запис
+ * (той самий за полями, тож і старі клієнти бачать нову позицію) або `null`,
+ * якщо нічого не змінилось.
+ */
+export function reanchor(run: AutoscrollRun, now: number, was: Timed, is: Timed): AutoscrollRun | null {
+  const m = momentAt(run, now, was.lines);
+  const find = (from: number) => {
+    for (let i = from; i < was.keys.length; i++) {
+      const j = is.keys.indexOf(was.keys[i]);
+      if (j >= 0) return { j, same: i === from };
+    }
+    return null;
+  };
+  if (!m) return null;
+  const hit = find(m.at);
+  if (!hit) return null; // далі нічого не лишилось — кінець рахує ініціатор, як і досі
+  let next: AutoscrollRun;
+  if (m.counting) {
+    // Такт відліку: старт — з того самого рядка, рахунок не чіпаю.
+    next = withEnd({ ...run, line: is.lines[hit.j].ln }, is.lines);
+  } else {
+    const tick = hit.same ? Math.min(m.tick, Math.max(0, is.lines[hit.j].ticks - 1)) : 0;
+    next = rebase(run, now, hit.j, tick, is.lines);
+  }
+  // Позиція за новими рядками й так та сама — лишаю запис, хіба що зсунувся кінець.
+  const now2 = momentAt(run, now, is.lines);
+  const same = now2 && now2.at === hit.j && (m.counting ? !!now2.counting : !now2.counting && Math.abs(now2.tick - (hit.same ? m.tick : 0)) < 1);
+  const endMoved = run.endsAt !== undefined && Math.abs((withEnd(run, is.lines).endsAt ?? 0) - run.endsAt) > tickMs(run);
+  if (same) return endMoved ? withEnd(run, is.lines) : null;
+  return next;
 }
 
 /** Скільки тактів після кінця за рахунком ініціатора решта гурту ще чекає, перш ніж стерти запис сама. */

@@ -1,7 +1,8 @@
 /** Автоскрол на моделі рядків (ADR-0012): позиція за довжинами рядків (з тактів акордів, `SONG-131`), у всіх однакова. */
 import { describe, expect, it } from "vitest";
-import { makePair } from "./harness";
-import { endAt, followerStopAt, hasSegments, LINGER_BARS, locate, momentAt, parseRun, phaseAt, rebase, timedLines, withEnd, type AutoscrollRun } from "../autoscroll/run";
+import { change, makePair } from "./harness";
+import { removeLine, textLines, type Song } from "../model";
+import { endAt, followerStopAt, hasSegments, LINGER_BARS, locate, momentAt, parseRun, phaseAt, reanchor, rebase, timedKeys, timedLines, withEnd, type AutoscrollRun } from "../autoscroll/run";
 import { beatsBetween } from "../autoscroll/click";
 
 /** Рядки: два такти, порожній, структурна примітка, такт, акорди без тактів (часу не мають), такт. */
@@ -188,5 +189,90 @@ describe("автоскрол: метроном", () => {
 
   it("6/8: клацає кожна вісімка", () => {
     expect(beats(run({ bpm: 120, timeSignature: "6/8" }), 0, 2)).toEqual({ beats: [0, 0.5, 1, 1.5], ended: false });
+  });
+});
+
+describe("автоскрол: правка під час руху (SCROLL-44)", () => {
+  const snap = (s: Song) => ({ lines: timedLines(s), keys: timedKeys(s) });
+  /** Рядок слів, на якому позиція, — за текстом, а не за номером: номер після правки вище зсувається. */
+  const wordsAt = (s: Song, r: AutoscrollRun, sec: number) => {
+    const m = momentAt(r, sec * 1000, timedLines(s));
+    if (!m) return null;
+    const ln = timedLines(s)[m.at].ln;
+    let row = -1;
+    const tls = textLines(s);
+    for (let i = 0; i < tls.length; i++) {
+      row++;
+      if (tls[i].kind === "chords" && tls[i + 1]?.kind === "words") i++;
+      if (row === ln) return { text: tls[i].text, tick: Math.round(m.tick), counting: !!m.counting };
+    }
+    return null;
+  };
+  /** Дописати в рядок тексту `tl` з кінця. */
+  const append = (s: Song, tl: number, text: string) => {
+    const t = textLines(s)[tl];
+    s.text.insert(t.at + 1 + t.text.length, text);
+  };
+
+  it("видалили рядок вище за рядок старту — позиція на тому самому рядку й миті", () => {
+    const s = song();
+    const r = withEnd(run({ line: 3 }), timedLines(s));
+    const was = snap(s);
+    expect(wordsAt(s, r, 6)).toEqual({ text: "Господь", tick: 192, counting: false });
+    change(s, () => removeLine(s, 2)); // порожній рядок перед «/Приспів»
+    expect(wordsAt(s, r, 6)?.text).toBe("Алілуя"); // номер старту тепер чужий
+    const next = reanchor(r, 6000, was, snap(s))!;
+    expect(wordsAt(s, next, 6)).toEqual({ text: "Господь", tick: 192, counting: false });
+  });
+
+  it("додали такт у рядок, що минув, — гурт не відкочується", () => {
+    const s = song();
+    const r = withEnd(run(), timedLines(s));
+    const was = snap(s);
+    change(s, () => append(s, 0, " D |"));
+    expect(wordsAt(s, r, 14)?.text).toBe("Ти святий"); // без переносу відкотився б назад
+    const next = reanchor(r, 14000, was, snap(s))!;
+    expect(wordsAt(s, next, 14)).toEqual({ text: "Господь", tick: 192, counting: false });
+    expect(next.endsAt).toBe(r.endsAt); // решта пісні та сама — і кінець той самий
+  });
+
+  it("правка попереду позиції — позиція та сама, зсувається лише кінець", () => {
+    const s = song();
+    const r = withEnd(run(), timedLines(s));
+    const was = snap(s);
+    change(s, () => append(s, 8, " C |")); // такт в останній рядок
+    const next = reanchor(r, 14000, was, snap(s))!;
+    expect(next).toEqual({ ...r, endsAt: r.endsAt! + 4000 });
+    expect(reanchor(run(), 14000, was, snap(s))).toBeNull(); // запис без кінця — і писати нічого
+  });
+
+  it("рядок позиції лишився без тактів — позиція на початку наступного", () => {
+    const s = song();
+    const r = withEnd(run(), timedLines(s));
+    const was = snap(s);
+    const t = textLines(s)[4]; // «| Am |»
+    change(s, () => {
+      s.text.delete(t.at + 1, t.text.length);
+      s.text.insert(t.at + 1, "Am");
+    });
+    const next = reanchor(r, 14000, was, snap(s))!;
+    expect(wordsAt(s, next, 14)).toEqual({ text: "Алілуя", tick: 0, counting: false });
+  });
+
+  it("на такт відліку — старт з того самого рядка", () => {
+    const s = song();
+    const r = withEnd(run({ line: 3 }), timedLines(s));
+    const was = snap(s);
+    change(s, () => removeLine(s, 2));
+    const next = reanchor(r, 1000, was, snap(s))!;
+    expect(next.line).toBe(2);
+    expect(next.startedAt).toBe(r.startedAt);
+    expect(wordsAt(s, next, 1)).toEqual({ text: "Господь", tick: 0, counting: true });
+  });
+
+  it("нічого не змінилось — запису не пишу", () => {
+    const s = song();
+    const r = withEnd(run(), timedLines(s));
+    expect(reanchor(r, 14000, snap(s), snap(s))).toBeNull();
   });
 });

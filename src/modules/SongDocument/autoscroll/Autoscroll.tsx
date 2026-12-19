@@ -18,8 +18,14 @@
  *            смузі мить (тонка синя риска) тримається на чверті видимої
  *            ширини — зліва видно, що щойно пройшло; на нотному стані такт
  *            миті стоїть під зоною «де ми», по ньому йде голка
- *   рядок:   вертикально — кружечок перед рядком; смуга — підсвічені такти
- *            рядка на таймлайні; нотний стан — підсвічені такти рядка
+ *   голка:   аркуш — та сама лінія, що й мітка, проходить рядок згори донизу
+ *            за його час; смуга — синя риска на чверті ширини; нотний стан —
+ *            голка в такті під «де ми»
+ *   рядок:   аркуш — увесь рядок пісні (акорди, картки, слова) блідим тлом;
+ *            смуга — підсвічені такти рядка на таймлайні; нотний стан —
+ *            ледь підсвічені такти рядка
+ *   правка:  пісню поправили, поки йде, — позиція тримається свого рядка
+ *            (`reanchor`): переносить ініціатор
  *   мітка:   поки не йде — бліда лінія через увесь екран: рядок під нею —
  *            той, з якого стартує (`SCROLL-1`); на краях пісні вона
  *            з'їжджає, тож досяжний кожен рядок (`focus.ts`)
@@ -31,7 +37,7 @@
  * Стартує будь-хто, зупиняє будь-хто, слідують усі на пісні в читанні. Без
  * «удвічі швидше» — воно лишається в зміні.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as Tone from "tone";
 import { ChevronsDown, ChevronsRight, Megaphone, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +50,7 @@ import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefault
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { routeFor } from "#modules/Band/audio/hostView";
 import { useAudioHostStatus } from "#modules/Band/audio/useBandAudio";
-import { readMeta, type Song } from "../model";
+import { layout, readMeta, type Song } from "../model";
 import { STRIP_GUTTER } from "../editor/strip/Strip";
 import { frameClock } from "../editor/playback/follow";
 import { lanePlayer } from "../playback/player";
@@ -53,7 +59,7 @@ import { focusAt, scrollFor, type Track } from "./focus";
 import { clickAlong } from "./click";
 import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
 import { needleLeft } from "../editor/staff/shared";
-import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, rebase, timedLines, withEnd, barMs, type AutoscrollRun, type Moment, type Phase, type TimedLine } from "./run";
+import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, reanchor, rebase, timedKeys, timedLines, withEnd, barMs, type AutoscrollRun, type Moment, type Phase, type Timed, type TimedLine } from "./run";
 
 /**
  * Де пісня: рядки згори вниз (вертикальний редактор), смуга вбік
@@ -63,7 +69,6 @@ export type Where = "rows" | "strip" | "staff";
 type Box = RefObject<HTMLElement | null>;
 
 const ROWS = "[data-song-editor] .song-row[data-line]";
-const BLUE = "rgb(59 130 246)";
 
 /**
  * Перша доля — трохи після тапу: аудіо встигає прокинутись (`Tone.start`), і
@@ -117,13 +122,34 @@ type Axis = {
   max: number;
   /** Місце мітки — px від початку видимої області: центр екрана, чверть ширини смуги, низ зони «де ми». */
   spot: number;
-  /** Де рядок `ln` на осі, px від початку вмісту: вертикально — центр, у смузі — початок тактів, на нотному стані — верх першого такту. */
+  /** Де рядок `ln` на осі, px від початку вмісту: вертикально — верх, у смузі — початок тактів, на нотному стані — верх першого такту. */
   pos: (ln: number) => number | null;
+  /** Де мітка стоїть на останньому рядку, коли далі гортати нікуди: вертикально — низ рядка; немає — там само, де `pos`. */
+  end?: (ln: number) => number | null;
   /** Рядок під точкою `c` вмісту. */
   lineAt: (c: number) => number | null;
   /** Поставити лінію мітки на точку `c` вмісту (`SCROLL-1`). */
   show: (el: HTMLElement, c: number) => void;
 };
+
+/**
+ * Рядок пісні в аркуші — від верху першого рядка тексту до низу останнього:
+ * акорди, картки приміток над словами, слова (ADR-0013). Усі вони несуть той
+ * самий `data-line`, тож рядок — це їх усі разом, а не перший. px від початку
+ * вмісту; `null` — рядка не видно.
+ */
+function rowSpan(ln: number): { top: number; bottom: number } | null {
+  const els = document.querySelectorAll<HTMLElement>(`[data-song-editor] .song-row[data-line="${ln}"]`);
+  if (!els.length) return null;
+  let top = Infinity;
+  let bottom = -Infinity;
+  els.forEach((el) => {
+    const r = el.getBoundingClientRect();
+    top = Math.min(top, r.top);
+    bottom = Math.max(bottom, r.bottom);
+  });
+  return { top: top + window.scrollY, bottom: bottom + window.scrollY };
+}
 
 function rowsAxis(): Axis {
   const height = window.innerHeight;
@@ -132,9 +158,14 @@ function rowsAxis(): Axis {
     write: (v) => window.scrollTo(0, v),
     max: document.documentElement.scrollHeight - height,
     spot: height / 2,
+    // Мітка заходить у рядок на піксель: на самій межі вона читалась би як попередній.
     pos: (ln) => {
-      const r = document.querySelector<HTMLElement>(`[data-song-editor] .song-row[data-line="${ln}"]`)?.getBoundingClientRect();
-      return r ? r.top + window.scrollY + r.height / 2 : null;
+      const r = rowSpan(ln);
+      return r && r.top + 1;
+    },
+    end: (ln) => {
+      const r = rowSpan(ln);
+      return r && r.bottom - 1;
     },
     lineAt: (c) => {
       const y = c - window.scrollY;
@@ -212,7 +243,7 @@ const axisOf = (where: Where, box: HTMLElement | null): Axis | null => (where ==
 function trackOf(axis: Axis, lines: TimedLine[]): Track | null {
   if (!lines.length) return null;
   const first = axis.pos(lines[0].ln);
-  const last = axis.pos(lines[lines.length - 1].ln);
+  const last = (axis.end ?? axis.pos)(lines[lines.length - 1].ln);
   return first === null || last === null ? null : { max: axis.max, spot: axis.spot, first, last };
 }
 
@@ -229,11 +260,14 @@ function focusLine(where: Where, box: HTMLElement | null, lines: TimedLine[]): n
 
 /**
  * Рівний рух миті екран повторює точно, без запізнення; стрибок цілі (старт,
- * повернення після погляду вбік, зміна розмітки) — наздоганяє за `LAG_S`
- * (стала згасання). Більший за `JUMP_PX` крок цілі за кадр — це стрибок.
+ * повернення після погляду вбік, зміна розмітки, голка аркуша через
+ * структурну примітку) — наздоганяє за `LAG_S` (стала згасання). Крок цілі,
+ * швидший за `JUMP_PX_S`, — це стрибок: рівний рух — десятки, щонайбільше
+ * сотня-дві px за секунду (смуга), а стрибок — увесь за один кадр. За
+ * швидкістю, а не кроком: на кадрі, що загаявся, рівний крок більший.
  */
 const LAG_S = 0.35;
-const JUMP_PX = 60;
+const JUMP_PX_S = 500;
 /** Де в смузі стоїть мить — частка видимої ширини пісні: зліва видно, що щойно пройшло (Герман 2026-12-09). */
 const AT = 0.25;
 
@@ -262,16 +296,27 @@ function xInLine(cell: HTMLElement, tick: number, ticks: number): number {
 type Aim = { want: number; read: () => number; write: (v: number) => void; paint?: () => void };
 type AimOf = (m: Moment) => Aim | null;
 
-/** Мить стоїть там, де стояла б мітка (`focus.ts`): посередині пісні — на своєму місці, на краях — з'їжджає. */
-function aimRows(lines: TimedLine[], m: Moment): Aim | null {
+/**
+ * Голка аркуша — та сама лінія, що й мітка (`SCROLL-1`), лише тепер вона —
+ * мить автоскролу (`SCROLL-45`): за час рядка проходить його згори донизу,
+ * тож лінія завжди лежить на рядку, що звучить, і цей рядок підсвічений. Мить
+ * стоїть там, де стояла б мітка (`focus.ts`): посередині пісні — на своєму
+ * місці, на краях — з'їжджає. Структурну примітку й порожній рядок між
+ * рядками голка перескакує, екран доганяє плавно (`JUMP_PX_S`).
+ */
+function aimRows(lines: TimedLine[], marker: HTMLElement | null, m: Moment): Aim | null {
   const axis = rowsAxis();
   const track = trackOf(axis, lines);
-  const a = axis.pos(lines[m.at].ln);
-  if (!track || a === null) return null;
-  // Між центром цього рядка й наступного — рівно за час рядка: пісня тече, а не стрибає.
-  const b = (lines[m.at + 1] && axis.pos(lines[m.at + 1].ln)) ?? a;
-  const y = a + (b - a) * (m.tick / lines[m.at].ticks);
-  return { want: scrollFor(track, y), read: axis.read, write: axis.write };
+  const r = rowSpan(lines[m.at].ln);
+  if (!track || !r) return null;
+  const a = r.top + 1;
+  const y = a + (r.bottom - 1 - a) * (m.tick / lines[m.at].ticks);
+  return {
+    want: scrollFor(track, y),
+    read: axis.read,
+    write: axis.write,
+    paint: () => marker && axis.show(marker, y),
+  };
 }
 
 function aimStrip(box: HTMLElement | null, marker: HTMLElement | null, lines: TimedLine[], m: Moment): Aim | null {
@@ -398,7 +443,7 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
     const input = inputTracker();
     const aimOf: AimOf = (m) => {
       const box = scroller?.current ?? null;
-      return where === "rows" ? aimRows(lines, m) : where === "strip" ? aimStrip(box, marker.current, lines, m) : aimStaff(box, lines, m);
+      return where === "rows" ? aimRows(lines, marker.current, m) : where === "strip" ? aimStrip(box, marker.current, lines, m) : aimStaff(box, lines, m);
     };
     let pos: number | null = null; // де екран, з дробом: браузер округлює, і малі кроки губились би
     let wrote: number | null = null; // що браузер показав після мого запису (з округленням і межами)
@@ -434,7 +479,7 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
         if (glance !== null && glance !== m.at) glance = null;
         if (glance !== null) pos = read;
         else {
-          const from = (pos ?? read) + (Math.abs(d) < JUMP_PX ? d : 0);
+          const from = (pos ?? read) + (Math.abs(d) < Math.max(2, JUMP_PX_S * dt) ? d : 0);
           pos = from + (aim.want - from) * (1 - Math.exp(-dt / LAG_S));
           aim.write(pos);
         }
@@ -458,8 +503,9 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
  */
 function markCss(where: Where, ln: number, on: boolean) {
   const alpha = on ? 1 : 0.15;
-  if (where === "rows")
-    return `[data-song-editor] .song-row[data-line="${ln}"]::before { content: ""; position: absolute; left: 4px; top: 10px; width: 9px; height: 9px; border-radius: 9999px; background: ${BLUE}; opacity: ${alpha}; pointer-events: none; z-index: 2; }`;
+  // Аркуш — увесь рядок пісні (акорди, картки, слова) блідим тлом, як такти рядка в смузі: по ньому йде голка.
+  // Саме колір тла: лінія поля — фоновим зображенням рядка, її не чіпаю.
+  if (where === "rows") return `[data-song-editor] .song-row[data-line="${ln}"] { background-color: rgb(59 130 246 / ${0.1 * alpha}); }`;
   // Нотний стан — ледь-ледь (Герман 2026-12-18: «значно менш нав'язливо»): головне там — голка.
   if (where === "staff")
     return `[data-staff-bar^="${ln}:"]::before { content: ""; position: absolute; inset: 0; background: rgb(59 130 246 / ${0.05 * alpha}); box-shadow: inset 2px 0 0 rgb(59 130 246 / ${0.35 * alpha}); pointer-events: none; }`;
@@ -476,6 +522,59 @@ const EDGE = {
 };
 
 const GUIDE = "rgb(59 130 246 / 0.45)";
+const NEEDLE = "rgb(59 130 246 / 0.7)";
+
+/**
+ * Рядки, що звучать, — свіжі на кожну правку пісні: `Song` той самий обʼєкт і
+ * після правки, тож `useMemo` за ним віддавав би рядки з моменту відкриття, і
+ * мітка після правки стояла б не там, звідки стартує автоскрол.
+ */
+function useTimedLines(song: Song): TimedLine[] {
+  // `timedLines` щоразу дає новий масив — тримаю той самий, доки не змінилась ревізія (`layout` запам'ятований на неї).
+  const cache = useRef<{ key: unknown; lines: TimedLine[] } | null>(null);
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      song.doc.on("afterTransaction", fn);
+      return () => song.doc.off("afterTransaction", fn);
+    },
+    [song],
+  );
+  return useSyncExternalStore(subscribe, () => {
+    const key = layout(song);
+    if (cache.current?.key !== key) cache.current = { key, lines: timedLines(song) };
+    return cache.current.lines;
+  });
+}
+
+/**
+ * Пісню поправили, поки автоскрол іде (`SCROLL-44`): ініціатор переносить
+ * запис так, щоб позиція лишилась на тому самому рядку й миті (`reanchor`) —
+ * інакше додали такт у рядок, що минув, і гурт відкотився б на такт назад;
+ * вставили рядок вище — перескочив би на сусідній. Пише лише ініціатор, де б
+ * він не був на пісні (і в правці теж): записів має бути один. Слухаю саму
+ * транзакцію: на моєму екрані стрибка немає зовсім, у решти — до приходу
+ * нового запису.
+ */
+function useKeepAnchor(song: Song, songId: string | number | null, run: AutoscrollRun | null, mine: boolean) {
+  useEffect(() => {
+    if (!run || !mine || songId == null) return;
+    const snap = (): Timed => ({ lines: timedLines(song), keys: timedKeys(song) });
+    let was = snap();
+    // Свій новий запис React принесе лише з наступним рендером, а правка тягне за собою ще транзакції
+    // (лікування слотів) — тож далі рахую від щойно записаного, а не від `run`, інакше переніс би вдруге.
+    let cur = run;
+    const onChange = () => {
+      const is = snap();
+      const next = reanchor(cur, Date.now(), was, is);
+      was = is;
+      if (!next) return;
+      cur = next;
+      autoscrollChannel().start(songId, next);
+    };
+    song.doc.on("afterTransaction", onChange);
+    return () => song.doc.off("afterTransaction", onChange);
+  }, [song, songId, run, mine]);
+}
 
 /**
  * Лінія мітки (`SCROLL-1`, Герман 2026-12-18: «завжди бачити, з якого рядка
@@ -532,7 +631,7 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
   const reading = useSongMode() === "read";
   const mine = run?.device === DEVICE_ID;
   const ended = phase?.kind === "ended";
-  const lines = useMemo(() => timedLines(song), [song]);
+  const lines = useTimedLines(song);
   const playing = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState) !== "idle";
 
   // Кінець пісні: запис стирає той, хто стартував, — за своїм рахунком. Решта —
@@ -554,6 +653,8 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
     return clickAlong(run, () => timedLines(song), { parts: () => partEntries(song), on: cuesFlag.read });
   }, [run, reading, mine, song]);
 
+  useKeepAnchor(song, songId ?? null, run, mine);
+
   const marker = useRef<HTMLDivElement>(null);
   useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker);
 
@@ -567,6 +668,8 @@ export function AutoscrollFollow({ song, where, scroller }: { song: Song; where:
       <style>{markCss(where, ln, phase?.kind !== "count-in" || phase.on)}</style>
       {/* Мить у смузі — тонка риска через усю висоту; ставить її цикл кадрів (`useGlide`). */}
       {where === "strip" && <div ref={marker} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5] w-0.5" style={{ background: "rgb(59 130 246 / 0.7)", opacity: 0 }} />}
+      {/* Голка аркуша — та сама лінія, що й мітка, трохи яскравіша (`aimRows`). */}
+      {where === "rows" && <div ref={marker} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: NEEDLE, opacity: 0 }} />}
       <div aria-hidden className="pointer-events-none fixed inset-0 z-[60]" style={{ boxShadow: EDGE[mine ? "starter" : "follower"] }} />
     </>
   );
