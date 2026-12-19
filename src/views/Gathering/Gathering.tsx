@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 
 import { formatDate } from "#utils/utils";
+import { bandPath } from "#constants/routes";
 import { DEFAULT_LIST_TITLE } from "#constants/app";
 import { useBand } from "#modules/Band/BandLayout";
 import { SongModeProvider, StaticSongProvider } from "#modules/SingleSong/mode";
@@ -65,16 +67,30 @@ export default function Gathering() {
   // документи служіння: без пам'яті це рахувалось би на кожен ререндер екрана.
   const gathering = useMemo(() => buildGathering(list?.points ?? []), [list]);
 
-  // «Назад» — у нижньому барі (`APP-38`).
+  // Зібранням зараз не користуються: лише вихід для того, хто зайшов
+  // випадково, без шапки, як у пісні (`APP-38`).
+  const back = (
+    <Link
+      to={bandPath.list(band.id, listId!)}
+      className="mb-2 inline-flex items-center gap-1 px-1 text-sm text-muted-foreground"
+    >
+      <ArrowLeftIcon className="size-4" />
+      До списку
+    </Link>
+  );
+
   if (failed) {
     return (
-      <div className="p-4 text-sm text-destructive">
-        Не вдалося завантажити служіння. Спробуй ще раз.
-      </div>
+      <>
+        {back}
+        <div className="p-4 text-sm text-destructive">
+          Не вдалося завантажити служіння. Спробуй ще раз.
+        </div>
+      </>
     );
   }
 
-  if (!list) return null;
+  if (!list) return back;
 
   return (
     // Режим форсуємо: у зібранні пісні в адресі немає, а від режиму залежить,
@@ -83,6 +99,7 @@ export default function Gathering() {
       {/* Знімок, а не живий документ: налаштування показані й діють, але не
           редагуються, а шапка пісні закріплена (див. `mode.tsx`). */}
       <StaticSongProvider>
+        {back}
         <div className="mb-3 rounded-xl border border-border bg-background/60 px-3 py-2 shadow-xs">
           <div className="text-base font-semibold leading-tight">{formatDate(list.date)}</div>
           <div className="text-sm text-muted-foreground">

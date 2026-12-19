@@ -1,8 +1,10 @@
 import { useMemo } from "react";
-import { Navigate, Outlet, useMatch } from "react-router-dom";
+import { Link, Navigate, Outlet, matchPath, useLocation, useMatch } from "react-router-dom";
 import { useSelector } from "react-redux";
+import { ChevronLeftIcon } from "@heroicons/react/24/outline";
 
-import { Routes } from "#constants/routes";
+import { Routes, bandPath } from "#constants/routes";
+import { songScreen } from "#layout/BottomBar/path";
 import { BandRoomBridge } from "./room/BandRoomBridge";
 
 export type Band = {
@@ -15,8 +17,8 @@ export type Band = {
  * чужий (або ще не завантажений) гурт дає `null`.
  *
  * НАВІЩО НЕ КОНТЕКСТ: нижній бар (`BottomBar`) фізично живе ВИЩЕ
- * band-роутів і жодного контексту з `BandLayout` не бачить, а гурт у шляху
- * показує. Виведення з URL працює однаково в обох місцях.
+ * band-роутів і жодного контексту з `BandLayout` не бачить, а поточний гурт
+ * в аркуші гуртів позначає. Виведення з URL працює однаково в обох місцях.
  */
 export const useBandOrNull = (): Band | null => {
   const bandId = useUrlBandId();
@@ -80,7 +82,35 @@ export default function BandLayout() {
   return (
     <>
       <BandRoomBridge bandId={band.id} />
+      <BandHeading band={band} />
       <Outlet />
     </>
+  );
+}
+
+/**
+ * Де ти зараз (`BAND-38`): на сторінці гурту — його назва заголовком, на
+ * інших його екранах — «‹ Назва гурту» згори, тап — на сторінку гурту. Пісня
+ * має свою шапку, а зібрання — своє «До списку», тож там рядка немає.
+ */
+function BandHeading({ band }: { band: Band }) {
+  const { pathname } = useLocation();
+  const atBandPage = useMatch(Routes.Band);
+
+  if (songScreen(pathname) || matchPath(Routes.Gathering, pathname)) return null;
+
+  if (atBandPage) {
+    return <h1 className="mb-3 px-1 text-2xl font-bold tracking-tight">{band.name}</h1>;
+  }
+  return (
+    <div className="mb-2">
+      <Link
+        to={bandPath.home(band.id)}
+        className="inline-flex max-w-full items-center gap-1 px-1 text-sm text-muted-foreground"
+      >
+        <ChevronLeftIcon className="size-4 shrink-0" />
+        <span className="truncate">{band.name}</span>
+      </Link>
+    </div>
   );
 }

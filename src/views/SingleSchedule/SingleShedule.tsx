@@ -35,11 +35,10 @@ import {
   toApi,
   type ListPoint,
 } from "#models/listPoint";
-import { formatDate, shortDate } from "#utils/utils";
+import { formatDate } from "#utils/utils";
 import DeleteSchedule from "./DeleteSchedule/DeleteSchedule";
 import {addNotificationWithTimeout} from "#layout/slices/notificationsSlice";
 import {useDispatch} from "react-redux";
-import {ToPageBar} from "#layout/PageBar/ToPageBar";
 import { Button } from "@/components/ui/button";
 
 const EMPTY_SHEDULE = {
@@ -303,9 +302,6 @@ export default function SingleShedule() {
 
   return (
     <>
-      {/* Підпис списку в шляху бару — коротка дата (`APP-33`). */}
-      <ToPageBar>{shortDate(shedule.date)}</ToPageBar>
-
       <div className={headerCardClass(dateMissing)} ref={dateRef}>
         {isEditing ? (
           <>

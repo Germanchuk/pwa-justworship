@@ -14,7 +14,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { BookOpen, ChevronDown, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { barSpot } from "#layout/BottomBar/path";
+import { songScreen } from "#layout/BottomBar/path";
 import { useSetSongMode, useSongMode, type SongMode } from "#modules/SingleSong/mode";
 import { useConnectionIndicator } from "#modules/SingleSong/components/ConnectionStatus/useConnectionIndicator";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
@@ -133,7 +133,7 @@ export function ModeToggle() {
 export function BackButton() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const fallback = barSpot(pathname).back;
+  const fallback = songScreen(pathname)?.back;
   return (
     <button
       type="button"

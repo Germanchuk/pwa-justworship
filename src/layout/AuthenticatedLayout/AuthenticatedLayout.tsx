@@ -32,20 +32,18 @@ export default function AuthenticatedLayout({ children }) {
     });
   }, []);
 
-  if (!user) {
-    return <div>Loading...</div>;
-  }
-
+  // Бар не чекає на користувача (`APP-33`): вкладки знають своє з адреси,
+  // тож стоять уже тоді, коли сторінка ще чекає на `/users/me`.
   return (
     <>
       <ErrorBoundary FallbackComponent={ErrorBoundaryFallback} resetKeys={[location.pathname]}>
         <Container>
-          {children}
+          {user ? children : <div>Loading...</div>}
         </Container>
       </ErrorBoundary>
       {/*<HardReloadButton />*/}
       <BottomBar />
-      <GoogleLinkGate />
+      {user && <GoogleLinkGate />}
     </>
   );
 }
