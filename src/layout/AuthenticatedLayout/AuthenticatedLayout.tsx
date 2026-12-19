@@ -4,7 +4,8 @@ import { useDispatch, useSelector } from "react-redux";
 import { setUser } from "#modules/AuthenticatedUser/userSlice";
 import {ErrorBoundary} from "react-error-boundary";
 import { ErrorBoundaryFallback } from "#components";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Routes } from "#constants/routes";
 import BottomBar from "../BottomBar/BottomBar";
 import HardReloadButton from "../HardReloadButton/HardReloadButton";
 import {Container} from "#components";
@@ -14,6 +15,7 @@ export default function AuthenticatedLayout({ children }) {
   const dispatch = useDispatch();
   const user = useSelector((state: any) => state.user);
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     fetchAPI("/users/me", {
@@ -21,6 +23,12 @@ export default function AuthenticatedLayout({ children }) {
     })
     .then((data) => {
       dispatch(setUser(data));
+    })
+    .catch((error) => {
+      // Сервер не визнав вхід: акаунт видалено, заблоковано чи злито. Без цього
+      // екран навіки лишався на «Loading...», а з іконки на iPhone до входу не
+      // дістатись (`ACC-12`). 401 приходить лише онлайн — офлайн відповідає кеш.
+      if (error?.status === 401) navigate(Routes.Login, { replace: true });
     });
   }, []);
 

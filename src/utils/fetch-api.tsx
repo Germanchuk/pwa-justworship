@@ -51,13 +51,15 @@ export async function fetchAPI(
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error.message);
+      throw Object.assign(new Error(error.error.message), { status: response.status });
     }
 
     return await response.json();
 
   } catch (error) {
-    throw new Error(error);
+    // Текст помилки — як був; `status` — щоб відрізнити «сервер не визнав
+    // вхід» (401, `ACC-12`) від решти. У мережевої помилки статусу немає.
+    throw Object.assign(new Error(error), { status: error?.status });
   } finally {
     // Гасить лише той запит, що індикатор вмикав: фоновий не має знімати
     // чужий індикатор.
