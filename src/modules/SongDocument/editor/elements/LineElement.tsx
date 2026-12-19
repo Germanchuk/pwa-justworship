@@ -15,7 +15,7 @@ import { useEditorCtx, useModelLine } from "../context";
 import { DynamicsZone } from "../dynamics/DynamicsZone";
 import { NoteCard } from "../notes/NoteCard";
 import { setPlayMark, usePlayMark } from "../playback/mark";
-import { GUTTER, MARGIN_LINE } from "./gutter";
+import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
 
@@ -52,8 +52,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
         ...MARGIN_LINE,
         paddingLeft: GUTTER,
         fontSize: 16,
-        lineHeight: 1.6,
-        minHeight: "1.6em",
+        lineHeight: LINE_EM,
+        minHeight: `${LINE_EM}em`,
         boxShadow: RULE,
         // Акорди — бліді; такти, що займають час, яскравішають декорацією (`Leaf`, `timed`).
         color: chords ? chordInk(false, transposed) : "#1e3a8a",
@@ -77,7 +77,9 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       {cards.map((c) => (
         <NoteCard key={c.note.id} view={c} />
       ))}
-      <div className="relative">
+      {/* Підсвітка позначки — на всю висоту рядка (`Leaf`); що вилазить за рядок, обрізаємо: на сусідові,
+          зокрема картці примітки над ним, лягла б другим шаром. Лише по вертикалі — довжина рядка стоїть зліва. */}
+      <div className="relative" style={{ overflowY: "clip" }}>
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
       </div>
@@ -100,7 +102,7 @@ function LineLength({ line, timeSignature }: { line: Line; timeSignature: string
       aria-label={label}
       title={label}
       className={`absolute top-0 z-[1] flex select-none items-center justify-end whitespace-nowrap font-sans text-[11px] font-bold leading-none tracking-tight ${length ? "text-stone-600" : "text-stone-300"}`}
-      style={{ right: "100%", marginRight: 4, height: "1.6em" }}
+      style={{ right: "100%", marginRight: 4, height: `${LINE_EM}em` }}
     >
       {lengthShort(length, timeSignature)}
     </span>

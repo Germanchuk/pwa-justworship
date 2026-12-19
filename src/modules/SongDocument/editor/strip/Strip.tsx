@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { transposeChordTextForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
-import { highlightBg, isStrike, STRIKE_INK } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
+import { isStrike, STRIKE_INK, textMarkBg } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import {
   allLanes,
   barSizes,
@@ -444,7 +444,7 @@ const ChordsCell = memo(function ChordsCell(p: ChordsCellProps) {
           const left = xOf(b.from * ticks);
           const on = marks.filter((n) => !isTimeRange(n.note) && n.at!.from < b.charTo && n.at!.to > b.charFrom);
           const colors = on.map((n) => n.note.color);
-          const fills = colors.filter((c) => !isStrike(c)).map(highlightBg);
+          const fills = colors.filter((c) => !isStrike(c)).map(textMarkBg);
           const name = own.transposed ? transposeChordTextForCapo(b.name, songKey as SongKeyValue, capo) : b.name;
           return (
             <span
@@ -847,7 +847,7 @@ function Marked({ text, marks, chords }: { text: string; marks: readonly NoteVie
         const to = cuts[i + 1];
         const on = marks.filter((n) => n.at!.from < to && n.at!.to > from);
         const colors = on.map((n) => n.note.color);
-        const fills = colors.filter((c) => !isStrike(c)).map(highlightBg);
+        const fills = colors.filter((c) => !isStrike(c)).map(textMarkBg);
         const style: CSSProperties = {};
         if (chords && runs.some((r) => r.timed && r.from <= from && to <= r.to)) style.color = chordInk(true, chords.transposed);
         if (fills.length) style.background = fills.map((c) => `linear-gradient(${c}, ${c})`).join(", ");

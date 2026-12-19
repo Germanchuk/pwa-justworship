@@ -39,6 +39,9 @@ const resolveHex = (color: string): string =>
   isStrike(color) ? STRIKE_INK : color;
 
 const HIGHLIGHT_ALPHA = 0.32;
+// Підсвітка самого тексту пісні (аркуш і смуга, `NOTE-11`): блідіша за плитки
+// палітри й задуми — текст під нею має читатися як звичайний.
+const TEXT_MARK_ALPHA = 0.18;
 // Позначка, обрана тапом (`NOTE-36`): помітно густіша за звичайну, щоб серед
 // сусідніх і накладених позначок було видно, яку саме зараз керуємо.
 const SELECTED_ALPHA = 0.6;
@@ -64,6 +67,9 @@ export const hexToRgba = (hex: string, alpha: number): string => {
 
 export const highlightBg = (hex: string): string =>
   hexToRgba(hex, HIGHLIGHT_ALPHA);
+
+export const textMarkBg = (hex: string): string =>
+  hexToRgba(hex, TEXT_MARK_ALPHA);
 
 export const selectedBg = (hex: string): string =>
   hexToRgba(hex, isStrike(hex) ? CARD_BG_ALPHA : SELECTED_ALPHA);
