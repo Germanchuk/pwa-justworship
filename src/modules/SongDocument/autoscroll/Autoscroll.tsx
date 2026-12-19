@@ -262,12 +262,47 @@ function staffAxis(box: HTMLElement): Axis {
 
 const axisOf = (where: Where, box: HTMLElement | null): Axis | null => (where === "rows" ? rowsAxis() : !box ? null : where === "strip" ? stripAxis(box) : staffAxis(box));
 
-/** Межі мітки на осі: від першого рядка, що звучить, до останнього (`focus.ts`). */
+/**
+ * Межі мітки на осі: від першого рядка, що звучить, до останнього (`focus.ts`)
+ * — з тих, що намальовані. Зі схованими акордами рядків лише з акордами
+ * (вступ, програш) в аркуші немає зовсім; до 2.30.0 тоді, якщо пісня ними
+ * починалась, мітки не було, екран за автоскролом не їхав, а кнопка не
+ * стартувала (репетиція 2026-12-19).
+ */
 function trackOf(axis: Axis, lines: TimedLine[]): Track | null {
-  if (!lines.length) return null;
-  const first = axis.pos(lines[0].ln);
-  const last = (axis.end ?? axis.pos)(lines[lines.length - 1].ln);
+  let first: number | null = null;
+  for (let i = 0; i < lines.length && first === null; i++) first = axis.pos(lines[i].ln);
+  let last: number | null = null;
+  for (let i = lines.length - 1; i >= 0 && last === null; i--) last = (axis.end ?? axis.pos)(lines[i].ln);
   return first === null || last === null ? null : { max: axis.max, spot: axis.spot, first, last };
+}
+
+/**
+ * Де в аркуші рядок `lines[at]`, навіть якщо його не намальовано (сховані
+ * акорди — рядка лише з акордами немає): сховані рядки поспіль ділять між
+ * собою проміжок між сусідніми видимими за своєю довжиною. Проміжку немає —
+ * голка чекає на межі, поки звучить схований рядок, і рушає з наступним.
+ */
+function rowSpanAt(lines: TimedLine[], at: number): { top: number; bottom: number } | null {
+  const own = rowSpan(lines[at].ln);
+  if (own) return own;
+  let p = at - 1;
+  let prev: { top: number; bottom: number } | null = null;
+  for (; p >= 0 && !(prev = rowSpan(lines[p].ln)); p--);
+  let n = at + 1;
+  let next: { top: number; bottom: number } | null = null;
+  for (; n < lines.length && !(next = rowSpan(lines[n].ln)); n++);
+  if (!prev && !next) return null;
+  const top = prev ? prev.bottom : next!.top;
+  const bottom = next ? Math.max(top, next.top) : top;
+  let before = 0;
+  let all = 0;
+  for (let i = p + 1; i < n; i++) {
+    if (i < at) before += lines[i].ticks;
+    all += lines[i].ticks;
+  }
+  const h = bottom - top;
+  return { top: top + (h * before) / all, bottom: top + (h * (before + lines[at].ticks)) / all };
 }
 
 /**
@@ -338,10 +373,12 @@ type AimOf = (m: Moment) => Aim | null;
 function aimRows(lines: TimedLine[], marker: HTMLElement | null, m: Moment): Aim | null {
   const axis = rowsAxis();
   const track = trackOf(axis, lines);
-  const r = rowSpan(lines[m.at].ln);
+  const r = rowSpanAt(lines, m.at);
   if (!track || !r) return null;
-  const a = r.top + 1;
-  const y = a + (r.bottom - 1 - a) * (m.tick / lines[m.at].ticks);
+  // Намальований рядок голка проходить, зайшовши в нього на піксель; схований без місця — стоїть на межі.
+  const pad = r.bottom - r.top > 2 ? 1 : 0;
+  const a = r.top + pad;
+  const y = a + (r.bottom - pad - a) * (m.tick / lines[m.at].ticks);
   return {
     want: scrollFor(track, y),
     read: axis.read,
