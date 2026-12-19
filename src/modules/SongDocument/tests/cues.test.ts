@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { makePair } from "./harness";
 import { cueLabel, cuesBetween, nameLeadBeats, partEntries } from "../autoscroll/cues";
-import { timedLines, type AutoscrollRun } from "../autoscroll/run";
+import { startRun, timedLines, type AutoscrollRun } from "../autoscroll/run";
 
 function song() {
   return makePair([
@@ -84,5 +84,20 @@ describe("підказки: коли звучать", () => {
     expect(nameLeadBeats(4)).toBe(8);
     expect(nameLeadBeats(3)).toBe(6);
     expect(nameLeadBeats(2)).toBe(5);
+  });
+});
+
+describe("підказки: старт з такту (SCROLL-46)", () => {
+  it("входи рахуються від початку рядка старту, на такті відліку — мовчать", () => {
+    // Другий такт «Ти святий», тап у 0: рух з 4 с, «Господь» (брідж) — з 8 с, його напис (0 с) випав би на відлік.
+    // «Приспів» — з 12 с, напис за два такти — рівно на початку руху.
+    const r = startRun({ bpm: 60, timeSignature: "4/4", device: "a" }, 1, 384, 0, true, timedLines(song()));
+    const got = cues(r, -10, 9);
+    expect(got).toEqual([
+      [4, "приспів"],
+      [5, 3],
+      [6, 2],
+      [7, 1],
+    ]);
   });
 });

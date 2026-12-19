@@ -59,7 +59,7 @@ import { focusAt, scrollFor, type Track } from "./focus";
 import { clickAlong } from "./click";
 import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
 import { needleLeft } from "../editor/staff/shared";
-import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, reanchor, rebase, timedKeys, timedLines, withEnd, barMs, type AutoscrollRun, type Moment, type Phase, type Timed, type TimedLine } from "./run";
+import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, reanchor, rebase, startRun, timedKeys, timedLines, type AutoscrollRun, type Moment, type Phase, type Timed, type TimedLine } from "./run";
 
 /**
  * Де пісня: рядки згори вниз (вертикальний редактор), смуга вбік
@@ -130,7 +130,15 @@ type Axis = {
   lineAt: (c: number) => number | null;
   /** Поставити лінію мітки на точку `c` вмісту (`SCROLL-1`). */
   show: (el: HTMLElement, c: number) => void;
+  /**
+   * Такт старту під точкою `c` (`SCROLL-46`): тік його початку в рядку `ln` і
+   * CSS, що його підсвічує. Немає — рядок стартує з початку (аркуш).
+   */
+  barAt?: (ln: number, c: number) => { tick: number; css: string } | null;
 };
+
+/** Такт, з якого стартує автоскрол (`SCROLL-46`), — та сама підсвітка, що й такти рядка в русі, лише одним тактом. */
+const START_BAR = "box-shadow: inset 0 0 0 999px rgb(59 130 246 / 0.16), inset 0 -3px 0 rgb(59 130 246 / 0.7);";
 
 /**
  * Рядок пісні в аркуші — від верху першого рядка тексту до низу останнього:
@@ -199,6 +207,15 @@ function stripAxis(box: HTMLElement): Axis {
       const hit = cells.find((cell) => cell.getBoundingClientRect().right > x + 0.5) ?? cells[cells.length - 1];
       return hit ? Number(hit.dataset.stripLine) : null;
     },
+    barAt: (ln, c) => {
+      const cell = box.querySelector<HTMLElement>(`[data-strip-line="${ln}"]`);
+      if (!cell) return null;
+      const x = c - box.scrollLeft + left();
+      const bars = Array.from(cell.children) as HTMLElement[];
+      let b = bars.findIndex((bar) => bar.getBoundingClientRect().right > x + 0.5);
+      if (b < 0) b = bars.length - 1;
+      return { tick: b * (Number(cell.dataset.barTicks) || 0), css: `[data-strip-line="${ln}"] > :nth-child(${b + 1}) { ${START_BAR} }` };
+    },
     show: (el, c) => {
       const r = box.getBoundingClientRect();
       const at = c - box.scrollLeft;
@@ -227,6 +244,12 @@ function staffAxis(box: HTMLElement): Axis {
       const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
       return hit ? barLine(hit) : null;
     },
+    barAt: (ln, c) => {
+      const y = c - box.scrollTop + top();
+      const bars = staffBarsOf(box, ln);
+      const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
+      return hit ? { tick: barFrom(hit), css: `[data-staff-bar="${hit.dataset.staffBar}"]::before { content: ""; position: absolute; inset: 0; pointer-events: none; ${START_BAR} }` } : null;
+    },
     show: (el, c) => {
       const r = box.getBoundingClientRect();
       el.style.transform = `translate(${r.left}px, ${r.top + c - box.scrollTop}px)`;
@@ -248,14 +271,22 @@ function trackOf(axis: Axis, lines: TimedLine[]): Track | null {
 }
 
 /**
- * Фокусний рядок — рядок під міткою (`SCROLL-3`): з нього стартує автоскрол,
- * тож стоп і новий старт продовжують з того самого рядка. На краях пісні мітка
- * з'їжджає (`SCROLL-2`), тож скролом досяжний кожен рядок, і перший теж.
+ * Звідки стартує автоскрол — рядок під міткою (`SCROLL-3`), а в смузі й на
+ * нотному стані — ще й такт під нею (`SCROLL-46`); `css` — підсвітка цього
+ * такту. Тож стоп і новий старт продовжують з того самого місця. На краях
+ * пісні мітка з'їжджає (`SCROLL-2`), тож скролом досяжний кожен рядок і такт.
  */
-function focusLine(where: Where, box: HTMLElement | null, lines: TimedLine[]): number | null {
+function focusStart(where: Where, box: HTMLElement | null, lines: TimedLine[]): { line: number; tick: number; css: string } | null {
   const axis = axisOf(where, box);
   const track = axis && trackOf(axis, lines);
-  return axis && track ? axis.lineAt(focusAt(track, axis.read())) : null;
+  if (!axis || !track) return null;
+  const c = focusAt(track, axis.read());
+  const line = axis.lineAt(c);
+  if (line === null) return null;
+  // Рядок без часу під міткою — старт з наступного, що звучить, з його початку.
+  const timed = lines.find((t) => t.ln >= line);
+  const bar = timed?.ln === line ? axis.barAt?.(line, c) : null;
+  return { line, tick: bar && timed ? Math.min(bar.tick, timed.ticks - 1) : 0, css: bar?.css ?? "" };
 }
 
 /**
@@ -586,6 +617,7 @@ function useKeepAnchor(song: Song, songId: string | number | null, run: Autoscro
  */
 function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; lines: TimedLine[] }) {
   const guide = useRef<HTMLDivElement>(null);
+  const barCss = useRef<HTMLStyleElement>(null);
   useEffect(() => {
     let raf = 0;
     const paint = () => {
@@ -596,6 +628,9 @@ function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; 
       if (!el) return;
       if (!axis || !track) return void (el.style.opacity = "0");
       axis.show(el, focusAt(track, axis.read()));
+      // Такт старту — підсвіткою, стилем прямо в DOM: клітинки смуги мемо, а правило лишається (`SCROLL-46`).
+      const css = focusStart(where, scroller?.current ?? null, lines)?.css ?? "";
+      if (barCss.current && barCss.current.textContent !== css) barCss.current.textContent = css;
     };
     const ask = () => {
       if (!raf) raf = requestAnimationFrame(paint);
@@ -613,7 +648,12 @@ function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; 
       window.clearInterval(timer);
     };
   }, [where, scroller, lines]);
-  return <div ref={guide} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: GUIDE, opacity: 0 }} />;
+  return (
+    <>
+      <style ref={barCss} />
+      <div ref={guide} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: GUIDE, opacity: 0 }} />
+    </>
+  );
 }
 
 /**
@@ -694,8 +734,8 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     if (run) return autoscrollChannel().stop(songId);
     // Пісня без тактів — автоскрол скінчився, щойно стартував (`SCROLL-13`), звідки б не почати.
     const lines = timedLines(song);
-    const line = lines.length ? focusLine(where, scroller?.current ?? null, lines) : 0;
-    if (line === null) return;
+    const from = lines.length ? focusStart(where, scroller?.current ?? null, lines) : { line: 0, tick: 0 };
+    if (!from) return;
     const { bpm, timeSignature } = readMeta(song.doc);
     // Клік іде туди ж, куди йшов би пед (`routeFor`): мій пед звучить тут —
     // клацаю я; хост озброєний — він; інакше — я (`SCROLL-36`).
@@ -703,18 +743,10 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     // Аудіо на iOS оживає лише з дотику (`PLAY-15`) — цей тап і є дотиком.
     if (click === "device") Tone.start().catch((error) => console.warn("autoscroll click: audio", error));
     if (click === "device" && cuesFlag.read()) unlockSpeech();
-    const draft: AutoscrollRun = {
-      line,
-      startedAt: Date.now() + START_LEAD_MS,
-      bpm: bpm > 0 ? bpm : DEFAULT_BPM,
-      timeSignature: /^\d+\/\d+$/.test(timeSignature) ? timeSignature : "4/4",
-      device: DEVICE_ID,
-      click,
-    };
+    const base = { bpm: bpm > 0 ? bpm : DEFAULT_BPM, timeSignature: /^\d+\/\d+$/.test(timeSignature) ? timeSignature : "4/4", device: DEVICE_ID, click } as const;
     // Без відліку — такт відліку вже «минув»: рух і клік ідуть з першої долі.
-    // Так і клієнти без цього перемикача бачать ту саму позицію.
-    if (!readCountIn()) draft.startedAt -= barMs(draft);
-    autoscrollChannel().start(songId, withEnd(draft, timedLines(song)));
+    // Так і клієнти без цього перемикача бачать ту саму позицію (`startRun`).
+    autoscrollChannel().start(songId, startRun(base, from.line, from.tick, Date.now() + START_LEAD_MS, readCountIn(), lines));
   };
 
   return (

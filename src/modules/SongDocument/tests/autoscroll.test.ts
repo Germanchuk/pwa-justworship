@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { change, makePair } from "./harness";
 import { removeLine, textLines, type Song } from "../model";
-import { endAt, followerStopAt, hasSegments, LINGER_BARS, locate, momentAt, parseRun, phaseAt, reanchor, rebase, timedKeys, timedLines, withEnd, type AutoscrollRun } from "../autoscroll/run";
+import { endAt, followerStopAt, hasSegments, LINGER_BARS, locate, momentAt, parseRun, phaseAt, reanchor, rebase, startRun, timedKeys, timedLines, withEnd, type AutoscrollRun } from "../autoscroll/run";
 import { beatsBetween } from "../autoscroll/click";
 
 /** Рядки: два такти, порожній, структурна примітка, такт, акорди без тактів (часу не мають), такт. */
@@ -274,5 +274,56 @@ describe("автоскрол: правка під час руху (SCROLL-44)", 
     const s = song();
     const r = withEnd(run(), timedLines(s));
     expect(reanchor(r, 14000, snap(s), snap(s))).toBeNull();
+  });
+});
+
+describe("автоскрол: старт з такту під міткою (SCROLL-46)", () => {
+  const base = { bpm: 60, timeSignature: "4/4", device: "a" } as const;
+  // Старт з другого такту першого рядка «| C | G |» (тік 384), тап у мить 0.
+  it("відлік — на такті старту, далі рух із нього", () => {
+    const lines = timedLines(song());
+    const r = startRun(base, 0, 384, 0, true, lines);
+    expect(r.countAt).toBe(0);
+    expect(r.startedAt).toBe(-4000);
+    expect(momentAt(r, 1000, lines)).toMatchObject({ at: 0, tick: 384, counting: { left: 3 } });
+    expect(momentAt(r, 4000, lines)).toMatchObject({ at: 0, tick: 384, counting: null });
+    expect(momentAt(r, 6000, lines)).toMatchObject({ at: 0, tick: 576, counting: null });
+    expect(momentAt(r, 8000, lines)).toMatchObject({ at: 1, tick: 0 }); // рядок «Господь»
+    expect(endAt(r, lines)).toBe(16000); // такт решти рядка + два однотактові
+    expect(r.endsAt).toBe(16000);
+  });
+
+  it("клієнт без `countAt` після відліку на тому самому місці, а на відліку — у попередньому такті", () => {
+    const lines = timedLines(song());
+    const r = startRun(base, 0, 384, 0, true, lines);
+    const old = { ...r };
+    delete old.countAt;
+    for (const t of [4000, 6000, 9000, 13000]) expect(momentAt(old, t, lines)).toEqual(momentAt(r, t, lines));
+    expect(momentAt(old, 1000, lines)).toMatchObject({ at: 0, tick: 96, counting: null });
+  });
+
+  it("на відліку мить рівно на початку такту, хоч би який темп (не 383,9999)", () => {
+    const lines = timedLines(song());
+    const r = startRun({ ...base, bpm: 73 }, 0, 384, Date.now(), true, lines);
+    expect(momentAt(r, r.countAt! + 100, lines)).toMatchObject({ at: 0, tick: 384 });
+  });
+
+  it("без відліку — рух з такту одразу, `countAt` не потрібен", () => {
+    const lines = timedLines(song());
+    const r = startRun(base, 0, 384, 0, false, lines);
+    expect(r.countAt).toBeUndefined();
+    expect(momentAt(r, 0, lines)).toMatchObject({ at: 0, tick: 384, counting: null });
+  });
+
+  it("з початку рядка — запис той самий, що й досі", () => {
+    const lines = timedLines(song());
+    expect(startRun(base, 3, 0, 500, true, lines)).toEqual(withEnd({ ...base, line: 3, startedAt: 500 }, lines));
+  });
+
+  it("перенос ініціатора скидає відлік; `countAt` переживає розбір запису", () => {
+    const lines = timedLines(song());
+    const r = startRun(base, 0, 384, 0, true, lines);
+    expect(rebase(r, 10000, 1, 0, lines).countAt).toBeUndefined();
+    expect(parseRun(JSON.parse(JSON.stringify(r)))).toEqual(r);
   });
 });

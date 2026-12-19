@@ -14,7 +14,7 @@
  * Без DOM: планування — чисті функції, звук — у `click.ts`.
  */
 import { layout, lineKind, type Song } from "../model";
-import { barMs, beatMs, tickMs, timedLines, type AutoscrollRun, type TimedLine } from "./run";
+import { barMs, beatMs, motionAt, tickMs, timedLines, type AutoscrollRun, type TimedLine } from "./run";
 
 export type Cue = { at: number; kind: "name"; text: string } | { at: number; kind: "count"; n: 1 | 2 | 3 };
 
@@ -67,10 +67,12 @@ export function cuesBetween(run: AutoscrollRun, from: number, to: number, lines:
   const first = lines.findIndex((t) => t.ln >= run.line);
   if (first < 0 || !parts.size) return [];
   const beat = beatMs(run);
-  const moving = run.startedAt + barMs(run);
+  // Рахунок входів — від `startedAt` (рядок старту з початку), мовчить усе до руху (`motionAt`).
+  const moving = motionAt(run);
+  const origin = run.startedAt + barMs(run);
   const lead = nameLeadBeats(Math.round(barMs(run) / beat)) * beat;
   const out: Cue[] = [];
-  let entry = moving;
+  let entry = origin;
   for (let i = first; i < lines.length; i++) {
     if (entry - lead >= to) break;
     const text = parts.get(lines[i].ln);

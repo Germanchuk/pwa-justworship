@@ -34,6 +34,15 @@ export type AutoscrollRun = {
    * не зупинить гурт раніше. Немає — запис клієнта до 2.19.0.
    */
   endsAt?: number;
+  /**
+   * Старт **посеред рядка**, з такту під міткою (`SCROLL-46`): мить, коли
+   * почався такт відліку, мс епохи. `startedAt` тоді зсунутий назад на тіки
+   * до такту старту — так рух рахується тими самими полями, і клієнт до
+   * 2.28.0, що цього поля не знає, після відліку на тому самому такті (а
+   * замість відліку бачить попередній такт рядка). Немає — старт з початку
+   * рядка чи без відліку.
+   */
+  countAt?: number;
 };
 
 /** Рядок, що займає час, і його довжина в тіках (`SONG-131`). Порожні рядки, структурні примітки й рядки без тактів часу не займають. */
@@ -91,15 +100,24 @@ export type Moment = { at: number; tick: number; counting: { beat: number; left:
 export function momentAt(run: AutoscrollRun, now: number, lines: TimedLine[]): Moment | null {
   const first = lines.findIndex((t) => t.ln >= run.line);
   if (first < 0) return null;
-  // Годинник того, хто стартував, буває трохи попереду мого — тоді в мене ще нуль.
-  let t = Math.max(0, now - run.startedAt) / tickMs(run);
   const bar = barTicks(run.timeSignature);
-  if (t < bar) {
+  // Такт відліку: від `countAt`, а без нього — від `startedAt`. Мить стоїть на такті старту.
+  const countFrom = run.countAt ?? run.startedAt;
+  // Годинник того, хто стартував, буває трохи попереду мого — тоді в мене ще нуль.
+  const c = Math.max(0, now - countFrom) / tickMs(run);
+  if (c < bar) {
     const beat = bar / beatsPerBar(run);
-    const n = Math.floor(t / beat);
-    return { at: first, tick: 0, counting: { beat: n, left: beatsPerBar(run) - n, on: t % beat < beat / 2 } };
+    const n = Math.floor(c / beat);
+    const counting = { beat: n, left: beatsPerBar(run) - n, on: c % beat < beat / 2 };
+    // Округлено: мс ділення на тіки дає 383,9999 замість 384 — і голка стояла б у кінці попереднього такту.
+    let from = Math.round((Math.max(0, countFrom - run.startedAt) / tickMs(run)) * 1000) / 1000;
+    for (let i = first; i < lines.length; i++) {
+      if (from < lines[i].ticks) return { at: i, tick: from, counting };
+      from -= lines[i].ticks;
+    }
+    return { at: lines.length - 1, tick: 0, counting };
   }
-  t -= bar;
+  let t = Math.max(0, now - run.startedAt) / tickMs(run) - bar;
   for (let i = first; i < lines.length; i++) {
     if (t < lines[i].ticks) return { at: i, tick: t, counting: null };
     t -= lines[i].ticks;
@@ -129,8 +147,26 @@ export function withEnd(run: AutoscrollRun, lines: TimedLine[]): AutoscrollRun {
  * тими самими полями, тож і старі клієнти бачать ту саму позицію.
  */
 export function rebase(run: AutoscrollRun, now: number, at: number, tick: number, lines: TimedLine[]): AutoscrollRun {
-  return withEnd({ ...run, line: lines[at].ln, startedAt: now - barMs(run) - tick * tickMs(run) }, lines);
+  const next: AutoscrollRun = { ...run, line: lines[at].ln, startedAt: now - barMs(run) - tick * tickMs(run) };
+  delete next.countAt; // без відліку: рахунок іде звідси одразу
+  return withEnd(next, lines);
 }
+
+/**
+ * Запис старту з такту `tick` рядка `line` (`SCROLL-46`): `at` — мить тапу
+ * (з запасом на аудіо), `countIn` — чи грати такт відліку. Посеред рядка
+ * `startedAt` зсунутий назад на `tick`, а відлік — від `countAt`.
+ */
+export function startRun(base: Omit<AutoscrollRun, "line" | "startedAt" | "countAt" | "endsAt">, line: number, tick: number, at: number, countIn: boolean, lines: TimedLine[]): AutoscrollRun {
+  const run: AutoscrollRun = { ...base, line, startedAt: at };
+  run.startedAt -= tick * tickMs(run);
+  if (!countIn) run.startedAt -= barMs(run);
+  else if (tick > 0) run.countAt = at;
+  return withEnd(run, lines);
+}
+
+/** Мить, з якої позиція рушає після відліку (а без відліку — рушила), мс епохи. */
+export const motionAt = (run: AutoscrollRun) => (run.countAt ?? run.startedAt) + barMs(run);
 
 /**
  * Мить автоскролу, яку екран зараз тримає на місці миті (`s` — прокрутка):
@@ -222,7 +258,7 @@ export const phaseKey = (p: Phase | null) => (!p ? "" : p.kind === "count-in" ? 
 
 /** Той самий запис — щоб не віддавати новий обʼєкт на кожну зміну мапи. */
 export const sameRun = (a: AutoscrollRun, b: AutoscrollRun) =>
-  a.line === b.line && a.startedAt === b.startedAt && a.bpm === b.bpm && a.timeSignature === b.timeSignature && a.device === b.device && a.click === b.click && a.endsAt === b.endsAt;
+  a.line === b.line && a.startedAt === b.startedAt && a.bpm === b.bpm && a.timeSignature === b.timeSignature && a.device === b.device && a.click === b.click && a.endsAt === b.endsAt && a.countAt === b.countAt;
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -234,5 +270,15 @@ export function parseRun(value: unknown): AutoscrollRun | null {
   if (typeof v.timeSignature !== "string" || !/^\d+\/\d+$/.test(v.timeSignature) || typeof v.device !== "string") return null;
   const click = v.click === "host" || v.click === "device" ? v.click : undefined;
   const endsAt = isNumber(v.endsAt) ? v.endsAt : undefined;
-  return { line: v.line, startedAt: v.startedAt, bpm: v.bpm, timeSignature: v.timeSignature, device: v.device, ...(click && { click }), ...(endsAt !== undefined && { endsAt }) };
+  const countAt = isNumber(v.countAt) ? v.countAt : undefined;
+  return {
+    line: v.line,
+    startedAt: v.startedAt,
+    bpm: v.bpm,
+    timeSignature: v.timeSignature,
+    device: v.device,
+    ...(click && { click }),
+    ...(endsAt !== undefined && { endsAt }),
+    ...(countAt !== undefined && { countAt }),
+  };
 }
