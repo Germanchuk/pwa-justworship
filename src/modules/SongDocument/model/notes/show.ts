@@ -57,9 +57,9 @@ export function resolveNotes(song: Song, audience: Audience | null, isShown: (li
       // До тексту пісні — і в часі (ADR-0022).
       const place = placeNote(song, note as TextNote, lines, isShown);
       const pieces = (place?.pieces ?? []).map((p): NotePiece => ({ ...p, ...laneOfText(song, p.tl) }));
-      // Картка — над рядком позначки, де вона починається (`NOTE-51`): показ підсвічує й сусідній рядок тексту,
-      // але картка, місце й схованість — за самою позначкою; без шматка там — перші слова.
-      const head = pieces.find((p) => p.tl === place?.ends?.a.line) ?? pieces.find((p) => p.lane === "words") ?? pieces[0];
+      // Картка — над першим видимим шматком (`NOTE-51`): з аркуша — над першим виділеним рядком, зі смуги — над
+      // акордами першого рядка (сховані — над словами); видимого немає — схована.
+      const head = pieces.find((p) => isShown(p.line, p.lane)) ?? pieces[0];
       const at = head ? { line: head.line, from: head.from, to: head.to } : null;
       const lane = head?.lane ?? "words";
       const line = at?.line ?? Math.max(owner, 0);

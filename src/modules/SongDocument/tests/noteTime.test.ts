@@ -2,11 +2,12 @@
  * Примітка в двох координатах (ADR-0022, ADR-0023): позначка в тексті пісні й
  * проміжок часу на доріжках адресатів у смузі. Головну вибирає сітка: крайні
  * рядки з тактами — час (записаний у смузі чи виведений з позначки: акорди —
- * за тактами, слова — пропорційно), без тактів — текст. Показ: між межами всі
- * рядки тексту, крайні — акорди й слова обрізані на місці межі (`NOTE-51`);
- * в одному рядку пісні — один підрядок: де межі (акорди чи слова), а поставлена
- * в смузі — акорди. Лише структурна примітка — уся частина під нею. `expect`
- * фіксує те, ЩО Є.
+ * за тактами, слова — пропорційно), без тактів — текст. Показ (`NOTE-51`):
+ * головний текст — рівно виділене; головний час — між межами всі рядки тексту,
+ * крайні — акорди й слова обрізані на місці межі, в одному рядку — акорди.
+ * Позначка зі смуги — від акордів першого рядка до слів останнього, картка над
+ * акордами. Лише структурна примітка — уся частина під нею. `expect` фіксує
+ * те, ЩО Є.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -31,7 +32,7 @@ import {
   type Song,
 } from "../model";
 import { textEnds } from "../model/notes/time";
-import type { TextNote } from "../model/notes/marks";
+import { textRange, type TextNote } from "../model/notes/marks";
 import { change, makePair, setBars } from "./harness";
 
 /** Такт `4/4` у тіках. */
@@ -77,22 +78,24 @@ describe("з тексту в час — слова пропорційно, ак�
     expect(place(A, "C")).toEqual({ time: `0:${BAR}-0:${2 * BAR}`, text: ["0:6-9"], lead: "text" });
   });
 
-  it("в одному рядку з акордів у слова — обидва підрядки, обрізані на місці меж", () => {
+  it("в одному рядку з акордів у слова — рівно виділене: акорди від межі, слова до межі", () => {
     const { A } = makePair(SEED);
     change(A, () => addNoteText(A, { line: 0, offset: 6 }, { line: 1, offset: 18 }, fields("обидва")));
-    expect(place(A, "обидва")).toEqual({ time: `0:${BAR}-0:${2 * BAR}`, text: ["0:6-9", "1:9-18"], lead: "text" });
+    expect(place(A, "обидва")).toEqual({ time: `0:${BAR}-0:${2 * BAR}`, text: ["0:6-9", "1:0-18"], lead: "text" });
   });
 
-  it("крізь рядки: від середини першого до середини другого — акорди й слова обох, обрізані на місці меж", () => {
+  it("крізь рядки зі слів — рівно виділене: акорди над першим рядком ні, між рядками — так; картка над словами", () => {
     const { A } = makePair(SEED);
     change(A, () => addNoteText(A, { line: 1, offset: 9 }, { line: 3, offset: 5 }, fields("крізь")));
-    expect(place(A, "крізь")).toEqual({ time: `0:${BAR}-1:${Math.round((5 / 17) * 2 * BAR)}`, text: ["0:6-9", "1:9-18", "2:0-3", "3:0-5"], lead: "text" });
+    expect(place(A, "крізь")).toEqual({ time: `0:${BAR}-1:${Math.round((5 / 17) * 2 * BAR)}`, text: ["1:9-18", "2:0-9", "3:0-5"], lead: "text" });
+    const v = resolveNotes(A, null, () => true).find((n) => n.note.id === "крізь")!;
+    expect([v.lane, v.at]).toEqual(["words", { line: 0, from: 9, to: 18 }]);
   });
 
-  it("між межами підсвічено все — акорди, слова, структурну примітку", () => {
+  it("рівно виділене бере й структурну примітку між межами", () => {
     const { A } = makePair(SEED);
     change(A, () => addNoteText(A, { line: 3, offset: 0 }, { line: 6, offset: 6 }, fields("приспів")));
-    expect(place(A, "приспів")).toEqual({ time: `1:0-3:${BAR}`, text: ["2:0-9", "3:0-17", "4:0-8", "5:0-5", "6:0-6"], lead: "text" });
+    expect(place(A, "приспів")).toEqual({ time: `1:0-3:${BAR}`, text: ["3:0-17", "4:0-8", "5:0-5", "6:0-6"], lead: "text" });
   });
 
   it("позначено лише структурну примітку — уся частина під нею, до наступної", () => {
@@ -104,7 +107,7 @@ describe("з тексту в час — слова пропорційно, ак�
   it("рядок лише з акордів — за його тактами", () => {
     const { A } = makePair([{ chords: "| C | C |" }, { chords: "| C |", words: "Слава" }]);
     change(A, () => addNoteText(A, { line: 0, offset: 0 }, { line: 2, offset: 3 }, fields("акорди")));
-    expect(place(A, "акорди")).toEqual({ time: `0:0-1:${Math.round((3 / 5) * BAR)}`, text: ["0:0-9", "1:0-3", "2:0-3"], lead: "text" });
+    expect(place(A, "акорди")).toEqual({ time: `0:0-1:${Math.round((3 / 5) * BAR)}`, text: ["0:0-9", "1:0-5", "2:0-3"], lead: "text" });
   });
 
   it("головний текст: змінились такти — час іде за ними, позначка в тексті та сама", () => {
@@ -116,13 +119,40 @@ describe("з тексту в час — слова пропорційно, ак�
 });
 
 describe("з часу в текст — правили в смузі", () => {
-  it("поставили в смузі — час головний; позначку в тексті переписано до найближчих літер (і давній застосунок бачить її)", () => {
+  it("поставили в смузі — час головний; позначку в тексті переписано з нього: від акордів першого рядка до слів останнього", () => {
     const { A, B } = makePair(SEED);
     change(A, () => addNoteSpan(A, { start: { ln: 0, tick: BAR }, end: { ln: 1, tick: BAR } }, fields("смуга", ["Вася"])));
     expect(place(B, "смуга")).toEqual({ time: `0:${BAR}-1:${BAR}`, text: ["0:6-9", "1:9-18", "2:0-3", "3:0-9"], lead: "time" });
-    // Давній застосунок читає лише позначку (`anchor`) — з першого символу.
+    // Акорди — частина виділеного: позначка (її бачить і давній застосунок) — з другого «C».
     const { note } = findNote(B, "смуга")!;
-    expect(textEnds(B, note as TextNote)).toEqual({ a: { line: 1, offset: 9 }, f: { line: 3, offset: 9 } });
+    expect(textEnds(B, note as TextNote)).toEqual({ a: { line: 0, offset: 6 }, f: { line: 3, offset: 9 } });
+  });
+
+  it("поставили в смузі крізь рядки — картка над акордами першого рядка; сховали акорди — над словами", () => {
+    const { A } = makePair(SEED);
+    change(A, () => addNoteSpan(A, { start: { ln: 0, tick: BAR }, end: { ln: 1, tick: BAR } }, fields("смуга")));
+    const card = (shown: (line: number, lane: string) => boolean) => {
+      const v = resolveNotes(A, null, shown).find((n) => n.note.id === "смуга")!;
+      return [v.lane, v.at, v.status];
+    };
+    expect(card(() => true)).toEqual(["chords", { line: 0, from: 6, to: 9 }, "visible"]);
+    expect(card((_, lane) => lane !== "chords")).toEqual(["words", { line: 0, from: 9, to: 18 }, "visible"]);
+  });
+
+  it("давній запис зі смуги з позначкою на словах — картка однаково над акордами, відкриття нічого не пише", () => {
+    const { A } = makePair(SEED);
+    change(A, () => addNoteSpan(A, { start: { ln: 0, tick: BAR }, end: { ln: 1, tick: BAR } }, fields("давня")));
+    const { holder, note } = findNote(A, "давня")!;
+    // Як писала смуга до 2.26.2: позначка з першого слова.
+    change(A, () => {
+      notesOf(holder, "words").delete("давня");
+      notesOf(textLines(A)[1].line, "words").set("давня", { ...note, ...textRange(A, { line: 1, offset: 9 }, { line: 3, offset: 9 }) });
+    });
+    let updates = 0;
+    A.doc.on("update", () => updates++);
+    const v = resolveNotes(A, null, () => true).find((n) => n.note.id === "давня")!;
+    expect([v.lane, v.at]).toEqual(["chords", { line: 0, from: 6, to: 9 }]);
+    expect(updates).toBe(0);
   });
 
   it("головний час: змінились такти — час той самий, позначка в тексті йде за ним", () => {
@@ -138,9 +168,10 @@ describe("з часу в текст — правили в смузі", () => {
     const holder = findNote(A, "п")!.holder;
     change(A, () => setNoteSpan(A, holder, "п", { start: { ln: 1, tick: 0 }, end: { ln: 1, tick: BAR } }));
     expect(place(A, "п")).toEqual({ time: `1:0-1:${BAR}`, text: ["2:0-3"], lead: "time" });
-    expect(notesOf(textLines(A)[3].line, "words").has("п")).toBe(true);
+    // Позначка — з акордів рядка, тож і запис на маркері рядка акордів.
+    expect(notesOf(textLines(A)[2].line, "words").has("п")).toBe(true);
 
-    change(A, () => moveNoteText(A, textLines(A)[3].line, "words", "п", { line: 1, offset: 0 }, { line: 1, offset: 9 }));
+    change(A, () => moveNoteText(A, textLines(A)[2].line, "words", "п", { line: 1, offset: 0 }, { line: 1, offset: 9 }));
     expect(place(A, "п")).toEqual({ time: `0:0-0:${BAR}`, text: ["1:0-9"], lead: "text" });
     const { note } = findNote(A, "п")!;
     expect([note.span, note.lead, note.body, note.author]).toEqual([undefined, undefined, "п", "Герман"]);
@@ -176,9 +207,9 @@ describe("рядки змінюються — час примітки, як у �
     });
     expect(layout(A)[0].words).toBe("Ти святий| C |Господь");
     expect(place(A, "крізь")?.time).toBe(`0:96-0:${BAR}`);
-    // «осп» з «Господь» — тепер символи 15–18 слів першого рядка.
-    // Час — з «осп» у словах пропорційно; показ — на словах, де позначка.
-    expect(place(A, "друга")).toEqual({ time: `0:${Math.round((15 / 21) * BAR)}-0:${Math.round((18 / 21) * BAR)}`, text: ["1:15-18"], lead: "time" });
+    // Позначка «C » + «Госп» (з акордів у слова другого рядка) — тепер символи 11–18 слів першого.
+    // Час — з неї у словах пропорційно; показ — рівно позначене.
+    expect(place(A, "друга")).toEqual({ time: `0:${Math.round((11 / 21) * BAR)}-0:${Math.round((18 / 21) * BAR)}`, text: ["1:11-18"], lead: "time" });
   });
 });
 
@@ -215,20 +246,21 @@ describe("давні записи", () => {
 });
 
 describe("сітка вибирає головну (ADR-0023)", () => {
-  it("рядок без тактів — час увесь рядок; позначили слова — слова, з акордів у слова — та сама колонка", () => {
+  it("рядок без тактів — час увесь рядок; позначили слова — слова, з акордів у слова — рівно виділене", () => {
     const { A } = makePair([{ chords: "G      C", words: "Понад усе Ти" }]);
     change(A, () => addNote(A, 0, "words", 6, 9, fields("усе")));
     change(A, () => addNoteText(A, { line: 0, offset: 7 }, { line: 1, offset: 12 }, fields("C")));
     expect(place(A, "усе")).toEqual({ time: "0:0-0:1000000000", text: ["1:6-9"], lead: "text" });
-    expect(place(A, "C")).toEqual({ time: "0:0-0:1000000000", text: ["0:7-8", "1:7-12"], lead: "text" });
+    expect(place(A, "C")).toEqual({ time: "0:0-0:1000000000", text: ["0:7-8", "1:0-12"], lead: "text" });
   });
 
-  it("записаний у смузі час — поки є сітка; такти стерли — примітка на своїх словах", () => {
+  it("записаний у смузі час — поки є сітка; такти стерли — примітка на своїй позначці (від правки в акордах до слів)", () => {
     const { A } = makePair(SEED);
     change(A, () => addNoteSpan(A, { start: { ln: 0, tick: BAR }, end: { ln: 0, tick: 2 * BAR } }, fields("смуга")));
     expect(place(A, "смуга")).toEqual({ time: `0:${BAR}-0:${2 * BAR}`, text: ["0:6-9"], lead: "time" });
+    // Рядок акордів переписали цілком — початок позначки зсунувся на початок правки.
     change(A, () => replaceIn(A, layout(A)[0].first, "C   C"));
-    expect(place(A, "смуга")).toEqual({ time: "0:0-0:1000000000", text: ["1:9-18"], lead: "time" });
+    expect(place(A, "смуга")).toEqual({ time: "0:0-0:1000000000", text: ["0:0-5", "1:0-18"], lead: "time" });
   });
 
   it("картка — над рядком позначки: позначили слово — над словами, акорд — над акордами; сховали його доріжку — схована", () => {

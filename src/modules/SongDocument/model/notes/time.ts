@@ -11,11 +11,14 @@
  *    читається (позначку в словах переписано, коли його правили).
  * Позначено лише структурну примітку — уся її секція (до наступної структурної).
  *
- * Показ (`NOTE-51`): між межами — усі рядки тексту (акорди, слова, структурні
- * примітки); на крайніх рядках акорди й слова обрізані на місці межі — у рядку
- * з сіткою кожен за часом межі, без сітки — на тому самому стовпчику. Примітка
- * в одному рядку пісні — на одному підрядку (Герман 2026-12-19): обидві межі в
- * акордах — лише акорди, у словах — лише слова, поставлена в смузі — акорди.
+ * Показ (`NOTE-51`, Герман 2026-12-19):
+ *  - головний час — між межами всі рядки тексту (акорди, слова, структурні
+ *    примітки), на крайніх акорди за тактами, слова пропорційно; в одному
+ *    рядку пісні — лише акорди (сховані — слова);
+ *  - головний текст — рівно виділене, як у текстовому редакторі: від першого
+ *    позначеного символу до останнього, рядки тексту між ними цілком.
+ * Позначка зі смуги бере й акорди: від акордів першого рядка до слів
+ * останнього (`markOfSpan`), тож картка — над акордами.
  *
  * Відкриття пісні нічого не переписує: головну визначає читання.
  */
@@ -163,20 +166,6 @@ const colsOfTick =
   };
 
 /**
- * Межа з позначки: у своєму рядку тексту — де її поставили; другий рядок у
- * рядку з сіткою — за часом межі, без сітки — той самий стовпчик (акорди
- * стоять над літерами).
- */
-function colsOfPos(song: Song, lines: readonly LineAt[], rowOf: readonly number[], p: Pos, side: Side): EdgeCols {
-  const l = lines[rowOf[p.line]];
-  const own = rowOfText(song, p.line);
-  const len = lenOf(song, l);
-  if (!len) return () => p.offset;
-  const other = colsOfTick(song, l, tickAt(song, l, len, own, p.offset, side), side);
-  return (row) => (row === own ? p.offset : other(row));
-}
-
-/**
  * Шматки рядків пісні `ra…rf`: у кожному всі рядки тексту, у крайніх — від і
  * до своїх меж; `only` — лише цей підрядок (примітка в одному рядку пісні).
  */
@@ -189,12 +178,8 @@ function piecesOf(song: Song, lines: readonly LineAt[], ra: number, rf: number, 
       const tl = rows[row];
       if (tl < 0) continue;
       const width = tls[tl].text.length;
-      let a = ln === ra ? from(row) : 0;
-      let b = ln === rf ? to(row) : width;
-      // В одному рядку пісні — з акордів у слова лівіше: проміжок той самий.
-      if (ra === rf && a > b) [a, b] = [b, a];
-      a = Math.max(0, Math.min(a, width));
-      b = Math.max(0, Math.min(b, width));
+      const a = Math.max(0, Math.min(ln === ra ? from(row) : 0, width));
+      const b = Math.max(0, Math.min(ln === rf ? to(row) : width, width));
       if (b > a) out.push({ tl, from: a, to: b });
     }
   }
@@ -202,15 +187,19 @@ function piecesOf(song: Song, lines: readonly LineAt[], ra: number, rf: number, 
 }
 
 /**
- * Шматки позначки в тексті: від рядка пісні першого позначеного символу до
- * рядка останнього. В одному рядку пісні з обома межами в одному підрядку —
- * лише він: позначили слова — слова, акорди — акорди (Герман 2026-12-19).
+ * Шматки позначки в тексті — рівно виділене, як у текстовому редакторі: від
+ * першого позначеного символу до останнього, рядки тексту між ними цілком.
+ * Позначили слова — акорди над першим рядком не підсвічено (Герман 2026-12-19).
  */
-function piecesOfText(song: Song, lines: readonly LineAt[], { a, f }: TextEnds): TextPiece[] {
-  const rowOf = rowsOfText(lines);
-  const [ra, rf] = [rowOf[a.line], rowOf[f.line]];
-  const only = ra === rf && rowOfText(song, a.line) === rowOfText(song, f.line) ? rowOfText(song, a.line) : undefined;
-  return piecesOf(song, lines, ra, rf, colsOfPos(song, lines, rowOf, a, "start"), colsOfPos(song, lines, rowOf, f, "end"), only);
+function piecesOfText(song: Song, { a, f }: TextEnds): TextPiece[] {
+  const tls = textLines(song);
+  const out: TextPiece[] = [];
+  for (let tl = a.line; tl <= f.line; tl++) {
+    const from = tl === a.line ? a.offset : 0;
+    const to = tl === f.line ? f.offset : tls[tl].text.length;
+    if (to > from) out.push({ tl, from, to });
+  }
+  return out;
 }
 
 /**
@@ -269,48 +258,49 @@ export function placeNote(song: Song, note: TextNote, lines: readonly LineAt[] =
     }
   }
   if (!ends) return null;
-  const pieces = piecesOfText(song, lines, ends);
+  const pieces = piecesOfText(song, ends);
   return pieces.length ? { span: spanOfText(song, lines, ends), pieces, ends } : null;
 }
 
 // ── Запис зі смуги ─────────────────────────────────────────────────────────
 
 /**
- * Позначка в словах для проміжку часу — те, що бачить давній застосунок і що
- * лишається, коли сітка зникне: у кожному рядку пісні його слова (без слів —
- * акорди) пропорційно, до найближчих літер.
+ * Позначка в тексті для проміжку часу — те, що бачить давній застосунок і що
+ * лишається, коли сітка зникне. Виділене зі смуги бере й акорди (Герман
+ * 2026-12-19): від акордів першого рядка (за тактами) до слів останнього
+ * (пропорційно) — і в одному рядку, тож Enter у словах тягне примітку й на
+ * нову частину, як задум. Рядок без слів — до акордів. `null` — у проміжку
+ * немає тексту.
  */
-function wordsOfSpan(song: Song, { start, end }: Span, lines: readonly LineAt[]): TextPiece[] {
-  const out: TextPiece[] = [];
-  for (let ln = start.ln; ln <= end.ln; ln++) {
-    const l = lines[ln];
-    if (lineKind(l) !== "segment") continue;
-    const rows = rowsOf(song, l);
-    const tl = l.words ? rows.words : rows.chords;
-    if (tl < 0) continue;
-    const len = lenOf(song, l);
-    const width = l.words ? l.words.length : l.chords.length;
-    const from = ln === start.ln ? colOf(len, width, start.tick, "start") : 0;
-    const to = ln === end.ln ? colOf(len, width, end.tick, "end") : width;
-    if (to > from) out.push({ tl, from, to });
-  }
-  return out;
+function markOfSpan(song: Song, { start, end }: Span, lines: readonly LineAt[]): TextEnds | null {
+  const segs: number[] = [];
+  for (let ln = start.ln; ln <= end.ln; ln++) if (lineKind(lines[ln]) === "segment") segs.push(ln);
+  if (!segs.length) return null;
+  const edge = (ln: number, want: Row, side: Side): Pos | null => {
+    const rows = rowsOf(song, lines[ln]);
+    const row = rows[want] >= 0 ? want : want === "words" ? "chords" : "words";
+    if (rows[row] < 0) return null;
+    const tick = side === "start" ? (ln === start.ln ? start.tick : 0) : ln === end.ln ? end.tick : LINE_END;
+    return { line: rows[row], offset: colsOfTick(song, lines[ln], tick, side)(row) };
+  };
+  const [first, last] = [segs[0], segs[segs.length - 1]];
+  const a = edge(first, "chords", "start");
+  const f = edge(last, "words", "end");
+  return a && f && (f.line > a.line || f.offset > a.offset) ? { a, f } : null;
 }
 
 /**
  * Запис примітки, межі якої поставили в смузі: час головний, а позначку в
- * словах переписано з нього (до найближчих літер). Без тексту в проміжку
- * (рядки лише з клітинковими доріжками) — порожня позначка на початку рядка.
- * Повертає маркер, що несе запис.
+ * тексті переписано з нього (`markOfSpan`). Без тексту в проміжку (рядки лише
+ * з клітинковими доріжками) — порожня позначка на початку рядка. Повертає
+ * маркер, що несе запис.
  */
 function writeSpan(song: Song, fields: NoteFields, span: Span): Line {
   const lines = layout(song);
   const tls = textLines(song);
-  const pieces = wordsOfSpan(song, span, lines);
-  const first = pieces[0];
-  const last = pieces[pieces.length - 1];
-  const a = first ? { line: first.tl, offset: first.from } : { line: lines[span.start.ln].first, offset: 0 };
-  const f = last ? { line: last.tl, offset: last.to } : a;
+  const mark = markOfSpan(song, span, lines);
+  const a = mark?.a ?? { line: lines[span.start.ln].first, offset: 0 };
+  const f = mark?.f ?? a;
   const holder = tls[a.line].line;
   notesOf(holder, "words").set(fields.id, {
     ...fields,
