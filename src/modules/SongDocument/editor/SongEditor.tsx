@@ -28,6 +28,8 @@ import {
   updateNote,
 } from "../model";
 import { textOfLane } from "../model/notes/marks";
+import { chordEdits, keyForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
+import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
 import { chordRuns } from "./chordInk";
 import { createLaneView, type LaneDisplay } from "../bridge/laneView";
 import { Ctx, type EditorCtx } from "./context";
@@ -136,7 +138,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   }, [view, canEdit]);
 
   // Позначене приміткою й «/» структурної примітки — декорації видимого дерева.
-  // Примітка крізь рядки — шматком у кожному (слова, без слів — акорди; ADR-0022).
+  // Примітка — шматком у кожному рядку тексту між межами, акорди теж (`NOTE-51`, ADR-0023).
   const ranges = marks.flatMap((n) => {
     if (n.status !== "visible" || !n.at || isTimeRange(n.note)) return [];
     const mark = canEdit ? { anchored: true } : { [NOTE_KEY + n.note.id]: n.note.color };
@@ -148,21 +150,33 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     });
   });
   const rangesKey = JSON.stringify(ranges);
+  // Капо в читанні (`KEY-20`): тональність, у якій грає капо-юзер; `null` — акорди як записані.
+  const songKey = meta.key as SongKeyValue;
+  const capoKey = activeCapo > 0 && !canEdit ? keyForCapo(songKey, activeCapo) : null;
   const decorate = useCallback(
     ([node, path]: NodeEntry) => {
       if (!Text.isText(node)) return [];
       const slash = node.text.startsWith("/") ? [{ anchor: { path, offset: 0 }, focus: { path, offset: 1 }, slash: true }] : [];
+      const chords = textKind(node.text) === "chords";
+      const transposed = chords && !!capoKey;
       // Рядок акордів: такти, що займають час, — яскраві (`SONG-132`); текст листка — увесь рядок тексту.
       // Шматки поспіль, а не такти: сусідні такти ділять риску, і перекриття різало б листок на дрібні.
-      const timed =
-        textKind(node.text) === "chords"
-          ? chordRuns(node.text)
-              .filter((r) => r.timed)
-              .map(({ from, to }) => ({ anchor: { path, offset: from }, focus: { path, offset: to }, timed: true }))
-          : [];
+      const timed = chords
+        ? chordRuns(node.text)
+            .filter((r) => r.timed)
+            .map(({ from, to }) => ({ anchor: { path, offset: from }, focus: { path, offset: to }, timed: true, transposed }))
+        : [];
+      // З капо акорд лишається текстом пісні (нульового розміру) — його виділяють і позначають; нова назва — перед ним.
+      const capo = transposed
+        ? chordEdits(node.text, songKey, capoKey).flatMap(({ start, end, text }) => [
+            { anchor: { path, offset: start }, focus: { path, offset: end }, capoHide: true },
+            { anchor: { path, offset: start }, focus: { path, offset: start + 1 }, capo: text, capoFrom: start, capoTo: end },
+          ])
+        : [];
       return [
         ...slash,
         ...timed,
+        ...capo,
         ...ranges.flatMap((r) => {
           const piece = Range.intersection(r, Editor.range(view, path));
           return piece && !Range.isCollapsed(piece) ? [{ ...piece, ...r.mark }] : [];
@@ -170,7 +184,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rangesKey, view],
+    [rangesKey, view, songKey, capoKey],
   );
 
   const ctx: EditorCtx = {

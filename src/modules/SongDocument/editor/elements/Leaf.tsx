@@ -4,6 +4,13 @@
  * будь-яке позначене — сірим якорем (`NOTE-15`); «/» структурної примітки —
  * приглушений; такти акордів, що займають час, — яскраві (`timed`, `SONG-132`).
  *
+ * Капо в читанні (`KEY-20`): акорд, що транспонується, лишається текстом пісні,
+ * лише нульового розміру (`capoHide`), а його нова назва (`capo`, на першому
+ * символі) стоїть перед ним справжнім текстом — острівцем, якого Slate не
+ * рахує в позиціях. Рядок такий самий щільний, як без капо, а виділення,
+ * тап і позначки лягають на самі акорди; точка в назві — її акорд
+ * (`data-capo-from`/`-to`, `NotesTools`). Транспоновані — своїм кольором.
+ *
  * Декорація примітки — окремий ключ `n:<id>` (колір): Slate зливає пропи
  * накладених декорацій в один листок, і спільний ключ лишив би лише одну.
  * Якір — просто `anchored`: сірий один, хоч би скільки позначок під ним.
@@ -19,9 +26,10 @@ export function Leaf({ attributes, children, leaf }: RenderLeafProps) {
   const props = leaf as unknown as Record<string, unknown>;
   const marks = Object.keys(props).filter((k) => k.startsWith(NOTE_KEY));
   const colors = marks.map((k) => props[k] as string);
+  const capo = typeof props.capo === "string" ? props.capo : undefined;
   const style: React.CSSProperties = {};
   if (props.slash) style.opacity = 0.35;
-  if (props.timed) style.color = chordInk(true);
+  if (props.timed) style.color = chordInk(true, !!props.transposed);
   if (colors.some(isStrike)) {
     style.textDecoration = "line-through";
     style.textDecorationColor = STRIKE_INK;
@@ -30,7 +38,23 @@ export function Leaf({ attributes, children, leaf }: RenderLeafProps) {
   const fills = [...colors.filter((c) => !isStrike(c)), ...(props.anchored ? [OTHERS_NEUTRAL_COLOR] : [])].map(highlightBg);
   if (fills.length) style.background = fills.map((c) => `linear-gradient(${c}, ${c})`).join(", ");
   return (
-    <span {...attributes} style={style} data-notes={marks.length ? marks.map((k) => k.slice(NOTE_KEY.length)).join(" ") : undefined}>
+    <span
+      {...attributes}
+      style={style}
+      className={props.capoHide ? "capo-hide" : undefined}
+      data-notes={marks.length ? marks.map((k) => k.slice(NOTE_KEY.length)).join(" ") : undefined}
+    >
+      {capo && (
+        <span
+          contentEditable={false}
+          data-capo-name=""
+          data-capo-from={props.capoFrom as number}
+          data-capo-to={props.capoTo as number}
+          style={{ color: chordInk(!!props.timed, true) }}
+        >
+          {capo}
+        </span>
+      )}
       {children}
     </span>
   );

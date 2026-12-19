@@ -70,6 +70,13 @@
   border-radius: 3px;
 }
 
+/* Капо в читанні (`KEY-20`, `Leaf`): сам акорд лишається текстом пісні, але нульового розміру, а
+   транспонована назва стоїть перед ним справжнім текстом (острівцем, якого Slate не рахує в позиціях).
+   Рядок такий самий щільний, як без капо, а виділення й позначки лягають на акорди. */
+.capo-hide > [data-slate-string] {
+  font-size: 0;
+}
+
 .chord-invalid {
   text-decoration: underline wavy #ef4444;
   text-decoration-skip-ink: none;

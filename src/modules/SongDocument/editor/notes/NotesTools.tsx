@@ -54,17 +54,26 @@ export const KEEP = `[${NOTES_UI}], [role="menu"]`;
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const keep = (e: React.MouseEvent) => e.preventDefault(); // тап по кнопці не знімає виділення
 
+const elementOf = (node: Node | null) => (node?.nodeType === Node.ELEMENT_NODE ? (node as Element) : node?.parentElement);
+
 /**
  * Вузол — текст пісні, а не острівець усередині редактора (картка примітки,
  * смужка динаміки). У читанні сам корінь `contenteditable="false"`, тож
  * острівець — найближчий такий предок, що не корінь. Кроки клітинкової
- * доріжки — теж текст пісні (псевдо-текст), хоч і острівець для Slate.
+ * доріжки — теж текст пісні (псевдо-текст), хоч і острівець для Slate. І
+ * транспонована капо назва акорду (`Leaf`) — точка в ній означає її акорд
+ * (`capoChord`).
  */
 function isSongText(root: HTMLElement, node: Node | null) {
   if (!node || !root.contains(node)) return false;
-  const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-  const island = el?.closest('[contenteditable="false"]');
-  return !island || island === root;
+  const island = elementOf(node)?.closest('[contenteditable="false"]');
+  return !island || island === root || island.hasAttribute("data-capo-name");
+}
+
+/** Точка в транспонованій капо назві — межі її акорду в рядку тексту (`KEY-20`); інакше `null`. */
+function capoChord(node: Node | null): [number, number] | null {
+  const name = elementOf(node)?.closest("[data-capo-name]");
+  return name ? [Number(name.getAttribute("data-capo-from")), Number(name.getAttribute("data-capo-to"))] : null;
 }
 
 /** Виділення браузера в пісні й позначки, обрані тапом. */
@@ -79,8 +88,18 @@ function useNotesSelection(lanes: LaneView) {
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || sel.isCollapsed) return; // згорнуте — вирішує тап
       if (!isSongText(root, sel.anchorNode) || !isSongText(root, sel.focusNode)) return;
-      const next = ReactEditor.toSlateRange(view, sel, { exactMatch: false, suppressThrow: true });
-      if (!next || Range.isCollapsed(next)) return;
+      let next = ReactEditor.toSlateRange(view, sel, { exactMatch: false, suppressThrow: true });
+      if (!next) return;
+      // Край виділення в транспонованій назві (капо) — увесь її акорд: Slate ставить таку точку на початок акорду.
+      const [a, f] = [capoChord(sel.anchorNode), capoChord(sel.focusNode)];
+      if (a || f) {
+        const back = Range.isBackward(next);
+        next = {
+          anchor: a ? { ...next.anchor, offset: a[back ? 1 : 0] } : next.anchor,
+          focus: f ? { ...next.focus, offset: f[back ? 0 : 1] } : next.focus,
+        };
+      }
+      if (Range.isCollapsed(next)) return;
       setRange((prev) => (prev && Range.equals(prev, next) ? prev : next));
       setPicked([]);
     };
