@@ -20,15 +20,14 @@
  * тапом (`SONG-130`, `Strip`); структура — в Аркуші (вертикальному редакторі).
  */
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies } from "#modules/SingleSong/mode";
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
-import { readMeta, Song } from "../../model";
+import { Song } from "../../model";
 import { AutoscrollButton, AutoscrollFollow, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
 import { SongHeader } from "../header/SongHeader";
-import { BackButton, ModeToggle, SMALL_TILES } from "../header/SongTopBar";
+import { BackButton, ModeToggle, SMALL_TILES, SongTitle } from "../header/SongTopBar";
 import { Strip } from "./Strip";
 import { useDynamicsLanes, useStripView } from "./useStripView";
 import { usePlanEdit } from "./usePlanEdit";
@@ -51,7 +50,6 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
   const reading = useCanPlay();
   const [metaOpen, setMetaOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const meta = readMeta(song.doc);
   const dynamicsLanes = useDynamicsLanes(song, me);
   // Задуми й примітки на доріжках — в обох режимах (`SONG-106`, `SONG-120`).
   const plans = usePlanEdit({ song, me, zoom: view.zoom, stepPx: view.stepPx, on: canAnnotate });
@@ -73,16 +71,8 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <BackButton />
-          <button
-            type="button"
-            onClick={() => setMetaOpen((v) => !v)}
-            aria-expanded={metaOpen}
-            className="flex min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 text-left hover:bg-black/5"
-            title="Про пісню: темп, розмір, тональність, капо, показ, доріжки"
-          >
-            <span className="truncate text-base font-bold text-[#1e3a8a]">{meta.name || "Без назви"}</span>
-            <ChevronDown className={cn("size-4 shrink-0 text-stone-500 transition-transform", metaOpen && "rotate-180")} />
-          </button>
+          {/* Та сама кнопка назви, що й в аркуші: під назвою — розмір, темп, тональність, капо (`SONG-162`). */}
+          <SongTitle song={song} me={me} capoApplies={capoApplies} open={metaOpen} onToggle={() => setMetaOpen((v) => !v)} />
         </div>
         <div className="flex items-center gap-1.5">
           <PlaybackControls />

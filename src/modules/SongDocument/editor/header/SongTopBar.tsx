@@ -1,6 +1,6 @@
 /**
  * Шапка пісні — одна для кожного редактора, крім смуги (Герман 2026-12-13,
- * `SONG-151`):
+ * `SONG-151`; кнопка назви — `SongTitle` — та сама й у смузі, `SONG-162`):
  *
  *   [←] [Назва пісні ⌄]          [⋯] [📖|✏️]
  *        4/4 · 72 BPM · Am · капо 2   ← розмір, темп, тональність, капо (якщо діє)
@@ -43,17 +43,41 @@ type Props = {
   className?: string;
 };
 
-export function SongTopBar({ song, me, canEdit, capoApplies, simple, className }: Props) {
-  const [open, setOpen] = useState(false);
+/**
+ * Кнопка назви пісні — однакова в шапці кожного редактора, і в смузі теж
+ * (`SONG-151`, `SONG-162`): назва, а під нею розмір, темп, тональність і капо,
+ * якщо воно зараз діє (як «З капою» в деталях). Тап відкриває деталі пісні.
+ */
+export function SongTitle({ song, me, capoApplies, open, onToggle, className }: { song: Song; me: string | null; capoApplies: boolean; open: boolean; onToggle: () => void; className?: string }) {
   const meta = readMeta(song.doc);
   const capo = me ? readCapo(song.doc, me) : null;
-  // Під назвою — розмір, темп, тональність і капо, якщо воно зараз діє (як «З капою» в деталях).
   const facts = [
     meta.timeSignature,
     meta.bpm > 0 && `${meta.bpm} BPM`,
     meta.key.replace("sharp", "#"),
     capo && capo.fret > 0 && !capo.off && capoApplies && `капо ${capo.fret}`,
   ].filter(Boolean);
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className={cn("flex h-10 min-w-0 flex-col justify-center rounded-lg px-1.5 text-left hover:bg-black/5", className)}
+      title="Про пісню: темп, розмір, тональність, капо, показ"
+    >
+      <span className="flex max-w-full min-w-0 items-center gap-1">
+        <span className="truncate text-base leading-5 font-bold text-[#1e3a8a]">{meta.name || "Без назви"}</span>
+        <ChevronDown className={cn("size-4 shrink-0 text-stone-500 transition-transform", open && "rotate-180")} />
+      </span>
+      <span data-song-facts="" className="max-w-full truncate text-xs leading-4 font-semibold text-stone-500">
+        {facts.join(" · ")}
+      </span>
+    </button>
+  );
+}
+
+export function SongTopBar({ song, me, canEdit, capoApplies, simple, className }: Props) {
+  const [open, setOpen] = useState(false);
   return (
     <header
       data-song-top-bar=""
@@ -64,21 +88,7 @@ export function SongTopBar({ song, me, canEdit, capoApplies, simple, className }
       {open && <button type="button" aria-label="Закрити деталі пісні" tabIndex={-1} className="fixed inset-0 cursor-default" onClick={() => setOpen(false)} />}
       <div className={cn("relative flex items-center gap-1.5 px-1.5 pb-1", SMALL_TILES)}>
         <BackButton />
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="flex h-10 min-w-0 flex-1 flex-col justify-center rounded-lg px-1.5 text-left hover:bg-black/5"
-          title="Про пісню: темп, розмір, тональність, капо, показ"
-        >
-          <span className="flex max-w-full min-w-0 items-center gap-1">
-            <span className="truncate text-base leading-5 font-bold text-[#1e3a8a]">{meta.name || "Без назви"}</span>
-            <ChevronDown className={cn("size-4 shrink-0 text-stone-500 transition-transform", open && "rotate-180")} />
-          </span>
-          <span data-song-facts="" className="max-w-full truncate text-xs leading-4 font-semibold text-stone-500">
-            {facts.join(" · ")}
-          </span>
-        </button>
+        <SongTitle song={song} me={me} capoApplies={capoApplies} open={open} onToggle={() => setOpen((v) => !v)} className="flex-1" />
         <SongActions />
         <ModeToggle />
       </div>
