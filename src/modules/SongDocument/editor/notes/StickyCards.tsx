@@ -17,7 +17,11 @@
  */
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-/** Звідки липнуть картки: верх видимої частини аркуша (під шапкою, коли гортається сторінка). */
+/**
+ * Звідки липнуть картки: сам верх вигляду. `sticky` рахує від внутрішнього
+ * відступу коробки, що гортається, тож відступу згори в коробки Аркуша немає —
+ * він у вмісті (`SheetEditor`).
+ */
 export const STICK_TOP = "var(--sheet-stick-top, 0px)";
 const SHADOW = "0 6px 8px -6px rgba(63, 42, 6, 0.45)";
 
@@ -62,7 +66,6 @@ const NO_RAILS = new Rails();
 
 /** Межі в px від верху аркуша — однакові, хоч би що й як гортали. */
 const topIn = (el: Element, root: Element) => el.getBoundingClientRect().top - root.getBoundingClientRect().top;
-const bottomIn = (el: Element, root: Element) => el.getBoundingClientRect().bottom - root.getBoundingClientRect().top;
 
 type Props = {
   /** Рядок тексту моделі, над яким картки. */
@@ -82,7 +85,8 @@ export function StickyCards({ tl, lastTl, children }: Props) {
   const rails = root ? railsOf(root) : NO_RAILS;
   useSyncExternalStore(rails.subscribe, rails.snapshot);
 
-  // Межі рейки: від верху карток до низу останнього підсвіченого рядка, що зараз на екрані.
+  // Межі рейки: від верху карток до ВЕРХУ останнього підсвіченого рядка, що зараз на екрані —
+  // картка виїжджає, щойно до неї підходить цей рядок, і на нього не налазить (Герман 2026-12-20).
   useLayoutEffect(() => {
     const el = place.current;
     const editor = el?.closest("[data-slate-editor]");
@@ -94,7 +98,7 @@ export function StickyCards({ tl, lastTl, children }: Props) {
       let last: Element | null = null;
       for (let t = lastTl; t >= tl && !last; t--) last = editor.querySelector(`[data-text-line="${t}"]`);
       const top = topIn(el, editor);
-      const bottom = Math.max(top + height, last ? bottomIn(last, editor) : top + height);
+      const bottom = Math.max(top + height, last ? topIn(last, editor) : top + height);
       setCardsPx(height);
       setRailPx(bottom - top);
       own.set(tl, { top, bottom, height });

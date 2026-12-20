@@ -191,9 +191,10 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
           paneScroller(el);
         }}
         data-pane-box=""
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-3"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2"
       >
-      <div data-song-editor className="relative">
+      {/* Відступ згори — у вмісті, не в коробці: від відступу коробки рахує `sticky` карток (`NOTE-56`). */}
+      <div data-song-editor className="relative pt-3">
         <LostNotes song={song} notes={notes} />
         <Slate
           editor={view}

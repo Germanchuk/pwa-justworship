@@ -40,8 +40,9 @@ const resolveHex = (color: string): string =>
 
 const HIGHLIGHT_ALPHA = 0.32;
 // Підсвітка самого тексту пісні (аркуш і смуга, `NOTE-11`): блідіша за плитки
-// палітри й задуми — текст під нею має читатися як звичайний.
-const TEXT_MARK_ALPHA = 0.18;
+// палітри, задуми й картку примітки — текст під нею має читатися як звичайний,
+// а картка над ним — виділятись (Герман 2026-12-20; до того 0.18, як картка).
+const TEXT_MARK_ALPHA = 0.1;
 // Позначка, обрана тапом (`NOTE-36`): помітно густіша за звичайну, щоб серед
 // сусідніх і накладених позначок було видно, яку саме зараз керуємо.
 const SELECTED_ALPHA = 0.6;
@@ -74,6 +75,18 @@ export const textMarkBg = (hex: string): string =>
 export const selectedBg = (hex: string): string =>
   hexToRgba(hex, isStrike(hex) ? CARD_BG_ALPHA : SELECTED_ALPHA);
 
-export const cardBg = (hex: string): string => hexToRgba(hex, CARD_BG_ALPHA);
+/** Папір аркуша: на ньому картка примітки. */
+const PAPER: [number, number, number] = [0xf8, 0xf5, 0xeb];
+
+/**
+ * Фон картки примітки — непрозорий (`NOTE-55`): колір примітки, змішаний з
+ * папером, а не напівпрозорий. Прилипла картка (`NOTE-56`) лежить поверх
+ * тексту, і крізь неї текст не має просвічувати.
+ */
+export const cardBg = (hex: string): string => {
+  const [r, g, b] = hexToRgb(resolveHex(hex));
+  const mix = (c: number, p: number) => Math.round(p + (c - p) * CARD_BG_ALPHA);
+  return `rgb(${mix(r, PAPER[0])}, ${mix(g, PAPER[1])}, ${mix(b, PAPER[2])})`;
+};
 
 export const cardBorder = (hex: string): string => resolveHex(hex);
