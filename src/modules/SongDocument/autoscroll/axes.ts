@@ -45,17 +45,41 @@ export type Axis = {
   span: (ln: number) => Span | null;
   /** Рядок під точкою `c` вмісту. */
   lineAt: (c: number) => number | null;
-  /** Поставити лінію мітки на точку `c` вмісту (`SCROLL-1`). */
-  show: (el: HTMLElement, c: number) => void;
+  /**
+   * Поставити лінію мітки на точку `c` вмісту (`SCROLL-1`): зараз лише міряє,
+   * а пише — повернута функція. Так кілька виглядів у кадрі спершу всі
+   * міряють, потім усі пишуть (`views/frame.ts`), і браузер не перераховує
+   * стилі між ними.
+   */
+  show: (c: number) => (el: HTMLElement) => void;
   /**
    * Такт старту під точкою `c` (`SCROLL-46`): тік його початку в рядку `ln` і
-   * CSS, що його підсвічує. Немає — рядок стартує з початку (аркуш).
+   * його елемент — підсвітити (`markStartBar`). Немає — рядок стартує з початку (аркуш).
    */
-  barAt?: (ln: number, c: number) => { tick: number; css: string } | null;
+  barAt?: (ln: number, c: number) => { tick: number; el: HTMLElement } | null;
 };
 
 /** Такт, з якого стартує автоскрол (`SCROLL-46`), — та сама підсвітка, що й такти рядка в русі, лише одним тактом. */
 const START_BAR = "box-shadow: inset 0 0 0 999px rgb(59 130 246 / 0.16), inset 0 -3px 0 rgb(59 130 246 / 0.7);";
+
+/**
+ * Правило підсвітки такту старту — стале, на екран одне; такт отримує чи
+ * втрачає атрибут `data-start-bar`. До 2026-12-20 правило з адресою такту
+ * переписувалось у `<style>` — і браузер щоразу перераховував стилі всього
+ * документа, тисячі клітинок смуги на кожен такт під пальцем.
+ * На нотному стані — шаром поверх такту: свої фони такту лишаються під ним.
+ */
+export const START_BAR_CSS = `[data-start-bar]:not([data-staff-bar]) { ${START_BAR} }
+[data-staff-bar][data-start-bar]::before { content: ""; position: absolute; inset: 0; pointer-events: none; ${START_BAR} }`;
+
+/** Підсвітити такт старту `next` (`null` — жоден): попередній гасне. Лише записи — викликати після вимірів. */
+export function markStartBar(mark: { current: HTMLElement | null }, next: HTMLElement | null) {
+  const prev = mark.current;
+  if (prev === next && (!next || next.hasAttribute("data-start-bar"))) return;
+  prev?.removeAttribute("data-start-bar");
+  next?.setAttribute("data-start-bar", "");
+  mark.current = next;
+}
 
 /**
  * Рядок пісні в аркуші — від верху першого рядка тексту до низу останнього:
@@ -101,13 +125,16 @@ function rowsAxis(box: HTMLElement): Axis {
       const hit = rows.find((r) => r.getBoundingClientRect().bottom > y) ?? rows[rows.length - 1];
       return hit ? Number(hit.dataset.line) : null;
     },
-    show: (el, c) => {
+    show: (c) => {
       const r = box.getBoundingClientRect();
       const at = c - box.scrollTop;
-      el.style.transform = `translate(${r.left}px, ${r.top + at}px)`;
-      el.style.width = `${box.clientWidth}px`;
-      el.style.height = "1px";
-      el.style.opacity = at < 0 || at > height ? "0" : "1";
+      const width = box.clientWidth;
+      return (el) => {
+        el.style.transform = `translate(${r.left}px, ${r.top + at}px)`;
+        el.style.width = `${width}px`;
+        el.style.height = "1px";
+        el.style.opacity = at < 0 || at > height ? "0" : "1";
+      };
     },
   };
 }
@@ -141,15 +168,18 @@ function stripAxis(box: HTMLElement): Axis {
       const bars = Array.from(cell.children) as HTMLElement[];
       let b = bars.findIndex((bar) => bar.getBoundingClientRect().right > x + 0.5);
       if (b < 0) b = bars.length - 1;
-      return { tick: b * (Number(cell.dataset.barTicks) || 0), css: `[data-strip-line="${ln}"] > :nth-child(${b + 1}) { ${START_BAR} }` };
+      return { tick: b * (Number(cell.dataset.barTicks) || 0), el: bars[b] };
     },
-    show: (el, c) => {
+    show: (c) => {
       const r = box.getBoundingClientRect();
       const at = c - box.scrollLeft;
-      el.style.transform = `translate(${r.left + at}px, ${r.top}px)`;
-      el.style.width = "1px";
-      el.style.height = `${box.clientHeight}px`;
-      el.style.opacity = at < STRIP_GUTTER || at > box.clientWidth ? "0" : "1";
+      const [width, height] = [box.clientWidth, box.clientHeight];
+      return (el) => {
+        el.style.transform = `translate(${r.left + at}px, ${r.top}px)`;
+        el.style.width = "1px";
+        el.style.height = `${height}px`;
+        el.style.opacity = at < STRIP_GUTTER || at > width ? "0" : "1";
+      };
     },
   };
 }
@@ -179,14 +209,18 @@ function staffAxis(box: HTMLElement): Axis {
       const y = c - box.scrollTop + top();
       const bars = staffBarsOf(box, ln);
       const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
-      return hit ? { tick: barFrom(hit), css: `[data-staff-bar="${hit.dataset.staffBar}"]::before { content: ""; position: absolute; inset: 0; pointer-events: none; ${START_BAR} }` } : null;
+      return hit ? { tick: barFrom(hit), el: hit } : null;
     },
-    show: (el, c) => {
+    show: (c) => {
       const r = box.getBoundingClientRect();
-      el.style.transform = `translate(${r.left}px, ${r.top + c - box.scrollTop}px)`;
-      el.style.width = `${box.clientWidth}px`;
-      el.style.height = "1px";
-      el.style.opacity = "1";
+      const y = r.top + c - box.scrollTop;
+      const width = box.clientWidth;
+      return (el) => {
+        el.style.transform = `translate(${r.left}px, ${y}px)`;
+        el.style.width = `${width}px`;
+        el.style.height = "1px";
+        el.style.opacity = "1";
+      };
     },
   };
 }
@@ -243,9 +277,15 @@ export function spanAt(span: (ln: number) => Span | null, lines: TimedLine[], at
  * такту. Тож стоп і новий старт продовжують з того самого місця. На краях
  * пісні мітка з'їжджає (`SCROLL-2`), тож скролом досяжний кожен рядок і такт.
  */
-export function focusStart(where: Where, box: HTMLElement | null, lines: TimedLine[]): { line: number; tick: number; css: string } | null {
-  const axis = axisOf(where, box);
-  const track = axis && trackOf(axis, lines);
+export function focusStart(
+  where: Where,
+  box: HTMLElement | null,
+  lines: TimedLine[],
+  /** Вісь і трек, уже зібрані в цьому кадрі: збирати їх удруге — двічі міряти рядки. */
+  ready?: { axis: Axis; track: Track },
+): { line: number; tick: number; bar: HTMLElement | null } | null {
+  const axis = ready?.axis ?? axisOf(where, box);
+  const track = ready?.track ?? (axis && trackOf(axis, lines));
   if (!axis || !track) return null;
   const c = focusAt(track, axis.read());
   const line = axis.lineAt(c);
@@ -253,5 +293,5 @@ export function focusStart(where: Where, box: HTMLElement | null, lines: TimedLi
   // Рядок без часу під міткою — старт з наступного, що звучить, з його початку.
   const timed = lines.find((t) => t.ln >= line);
   const bar = timed?.ln === line ? axis.barAt?.(line, c) : null;
-  return { line, tick: bar && timed ? Math.min(bar.tick, timed.ticks - 1) : 0, css: bar?.css ?? "" };
+  return { line, tick: bar && timed ? Math.min(bar.tick, timed.ticks - 1) : 0, bar: bar?.el ?? null };
 }

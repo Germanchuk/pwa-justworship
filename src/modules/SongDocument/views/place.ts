@@ -21,6 +21,7 @@ import { layout, lineKind, lineTicks, readMeta, type Song } from "../model";
 import { axisOf, spanAt, trackOf, type Span, type Where } from "../autoscroll/axes";
 import { focusAt, scrollFor, type Track } from "../autoscroll/focus";
 import type { TimedLine } from "../autoscroll/run";
+import { onFrameFirst } from "./frame";
 
 /**
  * Місце — точка на ламаній з меж рядків: `k` — відрізок між сусідніми межами
@@ -51,7 +52,6 @@ const entries = new Map<string, Entry>();
 let lead: string | null = null;
 let place: Place | null = null;
 let suspended = false;
-let raf = 0;
 let linesCache: { key: unknown; lines: TimedLine[] } | null = null;
 
 /**
@@ -146,7 +146,6 @@ function leader(): Entry | null {
 }
 
 function sync() {
-  raf = 0;
   if (suspended) return;
   const l = leader();
   if (!l) return;
@@ -158,9 +157,7 @@ function sync() {
   for (const e of entries.values()) if (e !== l) placeTo(e, p, lines);
 }
 
-const schedule = () => {
-  if (!raf) raf = requestAnimationFrame(sync);
-};
+const schedule = () => onFrameFirst(sync);
 
 /**
  * Вигляд `id` гортається в `box` (вісь `where`). Повертає «прибрати». Новий

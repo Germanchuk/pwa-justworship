@@ -55,9 +55,10 @@ import { frameClock } from "../editor/playback/follow";
 import { lanePlayer } from "../playback/player";
 import { autoscrollChannel, DEVICE_ID, useAutoscrollRun } from "./channel";
 import { leadAxis, setPlaceSuspended } from "../views/place";
+import { dropFrame, onFrame } from "../views/frame";
 import { focusAt, scrollFor } from "./focus";
 import { STRIP_GUTTER } from "../editor/strip/Strip";
-import { axisOf, barFrom, focusStart, spanAt, staffBarsOf, trackOf, type Where } from "./axes";
+import { axisOf, barFrom, focusStart, markStartBar, spanAt, staffBarsOf, trackOf, type Where } from "./axes";
 import { clickAlong } from "./click";
 import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
 import { needleLeft } from "../editor/staff/shared";
@@ -158,7 +159,7 @@ function aimRows(box: HTMLElement | null, lines: TimedLine[], marker: HTMLElemen
     want: scrollFor(track, y),
     read: axis.read,
     write: axis.write,
-    paint: () => marker && axis.show(marker, y),
+    paint: () => marker && axis.show(y)(marker),
   };
 }
 
@@ -280,7 +281,7 @@ function inputTracker(box: HTMLElement | null) {
  * цикл — прямо в DOM: React на кожен кадр — надто дорого.
  */
 /** Що ініціатор бачить, поки гортає (`SCROLL-47`): лінія мітки й підсвітка такту, з якого гурт продовжить. */
-type SteerView = { guide: RefObject<HTMLDivElement | null>; css: RefObject<HTMLStyleElement | null> };
+type SteerView = { guide: RefObject<HTMLDivElement | null>; bar: { current: HTMLElement | null } };
 
 function useGlide(where: Where, song: Song, songId: string | number | null, run: AutoscrollRun | null, on: boolean, mine: boolean, scroller: Box | undefined, marker: RefObject<HTMLDivElement | null>, view: SteerView) {
   useEffect(() => {
@@ -311,12 +312,14 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
       const guide = view.guide.current;
       const axis = on ? axisOf(where, box) : null;
       const track = axis && trackOf(axis, lines);
+      // Спершу всі виміри, потім записи.
+      const bar = on && axis && track ? (focusStart(where, box, lines, { axis, track })?.bar ?? null) : null;
+      const put = axis && track ? axis.show(focusAt(track, axis.read())) : null;
       if (guide) {
-        if (axis && track) axis.show(guide, focusAt(track, axis.read()));
+        if (put) put(guide);
         else guide.style.opacity = "0";
       }
-      const css = on ? (focusStart(where, box, lines)?.css ?? "") : "";
-      if (view.css.current && view.css.current.textContent !== css) view.css.current.textContent = css;
+      markStartBar(view.bar, bar);
       if (on) {
         if (marker.current) marker.current.style.opacity = "0";
         staffNeedleOff(needle);
@@ -475,24 +478,26 @@ function useKeepAnchor(song: Song, songId: string | number | null, run: Autoscro
  */
 function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; lines: TimedLine[] }) {
   const guide = useRef<HTMLDivElement>(null);
-  const barCss = useRef<HTMLStyleElement>(null);
+  const startBar = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    let raf = 0;
+    const key = {};
+    // Виміри цього вигляду — у фазі читання спільного кадру, записи — після вимірів усіх виглядів (`views/frame.ts`).
     const paint = () => {
-      raf = 0;
       const el = guide.current;
-      const axis = axisOf(where, scroller?.current ?? null);
-      const track = axis && trackOf(axis, lines);
       if (!el) return;
-      if (!axis || !track) return void (el.style.opacity = "0");
-      axis.show(el, focusAt(track, axis.read()));
+      const box = scroller?.current ?? null;
+      const axis = axisOf(where, box);
+      const track = axis && trackOf(axis, lines);
+      if (!axis || !track) return () => ((el.style.opacity = "0"), markStartBar(startBar, null));
+      const put = axis.show(focusAt(track, axis.read()));
       // Такт старту — підсвіткою, стилем прямо в DOM: клітинки смуги мемо, а правило лишається (`SCROLL-46`).
-      const css = focusStart(where, scroller?.current ?? null, lines)?.css ?? "";
-      if (barCss.current && barCss.current.textContent !== css) barCss.current.textContent = css;
+      const bar = focusStart(where, box, lines, { axis, track })?.bar ?? null;
+      return () => {
+        put(el);
+        markStartBar(startBar, bar);
+      };
     };
-    const ask = () => {
-      if (!raf) raf = requestAnimationFrame(paint);
-    };
+    const ask = () => onFrame(key, paint);
     const target: HTMLElement | Window = scroller?.current || window;
     target.addEventListener("scroll", ask, { passive: true });
     window.addEventListener("resize", ask);
@@ -500,7 +505,8 @@ function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; 
     const timer = window.setInterval(ask, 500);
     ask();
     return () => {
-      cancelAnimationFrame(raf);
+      dropFrame(key);
+      markStartBar(startBar, null);
       target.removeEventListener("scroll", ask);
       window.removeEventListener("resize", ask);
       window.clearInterval(timer);
@@ -508,7 +514,6 @@ function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; 
   }, [where, scroller, lines]);
   return (
     <>
-      <style ref={barCss} />
       <div ref={guide} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: GUIDE, opacity: 0 }} />
     </>
   );
@@ -585,8 +590,8 @@ export function AutoscrollPane({ song, where, scroller }: { song: Song; where: W
 
   const marker = useRef<HTMLDivElement>(null);
   const steerGuide = useRef<HTMLDivElement>(null);
-  const steerCss = useRef<HTMLStyleElement>(null);
-  const view = useMemo(() => ({ guide: steerGuide, css: steerCss }), []);
+  const steerBar = useRef<HTMLElement | null>(null);
+  const view = useMemo(() => ({ guide: steerGuide, bar: steerBar }), []);
   useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker, view);
 
   const ln = reading && phase && phase.kind !== "ended" ? phase.ln : null;
@@ -597,7 +602,6 @@ export function AutoscrollPane({ song, where, scroller }: { song: Song; where: W
   return (
     <>
       {/* Гортає ініціатор — мітка й такт, з якого гурт продовжить (`SCROLL-47`); ставить їх цикл кадрів. Після стилю руху — щоб перекрити. */}
-      <style ref={steerCss} />
       <div ref={steerGuide} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5]" style={{ background: GUIDE, opacity: 0 }} />
       {/* Мить у смузі — тонка риска через усю висоту; ставить її цикл кадрів (`useGlide`). */}
       {where === "strip" && <div ref={marker} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[5] w-0.5" style={{ background: "rgb(59 130 246 / 0.7)", opacity: 0 }} />}

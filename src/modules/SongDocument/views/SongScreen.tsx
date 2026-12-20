@@ -24,7 +24,7 @@ import { usePaneTilesSlot } from "#modules/SingleSong/components/SongControls/me
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Song } from "../model";
 import { AutoscrollScreen } from "../autoscroll/Autoscroll";
-import type { Where } from "../autoscroll/axes";
+import { START_BAR_CSS, type Where } from "../autoscroll/axes";
 import { SheetEditor } from "../editor/SongEditor";
 import { StripSong } from "../editor/strip/StripSong";
 import { StaffSong } from "../editor/staff/StaffSong";
@@ -103,6 +103,8 @@ function Screen({ song }: { song: Song }) {
     <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
       {/* Картка примітки над табами в правці — один рядок (`SONG-173`). */}
       <style>{`[data-companion="row"] [data-note-cards] textarea { max-height: 1.6em; overflow: hidden; }`}</style>
+      {/* Підсвітка такту старту автоскролу — правило стале, такт отримує атрибут (`markStartBar`). */}
+      <style>{START_BAR_CSS}</style>
       {!stripAlone && <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={aloneFormat === "phone"} className="shrink-0" />}
       <div className={cn("flex min-h-0 flex-1", column ? "flex-col" : "flex-row")}>
         {shown.map((p, i) => (
