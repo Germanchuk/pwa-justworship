@@ -23,7 +23,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { MENU_TILE } from "#modules/SingleSong/components/SongControls/tile";
-import { useNotesViewers, useSetNotesAudience } from "#modules/SingleSong/redux/selectors";
+import { useSetNotesAudience } from "#modules/SingleSong/redux/selectors";
+import { usePaneViewers, usePaneViewersSetter } from "../../views/pane";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useBandMembers, useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { noteCounts } from "../../model";
@@ -33,8 +34,9 @@ import { useDocVersion } from "../useLinesDoc";
 /** Хто є у виборі й хто відмічений. `null` — обирати нема з кого (`NOTE-23`). */
 export function useAudience() {
   const me = useCurrentUsername();
-  const viewers = useNotesViewers();
-  const setAudience = useSetNotesAudience();
+  // Виглядів кілька — у кожного свій вибір (`SONG-169`); один — спільний, з «⋯».
+  const viewers = usePaneViewers();
+  const setAudience = usePaneViewersSetter(useSetNotesAudience());
   const members = useBandMembers();
   // Інші члени гурту, окрім мене.
   const others = members.map((m) => m.username).filter((u): u is string => !!u && u !== me);

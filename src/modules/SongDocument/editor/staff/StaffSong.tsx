@@ -7,12 +7,11 @@
  * пади, без тривалостей. Решта в них спільна: такти, курсор, функції,
  * виділення, програвання. Стоїть, як горизонтальний, поверх звичайних барів.
  *
- *   [←] [Назва ⌄ / Таби · Акім]  [⋯] [📖|✏️]  ← шапка, як у кожного редактора (`SongTopBar`, `SONG-151`)
- *   Приспів (8)                          [↻]   ← «де ми»: частина, скільки в ній тактів,
- *                                        [▶]     ↻ ▶ — програвання доріжки, плитками справа (`StaffPlay`)
- *   | Am | F |                                   рядок, чий такт зараз згори (`SONG-141`);
- *   Ти святий, Господь                           липне під шапкою
- *   ────────────────────────────────────
+ *   [←] [Назва ⌄]                [⋯] [📖|✏️]  ← шапка екрана, одна на всі вигляди (`SONG-151`)
+ *   ┌ Аркуш / Смуга ─────────────[📄|≡]┐ [↻]   ← сама пісня над тактами (`SONG-173`): у читанні —
+ *   │ | Am | F |                       │ [▶]     пів екрана, у правці — рядок і картка над ним;
+ *   │ Ти святий, Господь               │         ↻ ▶ — у стовпчику плиток екрана (`StaffPlay`)
+ *   └──────────────────────────────────┘
  *   1 e ┤──10──8───────── │                  ← такти пісні підряд, такт — стан на
  *   2 e ┤──────────────── │                    всю ширину (`SONG-137`)
  *   - - - - - - - - - - - - - - - - - -        ← межа рядків
@@ -30,10 +29,10 @@
  * нот — `lengths` слота, паузи — `rests` (`model/staff.ts`, ADR-0015, ADR-0017,
  * ADR-0018).
  */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
-import { useCanEditContent, useCanPlay, useCapoApplies } from "#modules/SingleSong/mode";
+import { useCanEditContent } from "#modules/SingleSong/mode";
 import {
   addLane,
   barRepeats,
@@ -44,7 +43,6 @@ import {
   EIGHTH_TICKS,
   layout,
   lengthAt,
-  lengthShort,
   lineKind,
   linesOf,
   lineTicks,
@@ -74,14 +72,14 @@ import {
   type StaffKind,
   type TabEffect,
 } from "../../model";
-import { AutoscrollButton, AutoscrollFollow, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
+import { AutoscrollPane } from "../../autoscroll/Autoscroll";
+import { usePane, usePaneScroller } from "../../views/pane";
+import { leadPane } from "../../views/place";
+import { CompanionPane, PaneTiles } from "../../views/SongScreen";
 import { lanePlayer } from "../../playback/player";
 import type { Span } from "../../playback/timeline";
-import { chordRuns, chordInk } from "../chordInk";
-import { SongTopBar } from "../header/SongTopBar";
 import { chooseSongEditor, useChosenLane } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
-import { useSongSession } from "../useSongSession";
 import { DrumGrid } from "./DrumGrid";
 import { DrumPads } from "./DrumPads";
 import { drumPadsPx, kitOf, type Kit } from "./kits";
@@ -90,9 +88,6 @@ import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay, type StaffPlan } from "./StaffPlay";
 import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
-
-/** Плитки автоскролу — розміру плиток програвання (`STRIP_BUTTON`). */
-const STAFF_TILE = "size-10 rounded-[14px] [&_svg]:size-5";
 
 /** Тривалість, вибрана на клавіатурі спершу, — восьма. */
 const DEFAULT_DUR = 48;
@@ -127,9 +122,8 @@ export function StaffSong({ song }: { song: Song }) {
   const canEdit = useCanEditContent();
   const me = useCurrentUsername() ?? null;
   useDocVersion(song.doc);
-  useSongSession(song);
-  const capoApplies = useCapoApplies();
-  const reading = useCanPlay();
+  const pane = usePane();
+  const paneScroller = usePaneScroller();
   const scroller = useRef<HTMLDivElement>(null);
   const meta = readMeta(song.doc);
   const ts = meta.timeSignature;
@@ -228,7 +222,7 @@ export function StaffSong({ song }: { song: Song }) {
       const laneId = id;
       fn((line) => staffSlotForWrite(kind, line, laneId));
     });
-    if (!lane) chooseSongEditor("lane", id);
+    if (!lane) chooseSongEditor("lane", id, pane?.pane.id);
   };
   /** Правка в рядку курсора, на його місці. */
   const write = (fn: (slot: ReturnType<typeof staffSlotForWrite>, pos: number) => void) => {
@@ -312,9 +306,9 @@ export function StaffSong({ song }: { song: Song }) {
     onRepeat: (side: "start" | "end") => write((slot) => toggleRepeat(slot, bar, side)),
   };
 
-  /** Такт під зоною «де ми» — звідки грати в читанні (чи без курсора). */
+  /** Такт згори вигляду — звідки грати в читанні (чи без курсора). */
   const barUnderZone = () => {
-    const key = topBar();
+    const key = topBar(scroller.current);
     const [ln, from] = (key ?? "").split(":").map(Number);
     return key ? bars.findIndex((b) => b.row.ln === ln && b.from === from) : -1;
   };
@@ -336,10 +330,11 @@ export function StaffSong({ song }: { song: Song }) {
   };
   const hidden = () => songLanes(song.doc).filter((l) => l.id !== laneRef.current).map((l) => l.id);
 
-  // Клавіші на ПК: стрілки й стирання (undo/redo — `useSongSession`).
+  // Клавіші на ПК: стрілки й стирання (undo/redo — `useSongSession`); виглядів кілька — лише тому, якого торкались останнім.
   useEffect(() => {
     if (!canEdit) return;
     const onKey = (e: KeyboardEvent) => {
+      if (pane && pane.count > 1 && leadPane() !== pane.pane.id) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, [contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowRight") right();
@@ -352,18 +347,10 @@ export function StaffSong({ song }: { song: Song }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Курсор пішов за край видимого — гортаємо до нього (зона «де ми» — `scroll-margin` курсора).
+  // Курсор пішов за край видимого — гортаємо до нього.
   useEffect(() => {
-    document.querySelector("[data-staff-cursor]")?.scrollIntoView({ block: "nearest" });
+    scroller.current?.querySelector("[data-staff-cursor]")?.scrollIntoView({ block: "nearest" });
   }, [live?.line, live?.pos]);
-
-  // Сторінка під цим виглядом не гортається: гортається сама пісня.
-  useEffect(() => {
-    const html = document.documentElement;
-    const was = html.style.overflow;
-    html.style.overflow = "hidden";
-    return () => void (html.style.overflow = was);
-  }, []);
 
   const hint = !rows.length
     ? `У пісні немає тактів, а ${words.what} пишуться в такти рядка акордів. Розмітьте такти «|» в акордах в Аркуші.`
@@ -374,25 +361,27 @@ export function StaffSong({ song }: { song: Song }) {
         : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
-      {/* Шапка — завжди згори, поза прокруткою (Герман 2026-12-13), та сама, що в Аркуші (`SONG-151`). */}
-      <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} className="mx-auto w-full max-w-xl shrink-0" />
-      {/* ↻ ▶ — плитками під шапкою справа (`SONG-150`): місце нульової висоти, плитки висять над піснею. */}
-      {/* Автоскрол гурту — під ними, лише в читанні (`SCROLL-4`, `SCROLL-5`): ті самі правила, що в Аркуші й смузі (JUS-60). */}
-      {(lane || (reading && rows.length > 0)) && (
-        <div className="relative z-30 mx-auto h-0 w-full max-w-xl shrink-0">
-          <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
-            {lane && <StaffPlay song={song} me={me} perBar={perBar} plan={plan} what={words.what} selectionKey={selected.map(barNo).join(",")} hidden={hidden} />}
-            {reading && rows.length > 0 && <AutoscrollButton song={song} where="staff" scroller={scroller} className={STAFF_TILE} />}
-            {reading && rows.length > 0 && <CountInToggle song={song} className={STAFF_TILE} />}
-            {reading && rows.length > 0 && <CuesToggle song={song} className={STAFF_TILE} />}
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col" style={{ background: PAPER }}>
+      {/* Над тактами — сама пісня: Аркуш чи Смуга, пів екрана в читанні, рядок у правці (`SONG-173`).
+          Лише коли вигляд один: поряд з іншими слова й акорди показують вони. */}
+      {(!pane || pane.count === 1) && !pane?.companion && <CompanionPane song={song} size={canEdit ? "row" : "half"} />}
+      {/* ↻ ▶ — у стовпчику плиток екрана (`SONG-150`, `SONG-171`), порталом. */}
+      {lane && (
+        <PaneTiles>
+          <StaffPlay song={song} me={me} perBar={perBar} plan={plan} what={words.what} selectionKey={selected.map(barNo).join(",")} hidden={hidden} scroller={scroller} />
+        </PaneTiles>
       )}
-      <AutoscrollFollow song={song} where="staff" scroller={scroller} />
-      <div ref={scroller} data-staff-scroller="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <AutoscrollPane song={song} where="staff" scroller={scroller} />
+      <div
+        ref={(el) => {
+          scroller.current = el;
+          paneScroller(el);
+        }}
+        data-staff-scroller=""
+        data-pane-box=""
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
         <div className="mx-auto w-full max-w-xl pb-8">
-          {rows.length > 0 && <NowZone rows={rows} parts={parts} ts={ts} />}
           {hint && <p className="my-2 mr-14 ml-3 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
           <div className="pl-1 pr-2 pt-1">
             {rows.map((row, i) => (
@@ -476,65 +465,6 @@ export function StaffSong({ song }: { song: Song }) {
   );
 }
 
-/**
- * Зона «де ми» (`SONG-141`): частина й рядок, чий такт першим видно під нею.
- * Стан — тут, а не в `StaffSong`: прокрутка перемальовує лише зону, а не всі
- * такти пісні (інакше на зміні рядка кадр ішов до 100 мс і шапка рвалась).
- * Рядки зони однорядкові — висота стала, пісня під нею не стрибає; рядка
- * частин чи слів немає, коли в пісні немає жодної частини чи жодного слова.
- */
-function NowZone({ rows, parts, ts }: { rows: Row[]; parts: Part[]; ts: string }) {
-  const zone = useRef<HTMLDivElement>(null);
-  const [index, setIndex] = useState(0);
-  const measure = () => {
-    const el = zone.current;
-    if (!el) return;
-    const bottom = el.getBoundingClientRect().bottom;
-    const staves = el.closest("[data-staff-scroller]")?.querySelectorAll<HTMLElement>("[data-staff-row]") ?? [];
-    // Перший такт, що здебільшого видно під зоною: такти йдуть згори вниз — двійковий пошук.
-    let [lo, hi] = [0, staves.length];
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      const r = staves[mid].getBoundingClientRect();
-      if (r.top + r.height / 2 > bottom) hi = mid;
-      else lo = mid + 1;
-    }
-    const hit = staves[Math.min(lo, staves.length - 1)];
-    if (hit) setIndex(Number(hit.dataset.staffRow));
-  };
-  useLayoutEffect(measure);
-  useEffect(() => {
-    const scroller = zone.current?.closest("[data-staff-scroller]");
-    if (!scroller) return;
-    let frame = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-  const now = rows[Math.min(index, rows.length - 1)];
-  const part = parts[now.part];
-  const labels = parts.some((p) => p.label !== null && p.ticks > 0);
-  const words = rows.some((r) => r.at.words.trim());
-  return (
-    <div ref={zone} data-staff-now="" aria-live="polite" className="sticky top-0 z-20 border-b border-stone-300 py-1 pr-14 pl-3" style={{ background: PAPER }}>
-      {labels && (
-        <div className="truncate text-base font-bold leading-6 text-stone-700">
-          {part.label ?? "\u00a0"}
-          {part.label !== null && <span className="font-semibold text-stone-500"> ({lengthShort(part.ticks / EIGHTH_TICKS, ts)})</span>}
-        </div>
-      )}
-      <div className="truncate text-lg font-bold leading-6">{chordsInk(now.at.chords)}</div>
-      {words && <div className="truncate text-lg font-medium leading-6 text-[#1e3a8a]">{now.at.words || "\u00a0"}</div>}
-    </div>
-  );
-}
-
 type StavesProps = {
   /** Номер рядка серед рядків з тактами — по ньому зона «де ми» знає, чий такт згори. */
   index: number;
@@ -559,7 +489,7 @@ type StavesProps = {
   onToggle: (from: number) => void;
 };
 
-/** Такти рядка — стан за станом, без слів: їх показує зона «де ми». `data-staff-bar` — «рядок:початок», по ньому програвач знаходить такт. */
+/** Такти рядка — стан за станом, без слів: їх показує вигляд пісні згори (`SONG-173`). `data-staff-bar` — «рядок:початок», по ньому програвач знаходить такт. */
 function RowStaves({ index, row, kit, perBar, beat, dur, canEdit, cursor, cursorSpan, cursorString, onPick, selected, selecting, onToggle }: StavesProps) {
   const { ticks, start, columns } = row;
   const bars = Array.from({ length: Math.ceil(ticks / perBar) }, (_, b) => ({ from: b * perBar, ticks: Math.min(perBar, ticks - b * perBar) }));
@@ -590,20 +520,11 @@ function RowStaves({ index, row, kit, perBar, beat, dur, canEdit, cursor, cursor
   });
 }
 
-/** Акорди: такти, що займають час, — яскраві, решта — бліді (`SONG-132`). */
-const chordsInk = (text: string) =>
-  text
-    ? chordRuns(text).map(({ from, to, timed }) => (
-        <span key={from} style={{ color: chordInk(timed) }}>
-          {text.slice(from, to)}
-        </span>
-      ))
-    : " ";
-
-/** Перший такт, що здебільшого видно під зоною «де ми»: його `data-staff-bar`. Такти йдуть згори вниз — двійковий пошук. */
-function topBar(): string | null {
-  const bottom = document.querySelector("[data-staff-now]")?.getBoundingClientRect().bottom ?? 0;
-  const staves = document.querySelectorAll<HTMLElement>("[data-staff-scroller] [data-staff-bar]");
+/** Перший такт, що здебільшого видно згори вигляду: його `data-staff-bar`. Такти йдуть згори вниз — двійковий пошук. */
+function topBar(box: HTMLElement | null): string | null {
+  if (!box) return null;
+  const bottom = box.getBoundingClientRect().top;
+  const staves = box.querySelectorAll<HTMLElement>("[data-staff-bar]");
   let [lo, hi] = [0, staves.length];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;

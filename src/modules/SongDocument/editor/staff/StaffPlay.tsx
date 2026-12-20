@@ -14,7 +14,7 @@
  * людина не погортає сама. Голку й підсвітку малює цикл кадрів прямо в DOM, як у
  * вертикальному транспорті: React на кожен кадр перемальовував би всі такти.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Crosshair, Play, Repeat, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { readTempo, Song } from "../../model";
@@ -49,9 +49,11 @@ type Props = {
   selectionKey: string;
   /** Доріжки, що не звучать: усі, крім тієї, що на екрані. */
   hidden: () => readonly string[];
+  /** Коробка вигляду табів: такти шукаю лише в ній (зміна `song-views`). */
+  scroller: RefObject<HTMLElement | null>;
 };
 
-export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden }: Props) {
+export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden, scroller: box }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -88,7 +90,7 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden }
 
   // Гортаєш сам — стеження вимикається.
   useEffect(() => {
-    const scroller = document.querySelector("[data-staff-scroller]");
+    const scroller = box.current;
     if (!playing || !scroller) return;
     const off = () => setFollow(false);
     scroller.addEventListener("touchmove", off, { passive: true });
@@ -120,7 +122,7 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden }
       if (next !== key) {
         clear();
         key = next;
-        bar = next ? document.querySelector<HTMLElement>(`[data-staff-scroller] [data-staff-bar="${next}"]`) : null;
+        bar = next ? (box.current?.querySelector<HTMLElement>(`[data-staff-bar="${next}"]`) ?? null) : null;
         bar?.setAttribute("data-playing", "");
         if (bar && followRef.current) toBar(bar);
       }
@@ -141,7 +143,7 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden }
 
   // Стеження повернули — одразу до такту, що грає.
   useEffect(() => {
-    const bar = follow ? document.querySelector<HTMLElement>("[data-staff-scroller] [data-staff-bar][data-playing]") : null;
+    const bar = follow ? (box.current?.querySelector<HTMLElement>("[data-staff-bar][data-playing]") ?? null) : null;
     if (bar) toBar(bar);
   }, [follow]);
 
@@ -177,9 +179,8 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden }
   );
 }
 
-/** Такт, що грає, — під зону «де ми», щоб наступні було видно. */
+/** Такт, що грає, — згори вигляду, щоб наступні було видно. */
 function toBar(bar: HTMLElement) {
-  const zone = document.querySelector<HTMLElement>("[data-staff-now]");
-  bar.style.scrollMarginTop = `${(zone?.offsetHeight ?? 0) + 4}px`;
+  bar.style.scrollMarginTop = "4px";
   bar.scrollIntoView({ block: "start", behavior: "smooth" });
 }

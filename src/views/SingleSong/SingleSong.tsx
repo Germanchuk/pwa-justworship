@@ -5,7 +5,6 @@ import { useDispatch } from "react-redux";
 import { useSetSong } from "#modules/SingleSong/redux/selectors";
 import { parseSongMode } from "#modules/SingleSong/mode";
 import { bandPath } from "#constants/routes";
-import {SongControls} from "#modules/SingleSong/components/SongControls/SongControls";
 import {SongMenuSlotProvider} from "#modules/SingleSong/components/SongControls/menuSlot";
 import {setNotesAudience} from "#modules/SingleSong/redux/songSlice";
 import {useWakeLock} from "#hooks/useWakeLock";
@@ -50,8 +49,8 @@ export default function SingleSong() {
 
   return (
     <SongMenuSlotProvider>
+      {/* Шапка, вигляди й стовпчик плиток — екран пісні (`SongScreen`). */}
       <Song />
-      <SongControls />
     </SongMenuSlotProvider>
   );
 }

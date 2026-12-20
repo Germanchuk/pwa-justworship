@@ -1,6 +1,6 @@
 import React, {useRef, useState} from "react";
 import {EllipsisHorizontalIcon} from "@heroicons/react/24/outline";
-import {ChevronRight, FileText} from "lucide-react";
+import {ChevronRight, Columns2, FileText, Square} from "lucide-react";
 
 import {
   DropdownMenu,
@@ -16,6 +16,9 @@ import {AudienceItems, useAudience} from "#modules/SongDocument/editor/notes/Not
 import {setDynamicsPanel, useDynamicsPanel} from "#modules/SongDocument/editor/dynamics/panel";
 import {EditorPicker, useEditorName} from "#modules/SongDocument/editor/header/EditorPicker";
 import {chooseSongEditor, useSongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
+import {addPane, keepOnlyPane, usePanes} from "#modules/SongDocument/views/layout";
+import {useLimits} from "#modules/SongDocument/views/limits";
+import {leadPane} from "#modules/SongDocument/views/place";
 import {createDocument} from "../../services";
 import {useCanEditContent} from "../../mode";
 import {getActiveSongEditor} from "../SlateLyricsPlayground/songEditorRegistry";
@@ -33,6 +36,9 @@ import {MENU_TILE} from "./tile";
  *   Аркуш                    ← одразу в Аркуш, лише поза ним (Герман 2026-12-18)
  *   Редактор   Таби ›        ← шторка з редакторами й доріжками пісні
  *                              (`SONG-124`, `EditorPicker`)
+ *   Додати вигляд            ← ще один редактор поряд (`SONG-166`), поки є місце
+ *   Один вигляд              ← лише коли виглядів кілька; тоді «Аркуш», «Редактор»
+ *                              і «Показ» — у шапці кожного вигляду (`SONG-164`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
  *   Завантажити .docx
  *   Показ ▸ Від іншого користувача ▸ учасники з галочками
@@ -43,8 +49,13 @@ export const SongActions = () => {
   const canDelete = useCanEditContent();
   const dynamics = useDynamicsPanel();
   const editor = useEditorName();
-  const sheet = useSongEditorKind() === "vertical";
+  const editorKind = useSongEditorKind();
+  const sheet = editorKind === "vertical";
   const [picker, setPicker] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const panes = usePanes();
+  const {max} = useLimits();
+  const multi = panes.length > 1;
   const audience = useAudience();
   const deleteDialog = useRef<HTMLDialogElement>(null);
   /** Яке підменю розгорнуте: «Показ» чи ще й «Від іншого користувача» в ньому. */
@@ -61,19 +72,33 @@ export const SongActions = () => {
           <EllipsisHorizontalIcon className="size-7" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="bottom" align="end" className="min-w-56">
-          {!sheet && (
+          {!sheet && !multi && (
             <DropdownMenuItem onSelect={() => chooseSongEditor("vertical")}>
               <FileText className="text-[#1e3a8a]" />
               Аркуш
             </DropdownMenuItem>
           )}
           {/* Шторка — після того, як меню закрилось: інакше воно забирає фокус і дотики назад собі. */}
-          <DropdownMenuItem onSelect={() => setTimeout(() => setPicker(true))}>
-            <editor.Icon className="text-[#1e3a8a]" />
-            <span className="flex-1">Редактор</span>
-            <span className="max-w-28 truncate text-muted-foreground">{editor.name}</span>
-            <ChevronRight />
-          </DropdownMenuItem>
+          {!multi && (
+            <DropdownMenuItem onSelect={() => setTimeout(() => setPicker(true))}>
+              <editor.Icon className="text-[#1e3a8a]" />
+              <span className="flex-1">Редактор</span>
+              <span className="max-w-28 truncate text-muted-foreground">{editor.name}</span>
+              <ChevronRight />
+            </DropdownMenuItem>
+          )}
+          {panes.length < max && (
+            <DropdownMenuItem onSelect={() => setTimeout(() => setAdding(true))}>
+              <Columns2 className="text-[#1e3a8a]" />
+              Додати вигляд
+            </DropdownMenuItem>
+          )}
+          {multi && (
+            <DropdownMenuItem onSelect={() => keepOnlyPane(leadPane() ?? panes[0].id)}>
+              <Square className="text-[#1e3a8a]" />
+              Один вигляд
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem checked={dynamics} onCheckedChange={(on) => setDynamicsPanel(!!on)}>
             Динаміка
@@ -82,7 +107,7 @@ export const SongActions = () => {
           <DropdownMenuItem onSelect={() => createDocument(getActiveSongEditor(), username)}>
             Завантажити .docx
           </DropdownMenuItem>
-          {audience && (
+          {audience && !multi && (
             <>
               <Unfold open={depth >= 1} onToggle={() => setDepth(depth >= 1 ? 0 : 1)}>
                 Показ
@@ -114,6 +139,13 @@ export const SongActions = () => {
       {/* Поза кнопкою: інакше діалог успадкував би її стилі тексту. */}
       {canDelete && <DeleteSongDialog dialogRef={deleteDialog} />}
       <EditorPicker open={picker} onOpenChange={setPicker} />
+      <EditorPicker
+        open={adding}
+        onOpenChange={setAdding}
+        title="Додати вигляд"
+        // Перший вигляд, що був «за екраном», отримує свій редактор явно — той, що зараз на екрані.
+        onPick={(kind, lane) => addPane(kind, lane, editorKind)}
+      />
     </>
   );
 };

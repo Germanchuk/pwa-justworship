@@ -27,6 +27,10 @@ import { LANE_ICON } from "../laneIcons";
 import { useDocVersion } from "../useLinesDoc";
 import { staffLane } from "../staff/shared";
 import { chooseSongEditor, useChosenLane, useSongEditorKind, type SongEditorKind } from "../useSongFormat";
+import { usePane } from "../../views/pane";
+import { usePanes } from "../../views/layout";
+
+const usePaneCount = () => usePanes().length;
 
 /** Назви редакторів усієї пісні (Герман 2026-12-13). */
 const WHOLE: { kind: Exclude<SongEditorKind, "lane">; name: string; note: string; Icon: LucideIcon }[] = [
@@ -62,8 +66,22 @@ export function useEditorName(): { name: string; Icon: LucideIcon } {
   return { name: whole.name, Icon: whole.Icon };
 }
 
-export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { song, kind, lanes, staff } = useLanes();
+type PickerProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Замість зміни редактора — інше з вибраним: «Додати вигляд» (`SONG-166`). */
+  onPick?: (kind: SongEditorKind, lane: string | null) => void;
+  title?: string;
+};
+
+export function EditorPicker({ open, onOpenChange, onPick, title = "Відкрити пісню як" }: PickerProps) {
+  const { song, kind: shown, lanes, staff: shownStaff } = useLanes();
+  // Додаємо новий вигляд — поточного серед варіантів немає.
+  const kind = onPick ? null : shown;
+  const staff = onPick ? null : shownStaff;
+  // Список у шапці вигляду міняє редактор цього вигляду (`SONG-166`); у «⋯» — того, якого торкались останнім.
+  const paneId = usePane()?.pane.id;
+  const paneCount = usePaneCount();
   const canEdit = useCanEditContent();
   const [adding, setAdding] = useState(false);
   /** Щойно додана доріжка без свого редактора — підписана в списку. */
@@ -76,7 +94,8 @@ export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChan
   }, [open]);
 
   const pick = (next: SongEditorKind, lane: string | null = null) => {
-    chooseSongEditor(next, lane);
+    if (onPick) onPick(next, lane);
+    else chooseSongEditor(next, lane, paneId);
     onOpenChange(false);
   };
 
@@ -96,7 +115,7 @@ export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChan
             />
           ) : (
             <>
-              <DrawerTitle className="px-5 pt-3 pb-1 text-lg font-bold text-[#1e3a8a]">Відкрити пісню як</DrawerTitle>
+              <DrawerTitle className="px-5 pt-3 pb-1 text-lg font-bold text-[#1e3a8a]">{title}</DrawerTitle>
               <div className="px-3">
                 <Group>Уся пісня</Group>
                 {WHOLE.map((w) => (
@@ -127,7 +146,9 @@ export function EditorPicker({ open, onOpenChange }: { open: boolean; onOpenChan
                 ) : (
                   <p className="mt-2 px-2 text-sm text-stone-500">Додати доріжку — у режимі правки.</p>
                 )}
-                <p className="mt-2.5 px-2 text-sm text-stone-500">Вибір пам'ятається для цієї пісні на цьому пристрої.</p>
+                <p className="mt-2.5 px-2 text-sm text-stone-500">
+                  {onPick || paneCount > 1 ? "Вигляди пристрій пам'ятає однаково для всіх пісень, доріжки — для кожної." : "Вибір пам'ятається для цієї пісні на цьому пристрої."}
+                </p>
               </div>
             </>
           )}

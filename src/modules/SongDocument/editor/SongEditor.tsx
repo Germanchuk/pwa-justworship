@@ -12,7 +12,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createEditor, Editor, NodeEntry, Range, Text, Transforms } from "slate";
 import { Editable, Slate, withReact } from "slate-react";
 import { useCanAnnotate, useCanEditContent, useCapoApplies, useFiltersApply } from "#modules/SingleSong/mode";
-import { useConnectionStatus, useNotesViewers } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import {
   isTimeRange,
@@ -38,57 +37,35 @@ import { useDynamicsPanel } from "./dynamics/panel";
 import { useStroke, type Brush } from "./dynamics/useStroke";
 import { Leaf, NOTE_KEY } from "./elements/Leaf";
 import { renderElement } from "./elements/renderElement";
-import { SongTopBar } from "./header/SongTopBar";
 import { LostNotes } from "./notes/LostNotes";
 import { NotesTools } from "./notes/NotesTools";
 import { Transport } from "./playback/Transport";
-import { AutoscrollFollow } from "../autoscroll/Autoscroll";
-import { useDocVersion, useLinesDoc } from "./useLinesDoc";
-import { useSongSession } from "./useSongSession";
-import { StripSong } from "./strip/StripSong";
-import { StaffSong } from "./staff/StaffSong";
-import { rememberSongEditor, useSongFormat } from "./useSongFormat";
+import { AutoscrollPane } from "../autoscroll/Autoscroll";
+import { usePane, usePaneScroller, usePaneViewers } from "../views/pane";
+import { useDocVersion } from "./useLinesDoc";
 // Вигляд записничка — спільний зі статичним показом (зібрання), що ще на
 // старому редакторі. Газетних колонок, як там, тут немає: одна колонка на всю
 // ширину, щоб влазили додані доріжки (рішення Германа 2026-10-28, поки що).
 // На ПК замість редактора — смуга (з 2026-10-31).
 import "#modules/SingleSong/components/SlateLyricsPlayground/SlateLyricsPlayground.css";
 
-export function SongEditor({ songId }: { songId: string | number }) {
-  const { song, synced } = useLinesDoc(songId);
-  // Вибраний руками редактор пристрій пам'ятає для цієї пісні (`SONG-124`): одразу, ще до першого
-  // показу (інакше мигнув би редактор за екраном); вийшли — для інших пісень знову за екраном.
-  useState(() => rememberSongEditor(songId, true));
-  useEffect(() => rememberSongEditor(songId), [songId]);
-  const format = useSongFormat();
-  const status = useConnectionStatus();
-  if (status === "error") {
-    return (
-      <div className="text-red-600 text-sm p-4 border border-red-200 rounded bg-red-50">
-        Немає доступу до цієї пісні. Зверніться до власника бенду.
-      </div>
-    );
-  }
-  if (!synced) return <div className="text-gray-400 text-sm p-4">Підключення до сервера…</div>;
-  // Телефон лежачи — пісня однією смугою, окремим виглядом (`SONG-98`); ПК — та
-  // сама смуга, розрізана по рядках (`SONG-97`). Обидва поки лише показують.
-  // ПК і лежачи — той самий горизонтальний редактор (`SONG-120`).
-  // Редактор доріжки на нотному стані — лише з «⋯»: таби (`SONG-135`), кахон (`SONG-155`).
-  if (format === "lane") return <StaffSong song={song} />;
-  if (format === "landscape" || format === "desktop") return <StripSong song={song} format={format} />;
-  return <LoadedEditor song={song} simple={format === "phone"} />;
-}
+/** Екран пісні — вигляди однієї пісні (зміна `song-views`): `views/SongScreen`. */
+export { SongScreen as SongEditor } from "../views/SongScreen";
 
 /**
  * Вертикальний редактор — «Аркуш» — лише текст: слова, акорди, структурні
  * примітки (ADR-0013); додані доріжки — у смузі. `simple` — телефон стоячи: ще
  * й без програвання (`SONG-97`).
  */
-function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
+export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   const me = useCurrentUsername() ?? null;
-  const canEdit = useCanEditContent();
+  const pane = usePane();
+  const paneScroller = usePaneScroller();
+  const scroller = useRef<HTMLDivElement>(null);
+  // Над табами Аркуш лише показує (`SONG-173`): як у читанні, а в розмірі «рядок» — і без нових приміток.
+  const canEdit = useCanEditContent() && !pane?.companion;
   // Примітки — лише в читанні: у правці вони сірі якорі без карток (`NOTE-15`).
-  const canAnnotate = useCanAnnotate() && !canEdit;
+  const canAnnotate = useCanAnnotate() && !canEdit && pane?.size !== "row";
   const capoApplies = useCapoApplies();
   const filtersApply = useFiltersApply();
   useDocVersion(song.doc); // шапка, примітки, особисте — перечитуються на кожну зміну
@@ -113,8 +90,6 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   }, [lanes, display.words, display.chords]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = lanes.view;
 
-  useSongSession(song);
-
   const [brush, setBrush] = useState<Brush>("calm");
   const stroke = useStroke(song, brush, lanes.paint, me);
   const painting = useDynamicsPanel();
@@ -127,7 +102,7 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
   const activeCapo = capoApplies && !capo.off ? capo.fret : 0;
   // Чиїми очима — вибраних у «⋯ → Показ → Від іншого користувача» (за замовчуванням своїми).
   // У правці — усі, чиї б не були, сірими якорями (`NOTE-15`): правка може їх зачепити.
-  const viewers = useNotesViewers();
+  const viewers = usePaneViewers();
   const marks = resolveNotes(song, canEdit ? null : viewers, lanes.isShown);
   /** Примітки з картками, палітрою й меню — лише в читанні. */
   const notes = canEdit ? [] : marks;
@@ -207,24 +182,18 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     onNoteBlur: (n) => setDrafts((d) => d.filter((id) => id !== n.note.id)),
   };
 
-  // Картки приміток липнуть під шапкою (`NOTE-56`): її висота — у змінну CSS аркуша.
-  const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = root.current;
-    const bar = el?.querySelector<HTMLElement>("[data-song-top-bar]");
-    if (!el || !bar) return;
-    const set = () => el.style.setProperty("--sheet-stick-top", `${bar.offsetHeight}px`);
-    set();
-    const observer = new ResizeObserver(set);
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
-
   return (
     <Ctx.Provider value={ctx}>
-      <div ref={root} data-song-editor className="relative">
-        {/* Шапка — як у кожного редактора, крім смуги (`SONG-151`); на всю ширину, поверх відступів сторінки. */}
-        <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} className="-mx-2 -mt-2 mb-3" />
+      {/* Аркуш гортає коробку свого вигляду, а не вікно (ADR-0025); шапка — екрана (`SONG-151`). */}
+      <div
+        ref={(el) => {
+          scroller.current = el;
+          paneScroller(el);
+        }}
+        data-pane-box=""
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-3"
+      >
+      <div data-song-editor className="relative">
         <LostNotes song={song} notes={notes} />
         <Slate
           editor={view}
@@ -255,9 +224,10 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
           />
         )}
         {painting && <DynamicsPalette brush={brush} setBrush={setBrush} />}
-        {!simple && <Transport song={song} me={me} canEdit={canEdit} cursorLine={cursorLine} />}
-        {/* Автоскрол гурту: у читанні екран їде за ним (ADR-0012). */}
-        <AutoscrollFollow song={song} where="rows" />
+        {!simple && !pane?.companion && (pane?.count ?? 1) === 1 && <Transport song={song} me={me} canEdit={canEdit} cursorLine={cursorLine} />}
+        {/* Автоскрол гурту: у читанні вигляд їде за ним (ADR-0012, `SCROLL-49`). */}
+        <AutoscrollPane song={song} where="rows" scroller={scroller} />
+      </div>
       </div>
     </Ctx.Provider>
   );

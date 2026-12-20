@@ -7,7 +7,6 @@
  * (таби, кахон, піаніно, прямокутники) у смузі немає (Герман 2026-12-18).
  */
 import { useCapoApplies } from "#modules/SingleSong/mode";
-import { useNotesViewers } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
 import { CELL_KINDS, dynamicsLanes, readCapo, readHiddenLanes, readZoom, resolveNotes, Song, songLanes, type DynamicsLayer } from "../../model";
@@ -15,14 +14,14 @@ import { dynLaneId } from "./planGeometry";
 import { useStepPx } from "./stepSize";
 import { shownLanes } from "../../bridge/projection";
 import { useDocVersion } from "../useLinesDoc";
-import { useSongSession } from "../useSongSession";
+import { usePaneViewers } from "../../views/pane";
 
 export function useStripView(song: Song) {
+  // Сесію пісні (undo, дрон, лікування слотів) тримає екран — одну на всі вигляди.
   useDocVersion(song.doc);
-  useSongSession(song);
   const me = useCurrentUsername() ?? null;
   const capoApplies = useCapoApplies();
-  const viewers = useNotesViewers();
+  const viewers = usePaneViewers();
 
   const zoom = me ? readZoom(song.doc, me) : undefined;
   const stepPx = useStepPx();

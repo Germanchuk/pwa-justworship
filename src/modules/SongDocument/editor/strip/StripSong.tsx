@@ -19,13 +19,14 @@
  * (`usePlanEdit`), в обох режимах; слова й акорди наявних рядків — на місці,
  * тапом (`SONG-130`, `Strip`); структура — в Аркуші (вертикальному редакторі).
  */
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useCanAnnotate, useCanEditContent, useCanPlay, useCapoApplies } from "#modules/SingleSong/mode";
 import { PlaybackControls } from "#modules/SingleSong/components/SongControls/PlaybackControls";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { Song } from "../../model";
-import { AutoscrollButton, AutoscrollFollow, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
+import { AutoscrollButton, AutoscrollPane, CountInToggle, CuesToggle } from "../../autoscroll/Autoscroll";
+import { usePane, usePaneScroller } from "../../views/pane";
 import { SongHeader } from "../header/SongHeader";
 import { BackButton, ModeToggle, SMALL_TILES, SongTitle } from "../header/SongTopBar";
 import { Strip } from "./Strip";
@@ -44,28 +45,25 @@ const HINT = {
 export function StripSong({ song, format }: { song: Song; format: "desktop" | "landscape" }) {
   const view = useStripView(song);
   const { me } = view;
-  const canEdit = useCanEditContent();
-  const canAnnotate = useCanAnnotate();
+  const pane = usePane();
+  // Своя панель — коли смуга на екрані сама; поряд з іншими — шапка екрана й плитки (`SONG-151`, `SONG-171`).
+  const alone = !pane || (pane.count === 1 && !pane.companion);
+  // Над табами смуга лише показує (`SONG-173`); у розмірі «рядок» — і приміток не ставить.
+  const canEdit = useCanEditContent() && !pane?.companion;
+  const canAnnotate = useCanAnnotate() && pane?.size !== "row";
   const capoApplies = useCapoApplies();
   const reading = useCanPlay();
   const [metaOpen, setMetaOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const paneScroller = usePaneScroller();
   const dynamicsLanes = useDynamicsLanes(song, me);
   // Задуми й примітки на доріжках — в обох режимах (`SONG-106`, `SONG-120`).
   const plans = usePlanEdit({ song, me, zoom: view.zoom, stepPx: view.stepPx, on: canAnnotate });
 
-  // Сторінка під цим виглядом не гортається: гортається сама смуга.
-  useEffect(() => {
-    const html = document.documentElement;
-    const was = html.style.overflow;
-    html.style.overflow = "hidden";
-    return () => void (html.style.overflow = was);
-  }, []);
-
   return (
-    <div className="fixed inset-0 z-50 flex flex-col" style={{ background: PAPER, paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
+    <div className="relative flex min-h-0 flex-1 flex-col" style={{ background: PAPER }}>
       {/* Панель: ліворуч — пісня, посередині — транспорт, праворуч — меню й режим. Межа — явна лінія; тіні немає: вона лягала б на таймлайн. */}
-      <header
+      {alone && <header
         className={cn("relative z-[6] grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 border-b border-stone-300 px-1.5 py-1", SMALL_TILES)}
         style={{ background: PAPER, paddingTop: "max(0.25rem, env(safe-area-inset-top))" }}
       >
@@ -85,7 +83,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
           <SongActions />
           <ModeToggle />
         </div>
-      </header>
+      </header>}
       {metaOpen && (
         <div className="absolute left-1.5 top-12 z-10 max-h-[70dvh] w-[min(28rem,calc(100%-0.75rem))] overflow-auto rounded-xl border border-stone-200 bg-[#f8f5eb] p-2 shadow-lg">
           <SongHeader song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} dynamicsLanes={dynamicsLanes} />
@@ -93,10 +91,18 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain" onClick={() => metaOpen && setMetaOpen(false)}>
+        <div
+          ref={(el) => {
+            scroller.current = el;
+            paneScroller(el);
+          }}
+          data-pane-box=""
+          className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
+          onClick={() => metaOpen && setMetaOpen(false)}
+        >
           <Strip song={song} {...view} edit={canEdit} plans={plans} />
         </div>
-        <AutoscrollFollow song={song} where="strip" scroller={scroller} />
+        <AutoscrollPane song={song} where="strip" scroller={scroller} />
       </div>
     </div>
   );

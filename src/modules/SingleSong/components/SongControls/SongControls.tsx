@@ -6,7 +6,7 @@ import {ViewingAsTile} from "#modules/SongDocument/editor/notes/NotesAudienceSel
 import {PlaybackControls} from "./PlaybackControls";
 import {AutoscrollButton, CountInToggle, CuesToggle} from "#modules/SongDocument/autoscroll/Autoscroll";
 import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
-import {SongMenuSlot} from "./menuSlot";
+import {PaneTilesSlot, SongMenuSlot} from "./menuSlot";
 
 /**
  * Плитки Аркуша під шапкою пісні, справа стовпчиком (`APP-27`). Назад, назва,
@@ -21,9 +21,11 @@ import {SongMenuSlot} from "./menuSlot";
  *                                   [В]    ← дивлюсь очима інших
  *                                   [🖍]   ← слот: палітра / меню позначки (`SongMenuSlot`)
  *
- * Смуга й редактор для Акіма стоять поверх і мають свої кнопки.
+ * Один на екран, хоч би скільки виглядів (`SONG-171`): ↻ ▶ доріжки — першими,
+ * порталом з її вигляду (`PaneTilesSlot`). Смуга сама на екрані — свої кнопки
+ * в її панелі.
  */
-export const SongControls = () => {
+export const SongControls = ({tiles = true, below = 0, viewingAs = true}: {tiles?: boolean; below?: number; viewingAs?: boolean}) => {
   const canPlay = useCanPlay();
 
   // Вийшли з режиму читання — глушимо СВІЙ звук. Хоста не чіпаємо: він грає
@@ -32,14 +34,19 @@ export const SongControls = () => {
     if (!canPlay) DronePlayer.getInstance().stop();
   }, [canPlay]);
 
+  // Смуга сама на екрані має свою панель з цими кнопками (`SONG-98`).
+  if (!tiles) return null;
   return (
     <div
-      // Один проміжок між усіма групами кнопок. Висота шапки — 42 px кнопок + 4 px знизу + риска.
+      // Один проміжок між усіма групами кнопок. Висота шапки — 42 px кнопок + 4 px знизу + риска;
+      // коли виглядів кілька — ще й шапка вигляду (`below`), щоб не накрити її ✕.
       className="fixed right-2 z-40 flex flex-col items-end gap-2"
-      style={{ top: "calc(max(0.25rem, env(safe-area-inset-top)) + 47px + 0.5rem)" }}
+      style={{ top: `calc(max(0.25rem, env(safe-area-inset-top)) + 47px + 0.5rem + ${below}px)` }}
     >
+      <PaneTilesSlot />
       <ModeActions />
-      <ViewingAsTile />
+      {/* Виглядів кілька — чиїми очима видно в шапці кожного (`SONG-164`). */}
+      {viewingAs && <ViewingAsTile />}
 
       <SongMenuSlot />
     </div>
@@ -57,7 +64,8 @@ const ModeActions = () => {
   return (
     <>
       <PlaybackControls />
-      <AutoscrollButton song={song} where="rows" />
+      {/* Звідки стартувати — вигляд, якого торкались останнім (зміна `song-views`). */}
+      <AutoscrollButton song={song} />
       <CountInToggle song={song} />
       <CuesToggle song={song} />
     </>
