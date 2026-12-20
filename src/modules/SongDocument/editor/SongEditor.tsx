@@ -8,7 +8,7 @@
  * (`MODE-30`) і замість приміток — сірі якорі (`NOTE-15`). Динаміка (поки
  * відкрита її панель) — в обох режимах.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createEditor, Editor, NodeEntry, Range, Text, Transforms } from "slate";
 import { Editable, Slate, withReact } from "slate-react";
 import { useCanAnnotate, useCanEditContent, useCapoApplies, useFiltersApply } from "#modules/SingleSong/mode";
@@ -207,9 +207,22 @@ function LoadedEditor({ song, simple }: { song: Song; simple: boolean }) {
     onNoteBlur: (n) => setDrafts((d) => d.filter((id) => id !== n.note.id)),
   };
 
+  // Картки приміток липнуть під шапкою (`NOTE-56`): її висота — у змінну CSS аркуша.
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    const bar = el?.querySelector<HTMLElement>("[data-song-top-bar]");
+    if (!el || !bar) return;
+    const set = () => el.style.setProperty("--sheet-stick-top", `${bar.offsetHeight}px`);
+    set();
+    const observer = new ResizeObserver(set);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <Ctx.Provider value={ctx}>
-      <div data-song-editor className="relative">
+      <div ref={root} data-song-editor className="relative">
         {/* Шапка — як у кожного редактора, крім смуги (`SONG-151`); на всю ширину, поверх відступів сторінки. */}
         <SongTopBar song={song} me={me} canEdit={canEdit} capoApplies={capoApplies} simple={simple} className="-mx-2 -mt-2 mb-3" />
         <LostNotes song={song} notes={notes} />

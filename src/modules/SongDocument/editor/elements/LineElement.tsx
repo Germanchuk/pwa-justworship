@@ -14,6 +14,7 @@ import { chordInk } from "../chordInk";
 import { useEditorCtx, useModelLine } from "../context";
 import { DynamicsZone } from "../dynamics/DynamicsZone";
 import { NoteCard } from "../notes/NoteCard";
+import { StickyCards } from "../notes/StickyCards";
 import { setPlayMark, usePlayMark } from "../playback/mark";
 import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 
@@ -77,9 +78,14 @@ export function LineElement({ attributes, children, element }: RenderElementProp
         </button>
       )}
       {row >= 0 && <DynamicsZone ln={row} />}
-      {cards.map((c) => (
-        <NoteCard key={c.note.id} view={c} />
-      ))}
+      {/* Картки спливають, поки видно їхню підсвітку (`NOTE-56`): рейка — до останнього підсвіченого рядка. */}
+      {cards.length > 0 && (
+        <StickyCards tl={tl} lastTl={Math.max(tl, ...cards.flatMap((c) => c.pieces.map((p) => p.tl)))}>
+          {cards.map((c) => (
+            <NoteCard key={c.note.id} view={c} />
+          ))}
+        </StickyCards>
+      )}
       {/* Підсвітка позначки — на всю висоту рядка (`Leaf`); що вилазить за рядок, обрізаємо: на сусідові,
           зокрема картці примітки над ним, лягла б другим шаром. Лише по вертикалі — довжина рядка стоїть зліва. */}
       <div className="relative" style={{ overflowY: "clip" }}>
