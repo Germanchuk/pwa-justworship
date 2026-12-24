@@ -73,7 +73,7 @@
 
 - [autoscroll](changes/autoscroll/proposal.md) — автоскрол на моделі рядків
 - [free-lines](changes/free-lines/proposal.md) — вільні рядки вертикального редактора: маркер = рядок тексту, рядок пісні — похідний
-- [line-model-catch-up](changes/line-model-catch-up/proposal.md) — імпорт, експорт, зібрання й підсвітка тактів після переходу на рядки
+- [line-model-catch-up](changes/line-model-catch-up/proposal.md) — експорт, зібрання й підсвітка тактів після переходу на рядки
 - [inherited-gaps](changes/inherited-gaps/proposal.md) — успадковані розбіжності старої спеки (перехідна)
 - [google-sign-in](changes/google-sign-in/proposal.md) — вхід через Google, примусова привʼязка, ім'я з Google замість нікнейма
 - [dynamics-lanes](changes/dynamics-lanes/proposal.md) — динаміка — задуми на доріжках (у проді з 2026-12-09, не архівована)

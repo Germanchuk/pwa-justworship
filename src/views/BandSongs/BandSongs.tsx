@@ -194,8 +194,7 @@ function EmptyLibrary({ bandId }: { bandId: number | string }) {
           Поки пісень немає
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Додай першу — імпортом з Holychords, копією з іншого гурту або з
-          чистого аркуша.
+          Додай першу — копією з іншого гурту або з чистого аркуша.
         </p>
       </div>
       <Button asChild>

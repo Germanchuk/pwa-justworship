@@ -1,5 +1,3 @@
-import {Modal} from "#components";
-import HolychordsModalContent from "./Holychords/HolychordsModalContent";
 import {useCallback, useState} from "react";
 import {songApi} from "#modules/SingleSong/api";
 import {useNavigate} from "react-router-dom";
@@ -40,11 +38,6 @@ export default function CreateSong() {
         <h1 className="text-3xl font-bold tracking-tight">Додавання пісні</h1>
       </div>
       <div className="flex items-center gap-4 flex-col">
-        <Modal
-          trigger={<Button>Імпортувати з Holychords</Button>}
-          content={<HolychordsModalContent />}
-          title={"Імпортувати з Holychords"}
-        />
         <Button onClick={createSong}>
           {loading ? <Loader2 className="size-4 animate-spin" /> :"Створити в редакторі"}
         </Button>
