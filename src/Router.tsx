@@ -24,7 +24,6 @@ import BandMembers from "#views/BandMembers/BandMembers";
 import AudioHost from "#views/AudioHost/AudioHost";
 import SingleShedule from "#views/SingleSchedule/SingleShedule";
 import Gathering from "#views/Gathering/Gathering";
-import ShadcnDemo from "#views/ShadcnDemo/ShadcnDemo";
 import Landing from "#views/Landing/Landing";
 import SearchSongs from "#views/SearchSongs/SearchSongs";
 import GoogleReturn from "#views/GoogleReturn/GoogleReturn";
@@ -84,7 +83,6 @@ function Router() {
           <Route path={Routes.GoogleReturn} element={<GoogleReturn />} />
           <Route path={Routes.Privacy} element={<Privacy />} />
         </Route>
-        <Route path="/shadcn-demo" element={<ShadcnDemo />} />
         <Route path="/landing" element={<Landing />} />
       </RouterRoutes>
       {/* Поверх усіх екранів, і поза входом теж (`APP-22`). */}
