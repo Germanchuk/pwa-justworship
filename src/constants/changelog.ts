@@ -18,6 +18,11 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.33.3",
+    date: "2026-12-24",
+    changes: ["Прибрали зайве всередині застосунку. Для вас нічого не змінилось."],
+  },
+  {
     version: "2.33.2",
     date: "2026-12-20",
     changes: [
