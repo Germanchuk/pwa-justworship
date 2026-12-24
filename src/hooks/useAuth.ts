@@ -6,12 +6,10 @@ export const useAuth = () => {
   const token = localStorage.getItem(TOKEN_KEY);
 
   if (!token) {
-    console.log("No token found. Redirecting to login...");
     return false;
   }
 
   if (isTokenExpired(token) && navigator?.onLine) {
-      console.log("Token expired and user is online. Logging out...");
       localStorage.removeItem(TOKEN_KEY); // Remove the token
       return false;
   }

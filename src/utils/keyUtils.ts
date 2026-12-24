@@ -68,7 +68,6 @@ export function transposeLine(line, oldKey, newKey) {
     const isChord = !/^[\s]*$/.test(token);
 
     if (isChord) {
-      console.log(token);
       return Transposer.transpose(token).fromKey(oldKey.replace("sharp", "#")).toKey(newKey.replace("sharp", "#")).toString();
     } else {
       // Повертаємо пробіли без змін
