@@ -96,9 +96,12 @@ export function tokenizeChordLine(text: string): LineToken[] {
  * Тому вкорочений такт має таку саму роздільність, як звичайний, і позначка
  * не здатна збрехати: займаючи слот, вона коротшає такт завжди.
  */
-export interface BarInfo {
+/** Токен такту разом із рядком ланцюжка, у якому він стоїть (`analyzeChain`). */
+export type ChainToken = LineToken & {line: number};
+
+export interface ChainBar {
   /** Слоти, що звучать — усе до першого `!`. Крапка теж слот. */
-  tokens: LineToken[];
+  tokens: ChainToken[];
   /**
    * Скільки слотів написано в такті **разом** із `!` і тим, що після нього.
    * Саме це число задає роздільність і перевіряється на чистоту поділу.
@@ -115,18 +118,15 @@ export interface BarInfo {
    * звучать — редактор показує їх приглушено, щоб написане й почуте не
    * розходились мовчки.
    */
-  silentTail: LineToken[];
-  /**
-   * Крапки до першого звуку такту. Їм нема чого продовжувати: такий запис
-   * читається як «акорд тягнеться», а грає тишею — тиша пишеться `_`.
-   */
-  leadingDots: LineToken[];
-  /**
-   * Такт стоїть між двома рисками. Хвіст до першої риски чи після останньої
-   * (`| C . . . | G Am`) — лише акорди без тривалості: часу рядка він не дає
-   * (`SONG-131`).
-   */
+  silentTail: ChainToken[];
+  /** Риски, між якими стоїть такт. Немає однієї — відкритий край (`SONG-175`): часу не займає. */
+  opener: ChainToken | null;
+  closer: ChainToken | null;
   closed: boolean;
+}
+
+/** Такт одного рядка: ще й межі в його тексті. */
+export interface BarInfo extends ChainBar {
   /**
    * Межі такту в тексті рядка — від відкривальної риски до закривальної
    * включно. Проблему показуємо на всьому такті: помилка стосується його
@@ -155,46 +155,46 @@ export function isCleanDivision(slots: number, pulsesPerBar: number): boolean {
 }
 
 /**
- * Розбирає рядок на такти й рахує довжину кожного — спільне джерело правди
- * для прогресії (`chordLineToProgressionMapWithKeys`) і для перевірки довжини
- * такту в редакторі. Двох різних лічильників бути не повинно.
+ * Запис, що в такті нічого не важить і слота не займає (`SONG-30`): повтор
+ * (`x2`, `(x2)`), самі дужки чи невидимі символи.
  */
-export function analyzeBars(text: string, pulsesPerBar: number): BarInfo[] {
-  const all = tokenizeChordLine(text);
-  const bars: BarInfo[] = [];
+const isWeightless = (token: string) => /^\(?[xх×]\d+\)?$/i.test(token) || /^[()\u200B-\u200D\uFEFF]+$/.test(token);
+
+/**
+ * Розбирає на такти кілька рядків акордів, що йдуть поспіль (`SONG-174`): такт
+ * може початися в одному, а закінчитись у наступному. Спільне джерело правди
+ * для довжини рядків, їхнього звучання й перевірки тактів — двох різних
+ * лічильників бути не повинно.
+ */
+export function analyzeChain(lines: readonly string[], pulsesPerBar: number): ChainBar[] {
+  const all = lines.flatMap((text, line) => tokenizeChordLine(text).map((tk) => ({...tk, line})));
+  const bars: ChainBar[] = [];
 
   // Усі слоти такту підряд, `!` включно: сітку задає весь написаний такт.
-  let slots: LineToken[] = [];
-  let opener: LineToken | null = null;
+  let slots: ChainToken[] = [];
+  let opener: ChainToken | null = null;
 
-  const flush = (closer: LineToken | null) => {
+  const flush = (closer: ChainToken | null) => {
     // Порожній сегмент — такт лише тоді, коли він справді стоїть між двома
-    // рисками (`| |`): хвости до першої риски та після останньої тактами не є.
-    if (slots.length === 0 && (opener === null || closer === null)) return;
+    // рисками одного рядка (`| |`): хвости до першої риски та після останньої
+    // тактами не є, а `|` в кінці рядка й на початку наступного — одна межа.
+    if (slots.length === 0 && (opener === null || closer === null || opener.line !== closer.line)) return;
 
     // Звучить усе до першого `!`; решта домальовує сітку, але мовчить.
     const cut = slots.findIndex((tk) => tk.token === INCOMPLETE_BAR_MARK);
-    const sounding = cut === -1 ? slots : slots.slice(0, cut);
-    const silentTail = cut === -1 ? [] : slots.slice(cut);
+    const tokens = cut === -1 ? slots : slots.slice(0, cut);
     const slotSize = slots.length === 0 ? 0 : pulsesPerBar / slots.length;
 
-    const leadingDots: LineToken[] = [];
-    for (const tk of sounding) {
-      if (tk.token !== ".") break;
-      leadingDots.push(tk);
-    }
-
     bars.push({
-      tokens: sounding,
+      tokens,
       slotCount: slots.length,
-      length: sounding.length * slotSize,
+      length: tokens.length * slotSize,
       slotSize,
       marked: cut !== -1,
-      silentTail,
-      leadingDots,
+      silentTail: cut === -1 ? [] : slots.slice(cut),
+      opener,
+      closer,
       closed: opener !== null && closer !== null,
-      charStart: opener?.charStart ?? slots[0].charStart,
-      charEnd: closer?.charEnd ?? slots[slots.length - 1].charEnd,
     });
     slots = [];
   };
@@ -203,7 +203,7 @@ export function analyzeBars(text: string, pulsesPerBar: number): BarInfo[] {
     if (tk.token === "|") {
       flush(tk);
       opener = tk;
-    } else {
+    } else if (!isWeightless(tk.token)) {
       slots.push(tk);
     }
   }
@@ -212,17 +212,31 @@ export function analyzeBars(text: string, pulsesPerBar: number): BarInfo[] {
   return bars;
 }
 
+/** Такти одного рядка самого по собі. */
+export const analyzeBars = (text: string, pulsesPerBar: number): BarInfo[] =>
+  analyzeChain([text], pulsesPerBar).map((bar) => {
+    const slots = [...bar.tokens, ...bar.silentTail];
+    return {
+      ...bar,
+      charStart: bar.opener?.charStart ?? slots[0].charStart,
+      charEnd: bar.closer?.charEnd ?? slots[slots.length - 1].charEnd,
+    };
+  });
+
+/** Ділить такт нечисто або не звучить (`SONG-42`, `SONG-45`): написане розходиться з тим, що прозвучить. */
+export const isBarOff = (bar: ChainBar, pulsesPerBar: number) => bar.tokens.length === 0 || !isCleanDivision(bar.slotCount, pulsesPerBar);
+
 /**
  * Такти, у яких запис розходиться з тим, що прозвучить, — те, що редактор
- * підкреслює. Чотири випадки:
+ * підкреслює:
  *
  *   1. Нечистий поділ (`isCleanDivision`): три слоти в 4/4 — тріолі, а хотіли
  *      майже напевно чотири чверті з забутою крапкою. Рахуємо **всі** написані
  *      слоти, `!` включно: сітку задає весь такт.
- *   2. Крапка на початку такту: їй нема чого продовжувати, тож грає тишею,
- *      хоча читається як «акорд тягнеться». Тиша пишеться `_`.
- *   3. Такт, що не звучить: `| |` недописаний, `| ! . . |` обірваний на нулі.
+ *   2. Такт, що не звучить: `| |` недописаний, `| ! . . |` обірваний на нулі.
  *      Виглядає тактом, а часу не займає.
+ *
+ * Крапки на початку такту — тиша й правильний запис (`SONG-35`).
  *
  * Перевірки на «позначка бреше» тут немає й бути не може: `!` займає слот, тож
  * такт із ним коротший завжди.
@@ -231,13 +245,8 @@ export function analyzeBars(text: string, pulsesPerBar: number): BarInfo[] {
  * одним, а грає іншим мовчки. Викликати лише для рядків, що пройшли
  * `isPlayableChordLine`: рядок без рисок не заявляє тактів, судити нема за чим.
  */
-export function findBarDivisionIssues(text: string, pulsesPerBar: number): BarInfo[] {
-  return analyzeBars(text, pulsesPerBar).filter((bar) => {
-    if (bar.tokens.length === 0) return true;
-    if (bar.leadingDots.length > 0) return true;
-    return !isCleanDivision(bar.slotCount, pulsesPerBar);
-  });
-}
+export const findBarDivisionIssues = (text: string, pulsesPerBar: number): BarInfo[] =>
+  analyzeBars(text, pulsesPerBar).filter((bar) => isBarOff(bar, pulsesPerBar));
 
 /**
  * Слоти, що не звучать: усе від `!` до кінця такту. Редактор глушить їх, щоб

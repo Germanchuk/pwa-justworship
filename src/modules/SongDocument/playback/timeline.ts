@@ -11,7 +11,7 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { barTicks, CAJON_ROWS, noteLength, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, lineTicks, readMeta, songLanes, Song, staffBarTicks, staffColumns, timedCells, TICKS } from "../model";
+import { CAJON_ROWS, noteLength, partAt, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, type BarPart } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
@@ -19,7 +19,8 @@ export type CajonHit = (typeof CAJON_ROWS)[number];
 export type Hit = { tick: number; lane: string } & (
   /**
    * Нота табів: `length` — записана тривалість (редактор для Акіма, тіки), не
-   * довше, ніж до наступної колонки й кінця такту, як на стані; немає — ваншот.
+   * довше, ніж до наступної колонки й кінця такту, як на стані, — у такті, що
+   * йде крізь кінець рядка (`SONG-174`), і в наступному рядку; немає — ваншот.
    */
   | { kind: "tab"; string: number; fret: number | "x"; length?: number }
   | { kind: "cajon"; hit: CajonHit }
@@ -36,9 +37,8 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
   const l = layout(song)[ln];
   if (!l || lineKind(l) !== "segment") return null;
   const { timeSignature } = readMeta(song.doc);
-  const length = lineTicks(l.line, timeSignature);
+  const { ticks: length, parts } = songBars(song, timeSignature)[ln];
   if (!length) return null; // рядок без тактів (`SONG-131`)
-  const bar = barTicks(timeSignature);
   const hits: Hit[] = [];
   songLanes(song.doc)
     .filter((lane) => (CELL_KINDS as readonly string[]).includes(lane.kind) && !hidden.includes(lane.id))
@@ -47,10 +47,10 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
       if (!(slot instanceof Y.Map) || !slot.has("cells")) return;
       if (kind === "tab") {
         // Колонками (`staffColumns`): тривалість ноти — до наступної колонки й кінця такту; паузи не звучать.
-        const perBar = staffBarTicks(timeSignature);
         const columns = staffColumns("tab", slot, timeSignature, length);
         return columns.forEach((c, i) => {
-          const end = Math.min(columns[i + 1]?.time ?? length, (Math.floor(c.time / perBar) + 1) * perBar);
+          const next = columns[i + 1]?.time ?? Infinity;
+          const end = Math.min(next, barEnd(song, id, timeSignature, partAt(parts, c.time)!));
           c.notes.forEach(({ line, value, length: written }) => {
             const fret = value === "x" || value === "X" ? "x" : Number(value);
             if (fret !== "x" && !Number.isFinite(fret)) return;
@@ -69,13 +69,27 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
       } else {
         const starts = cells.filter((c) => c.value !== "-" && c.value !== ".");
         starts.forEach(({ time, value }, i) => {
-          const barEnd = (Math.floor(time / bar) + 1) * bar;
-          const end = Math.min(starts[i + 1]?.time ?? Infinity, barEnd, length);
+          const part = partAt(parts, time)!;
+          const end = Math.min(starts[i + 1]?.time ?? Infinity, part.at + part.to - part.from);
           hits.push({ tick: time, lane: id, kind: "chord", name: value, length: end - time });
         });
       }
     });
   return { length, hits: hits.sort((a, b) => a.tick - b.tick) };
+}
+
+/**
+ * Доки звучить остання нота табів частини такту `part` — тік від початку її
+ * рядка: до кінця такту, а йде він у наступний рядок — до першої там колонки.
+ */
+function barEnd(song: Song, lane: string, timeSignature: string, part: BarPart): number {
+  const start = part.at - part.from; // де такт почався б, якби весь був у цьому рядку
+  for (const next of part.bar.parts.slice(part.bar.parts.indexOf(part) + 1)) {
+    const columns = staffColumns("tab", layout(song)[next.ln].line.get(lane), timeSignature, next.at + next.to - next.from);
+    const first = columns.find((c) => c.time >= next.at);
+    if (first) return start + next.from + first.time - next.at;
+  }
+  return start + part.bar.ticks;
 }
 
 /** Проміжок рядка, що грає: `from…to` — тіки від його початку. */

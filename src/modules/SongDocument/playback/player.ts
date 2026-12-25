@@ -219,7 +219,8 @@ class LanePlayer {
       plan.hits.forEach((hit) => {
         if (hit.tick < span.from || hit.tick >= to) return;
         const time = s.cursor + (hit.tick - span.from) * spt;
-        if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
+        // Нота такту, що йде в наступний рядок, звучить і там (`SONG-174`); проміжок скінчився раніше за рядок — обрізаємо.
+        if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time, hit.length ? (to < plan.length ? Math.min(hit.length, to - hit.tick) : hit.length) * spt : 0);
         else if (hit.kind === "cajon") s.kit.cajon(hit.hit, time);
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);

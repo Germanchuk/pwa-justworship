@@ -14,7 +14,9 @@ import { Editable, Slate, withReact } from "slate-react";
 import { useCanAnnotate, useCanEditContent, useCapoApplies, useFiltersApply } from "#modules/SingleSong/mode";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import {
+  barsOfTexts,
   isTimeRange,
+  padsOf,
   readCapo,
   readHiddenLanes,
   readMeta,
@@ -22,14 +24,16 @@ import {
   resolvePlans,
   rowOfText,
   Song,
+  songBars,
   textKind,
+  textLines,
   undoable,
   updateNote,
 } from "../model";
 import { textOfLane } from "../model/notes/marks";
 import { chordEdits, keyForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
-import { chordRuns } from "./chordInk";
+import { mergeSpans } from "./chordInk";
 import { createLaneView, type LaneDisplay } from "../bridge/laneView";
 import { Ctx, type EditorCtx } from "./context";
 import { DynamicsPalette } from "./dynamics/DynamicsPalette";
@@ -128,19 +132,32 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   // Капо в читанні (`KEY-20`): тональність, у якій грає капо-юзер; `null` — акорди як записані.
   const songKey = meta.key as SongKeyValue;
   const capoKey = activeCapo > 0 && !canEdit ? keyForCapo(songKey, activeCapo) : null;
+  // Час і помилки акордів — за номером рядка тексту: такт буває й у сусідньому рядку (`SONG-174`),
+  // тож сам текст листка кольору не каже, а правка одного рядка перефарбовує інший (`barsKey`).
+  const barsKey = JSON.stringify(songBars(song, meta.timeSignature).map((b) => (b.timed.length || b.issues.length ? [b.timed, b.issues] : 0)));
+  const barsOfText = (path: number[], text: string) => {
+    const tl = lanes.modelLine(path[0]);
+    // Видиме на крок попереду моделі (символ щойно набрано) — рядок сам по собі; за мить перемалюється.
+    if (textLines(song)[tl]?.text !== text) return barsOfTexts([text], meta.timeSignature)[0];
+    return songBars(song, meta.timeSignature)[rowOfText(song, tl)];
+  };
+  // `___` розтягує склад під акорд — без акордів його не видно (`DISP-13`).
+  const noPads = !display.chords;
   const decorate = useCallback(
     ([node, path]: NodeEntry) => {
       if (!Text.isText(node)) return [];
       const slash = node.text.startsWith("/") ? [{ anchor: { path, offset: 0 }, focus: { path, offset: 1 }, slash: true }] : [];
-      const chords = textKind(node.text) === "chords";
+      const kind = textKind(node.text);
+      const chords = kind === "chords";
       const transposed = chords && !!capoKey;
-      // Рядок акордів: такти, що займають час, — яскраві (`SONG-132`); текст листка — увесь рядок тексту.
-      // Шматки поспіль, а не такти: сусідні такти ділять риску, і перекриття різало б листок на дрібні.
-      const timed = chords
-        ? chordRuns(node.text)
-            .filter((r) => r.timed)
-            .map(({ from, to }) => ({ anchor: { path, offset: from }, focus: { path, offset: to }, timed: true, transposed }))
-        : [];
+      const spans = (list: readonly (readonly [number, number])[], mark: object) =>
+        list.map(([from, to]) => ({ anchor: { path, offset: from }, focus: { path, offset: to }, ...mark }));
+      // Рядок акордів: такти, що займають час, — акцентним (`SONG-132`), помилки — хвилею, лише в правці
+      // (`SONG-36`); текст листка — увесь рядок тексту. Проміжки злиті: сусідні такти ділять риску.
+      const bars = chords ? barsOfText(path, node.text) : null;
+      const timed = bars ? spans(mergeSpans(bars.timed), { timed: true, transposed }) : [];
+      const issues = bars && canEdit ? spans(mergeSpans(bars.issues), { barIssue: true }) : [];
+      const pads = noPads && kind === "words" ? spans(padsOf(node.text), { pad: true }) : [];
       // З капо акорд лишається текстом пісні (нульового розміру) — його виділяють і позначають; нова назва — перед ним.
       const capo = transposed
         ? chordEdits(node.text, songKey, capoKey).flatMap(({ start, end, text }) => [
@@ -151,6 +168,8 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
       return [
         ...slash,
         ...timed,
+        ...issues,
+        ...pads,
         ...capo,
         ...ranges.flatMap((r) => {
           const piece = Range.intersection(r, Editor.range(view, path));
@@ -159,7 +178,7 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rangesKey, view, songKey, capoKey],
+    [rangesKey, view, songKey, capoKey, barsKey, noPads, canEdit],
   );
 
   const ctx: EditorCtx = {

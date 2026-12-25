@@ -5,7 +5,7 @@
  * обидва). У читанні пісні з клітинковими доріжками поле перед рядком — ще й
  * «грати звідси» (ADR-0009, `editor/playback/mark.ts`), а в правці перед
  * рядком пісні — скільки в ньому тактів (`SONG-93`, лише показ). Акорди —
- * яскраві в тактах, що займають час, і бліді поза ними (`SONG-132`); з капо
+ * двох кольорів: у тактах, що займають час, і поза ними (`SONG-132`); з капо
  * транспоновані назви малює листок поверх самих акордів (`Leaf`, `KEY-20`).
  */
 import { RenderElementProps } from "slate-react";
@@ -57,7 +57,7 @@ export function LineElement({ attributes, children, element }: RenderElementProp
         lineHeight: LINE_EM,
         minHeight: `${LINE_EM}em`,
         boxShadow: RULE,
-        // Акорди — бліді; такти, що займають час, яскравішають декорацією (`Leaf`, `timed`).
+        // Акорди — кольором без часу; такти, що займають час, фарбує декорація (`Leaf`, `timed`).
         color: chords ? chordInk(false, transposed) : "#1e3a8a",
         fontWeight: chords || kind === "note" ? 700 : 500,
       }}
@@ -97,9 +97,10 @@ export function LineElement({ attributes, children, element }: RenderElementProp
 
 /**
  * Скільки тактів у рядку пісні (`SONG-93`) — лише для контролю, не кнопка:
- * довжину дають такти акордів (`SONG-131`). Праворуч упритул до лінії поля, на
+ * довжину дають такти акордів (`SONG-131`), від такту, що йде крізь кінець
+ * рядка, — своя частина (`SONG-174`). Праворуч упритул до лінії поля, на
  * рівні першого рядка тексту (не карток приміток); «такти.вісімки» — `2`,
- * `2.3`; рядок без тактів — блідий `0`.
+ * `2.3`, частка вісімки — дробом: `1.6½`; рядок без тактів — блідий `0`.
  */
 function LineLength({ line, timeSignature }: { line: Line; timeSignature: string }) {
   const length = lineLength(line, timeSignature);

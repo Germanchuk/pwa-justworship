@@ -164,8 +164,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
   const placeIn = (row: HTMLElement, x: number): PlanAt => {
     const ln = Number(row.dataset.ln);
     const g = geo(ln);
-    const tick = Math.round(g.tickAt(x - row.getBoundingClientRect().left) / g.snap) * g.snap;
-    return { ln, tick: Math.min(Math.max(0, tick), g.length) };
+    return { ln, tick: g.snapTo(g.tickAt(x - row.getBoundingClientRect().left)) };
   };
   /**
    * Задум без кольору й тексту — порожній: зникає, щойно з нього вийшли (`SONG-107`).
@@ -307,8 +306,7 @@ export function usePlanEdit({ song, me, zoom, stepPx, on }: { song: Song; me: st
         const at = placeIn(under, x);
         const s = placeAt(song, Math.max(0, songTick(song, at, lines) - offset), lines);
         // Початок — на комірку сітки свого рядка.
-        const g = geo(s.ln);
-        const start = { ln: s.ln, tick: Math.min(g.length, Math.round(s.tick / g.snap) * g.snap) };
+        const start = { ln: s.ln, tick: geo(s.ln).snapTo(s.tick) };
         drop = start;
         setPreview({ id, ...moveTarget(song, view, start, lines), moving: true });
       };

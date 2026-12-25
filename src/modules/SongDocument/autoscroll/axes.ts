@@ -20,11 +20,30 @@ export type Where = "rows" | "strip" | "staff";
 /** Де в смузі стоїть мить — частка видимої ширини пісні: зліва видно, що щойно пройшло (Герман 2026-12-09). */
 export const AT = 0.25;
 
-/** Такти нотного стану: `data-staff-bar` — «рядок:початок». */
+/**
+ * Такти нотного стану: `data-staff-bar` — «рядок:тік», де такт починається.
+ * Такт, що йде крізь кінець рядка (`SONG-174`), — один стан, а його частини —
+ * `data-staff-part` («рядок:тік», `data-from` — від початку такту): у
+ * звичайного такту це він сам, у розрізаного — прозорі смуги в ньому.
+ */
 const STAFF_BAR = "[data-staff-bar]";
-export const staffBarsOf = (box: HTMLElement, ln: number) => Array.from(box.querySelectorAll<HTMLElement>(`[data-staff-bar^="${ln}:"]`));
-export const barFrom = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[1]) || 0;
-const barLine = (bar: HTMLElement) => Number(bar.dataset.staffBar?.split(":")[0]);
+const placeIn = (value: string | undefined) => {
+  const [ln, tick] = (value ?? "").split(":").map(Number);
+  return { ln, tick: tick || 0 };
+};
+const staffPartsOf = (box: HTMLElement, ln: number) => Array.from(box.querySelectorAll<HTMLElement>(`[data-staff-part^="${ln}:"]`));
+
+/** Такт нотного стану, де мить `tick` рядка `ln`, і тік від початку такту; `null` — рядка на стані немає. */
+export function staffSpot(box: HTMLElement, ln: number, tick: number): { bar: HTMLElement; inBar: number; ticks: number } | null {
+  const parts = staffPartsOf(box, ln);
+  if (!parts.length) return null;
+  let i = 0;
+  while (i + 1 < parts.length && placeIn(parts[i + 1].dataset.staffPart).tick <= tick) i++;
+  const bar = parts[i].closest<HTMLElement>(STAFF_BAR)!;
+  const ticks = Number(bar.dataset.ticks) || 1;
+  const inBar = Number(parts[i].dataset.from) + tick - placeIn(parts[i].dataset.staffPart).tick;
+  return { bar, inBar: Math.min(Math.max(inBar, 0), ticks), ticks };
+}
 /** Такт миті стоїть трохи нижче верху вигляду табів (до 2026-12-20 — під зоною «де ми»). */
 const STAFF_TOP = 4;
 
@@ -53,10 +72,11 @@ export type Axis = {
    */
   show: (c: number) => (el: HTMLElement) => void;
   /**
-   * Такт старту під точкою `c` (`SCROLL-46`): тік його початку в рядку `ln` і
-   * його елемент — підсвітити (`markStartBar`). Немає — рядок стартує з початку (аркуш).
+   * Такт старту під точкою `c` (`SCROLL-46`): рядок і тік, де він починається
+   * (у такті, що йде крізь кінець рядка, — у попередньому, `SONG-174`), і його
+   * елементи — підсвітити (`markStartBar`). Немає — рядок стартує з початку (аркуш).
    */
-  barAt?: (ln: number, c: number) => { tick: number; el: HTMLElement } | null;
+  barAt?: (ln: number, c: number) => { ln: number; tick: number; els: HTMLElement[] } | null;
 };
 
 /** Такт, з якого стартує автоскрол (`SCROLL-46`), — та сама підсвітка, що й такти рядка в русі, лише одним тактом. */
@@ -72,14 +92,16 @@ const START_BAR = "box-shadow: inset 0 0 0 999px rgb(59 130 246 / 0.16), inset 0
 export const START_BAR_CSS = `[data-start-bar]:not([data-staff-bar]) { ${START_BAR} }
 [data-staff-bar][data-start-bar]::before { content: ""; position: absolute; inset: 0; pointer-events: none; ${START_BAR} }`;
 
-/** Підсвітити такт старту `next` (`null` — жоден): попередній гасне. Лише записи — викликати після вимірів. */
-export function markStartBar(mark: { current: HTMLElement | null }, next: HTMLElement | null) {
+/** Підсвітити такт старту `next` (порожньо — жоден): попередній гасне. Лише записи — викликати після вимірів. */
+export function markStartBar(mark: StartBarMark, next: HTMLElement[]) {
   const prev = mark.current;
-  if (prev === next && (!next || next.hasAttribute("data-start-bar"))) return;
-  prev?.removeAttribute("data-start-bar");
-  next?.setAttribute("data-start-bar", "");
+  if (prev.length === next.length && next.every((el, i) => el === prev[i] && el.hasAttribute("data-start-bar"))) return;
+  prev.forEach((el) => el.removeAttribute("data-start-bar"));
+  next.forEach((el) => el.setAttribute("data-start-bar", ""));
   mark.current = next;
 }
+/** Підсвічений такт старту — його елементи: у смузі розрізаний кінцем рядка такт має два. */
+export type StartBarMark = { current: HTMLElement[] };
 
 /**
  * Рядок пісні в аркуші — від верху першого рядка тексту до низу останнього:
@@ -168,7 +190,9 @@ function stripAxis(box: HTMLElement): Axis {
       const bars = Array.from(cell.children) as HTMLElement[];
       let b = bars.findIndex((bar) => bar.getBoundingClientRect().right > x + 0.5);
       if (b < 0) b = bars.length - 1;
-      return { tick: b * (Number(cell.dataset.barTicks) || 0), el: bars[b] };
+      const key = bars[b]?.dataset.bar;
+      if (!key) return null;
+      return { ...placeIn(key), els: Array.from(box.querySelectorAll<HTMLElement>(`[data-strip-line] > [data-bar="${key}"]`)) };
     },
     show: (c) => {
       const r = box.getBoundingClientRect();
@@ -187,10 +211,10 @@ function stripAxis(box: HTMLElement): Axis {
 function staffAxis(box: HTMLElement): Axis {
   const top = () => box.getBoundingClientRect().top;
   const span = (ln: number): Span | null => {
-    const bars = staffBarsOf(box, ln);
-    if (!bars.length) return null;
+    const parts = staffPartsOf(box, ln);
+    if (!parts.length) return null;
     const origin = top() - box.scrollTop;
-    return { a: bars[0].getBoundingClientRect().top - origin, b: bars[bars.length - 1].getBoundingClientRect().bottom - origin };
+    return { a: parts[0].getBoundingClientRect().top - origin, b: parts[parts.length - 1].getBoundingClientRect().bottom - origin };
   };
   return {
     read: () => box.scrollTop,
@@ -203,13 +227,13 @@ function staffAxis(box: HTMLElement): Axis {
       const y = c - box.scrollTop + top();
       const bars = Array.from(box.querySelectorAll<HTMLElement>(STAFF_BAR));
       const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
-      return hit ? barLine(hit) : null;
+      return hit ? placeIn(hit.dataset.staffBar).ln : null;
     },
     barAt: (ln, c) => {
       const y = c - box.scrollTop + top();
-      const bars = staffBarsOf(box, ln);
+      const bars = Array.from(box.querySelectorAll<HTMLElement>(`[data-staff-bar^="${ln}:"]`));
       const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
-      return hit ? { tick: barFrom(hit), el: hit } : null;
+      return hit ? { ...placeIn(hit.dataset.staffBar), els: [hit] } : null;
     },
     show: (c) => {
       const r = box.getBoundingClientRect();
@@ -283,7 +307,7 @@ export function focusStart(
   lines: TimedLine[],
   /** Вісь і трек, уже зібрані в цьому кадрі: збирати їх удруге — двічі міряти рядки. */
   ready?: { axis: Axis; track: Track },
-): { line: number; tick: number; bar: HTMLElement | null } | null {
+): { line: number; tick: number; bar: HTMLElement[] } | null {
   const axis = ready?.axis ?? axisOf(where, box);
   const track = ready?.track ?? (axis && trackOf(axis, lines));
   if (!axis || !track) return null;
@@ -293,5 +317,5 @@ export function focusStart(
   // Рядок без часу під міткою — старт з наступного, що звучить, з його початку.
   const timed = lines.find((t) => t.ln >= line);
   const bar = timed?.ln === line ? axis.barAt?.(line, c) : null;
-  return { line, tick: bar && timed ? Math.min(bar.tick, timed.ticks - 1) : 0, bar: bar?.el ?? null };
+  return bar ? { line: bar.ln, tick: bar.tick, bar: bar.els } : { line, tick: 0, bar: [] };
 }

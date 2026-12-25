@@ -38,9 +38,7 @@
  */
 import * as Y from "yjs";
 import type { CellKind } from "./lanes";
-import { chordPulses } from "./bars";
-import { memoOnDoc } from "./memo";
-import { rowOfLine } from "./read";
+import { lineBars } from "./bars";
 import type { Line } from "./song";
 
 export const TAB_STRINGS = ["e", "B", "G", "D", "A", "E"] as const;
@@ -250,21 +248,43 @@ export function barsOf(slot: Y.Map<unknown> | undefined) {
 
 /**
  * Довжина рядка у вісімках, спільна для всіх його клітинкових доріжок: такти
- * його рядка акордів між рисками (`SONG-131`). Рядок без тактів — 0: часу не
+ * його рядка акордів між рисками (`SONG-131`), а від такту, що йде крізь кінець
+ * рядка, — своя частина (`SONG-174`). Рядок без тактів — 0: часу не
  * займає. Давнє поле `length` на маркері (квадратик довжини, до 2026-12-10)
  * більше не читається, але й не стирається.
  */
-export const lineLength = (line: Line, timeSignature: string): number => ticksOf(line, timeSignature) / EIGHTH_TICKS;
+export const lineLength = (line: Line, timeSignature: string): number => lineTicks(line, timeSignature) / EIGHTH_TICKS;
 
-// Тіками — щоб дробові такти (`| C . ! |` — дві третини такту) лягали цілими й не накопичували похибку.
-// Запам'ятована на ревізію документа (`memo.ts`): смуга питає її тисячі разів на перемальовування.
-const ticksOf = memoOnDoc((line: Line, timeSignature: string) => {
-  const row = rowOfLine(line);
-  return row ? Math.round(chordPulses(row.chords, timeSignature) * pulseTicks(timeSignature)) : 0;
-});
-
-/** Тіків у долі (одиниці знаменника): долі рядка акордів (`chordPulses`, `chordBlocks`) — у тіки позначок. */
+/** Тіків у долі (одиниці знаменника): долі рядка акордів — у тіки позначок. */
 export const pulseTicks = (timeSignature: string) => TICKS / meter(timeSignature)[1];
+
+/** Частки вісімки, якими показується довжина (`eighthsText`). */
+const FRACTIONS: [number, string][] = [
+  [0, ""],
+  [1 / 8, "⅛"],
+  [1 / 6, "⅙"],
+  [1 / 5, "⅕"],
+  [1 / 4, "¼"],
+  [1 / 3, "⅓"],
+  [3 / 8, "⅜"],
+  [2 / 5, "⅖"],
+  [1 / 2, "½"],
+  [3 / 5, "⅗"],
+  [5 / 8, "⅝"],
+  [2 / 3, "⅔"],
+  [3 / 4, "¾"],
+  [4 / 5, "⅘"],
+  [5 / 6, "⅚"],
+  [7 / 8, "⅞"],
+  [1, ""],
+];
+
+/** Вісімки числом, частка вісімки — дробом: `6½` (`SONG-93`); у тіках час точний, дріб — найближчий. */
+export function eighthsText(eighths: number): string {
+  const whole = Math.floor(eighths);
+  const [at, sign] = FRACTIONS.reduce((best, f) => (Math.abs(f[0] - (eighths - whole)) < Math.abs(best[0] - (eighths - whole)) ? f : best));
+  return `${at === 1 ? whole + 1 : whole || !sign ? whole : ""}${sign}`;
+}
 
 /** Довжина рядка словами: «2 такти + 3/8». */
 export function lengthLabel(eighths: number, timeSignature: string): string {
@@ -272,14 +292,21 @@ export function lengthLabel(eighths: number, timeSignature: string): string {
   const [full, rest] = [Math.floor(eighths / per), eighths % per];
   const [d, dd] = [full % 10, full % 100];
   const word = d === 1 && dd !== 11 ? "такт" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "такти" : "тактів";
-  return [full ? `${full} ${word}` : "", rest ? `${+rest.toFixed(2)}/8` : ""].filter(Boolean).join(" + ") || "0 тактів";
+  return [full ? `${full} ${word}` : "", rest ? `${eighthsText(rest)}/8` : ""].filter(Boolean).join(" + ") || "0 тактів";
 }
 
-/** Довжина рядка коротко: «такти.вісімки» — `2`, `2.3` (два такти й 3/8), `0` — рядок без тактів. */
+/** Довжина рядка коротко: «такти.вісімки» — `2`, `2.3` (два такти й 3/8), `1.6½`; `0` — рядок без тактів. */
 export function lengthShort(eighths: number, timeSignature: string): string {
   const per = eighthsPerBar(timeSignature);
   const [full, rest] = [Math.floor(eighths / per), eighths % per];
-  return rest ? `${full}.${+rest.toFixed(2)}` : `${full}`;
+  return rest ? `${full}.${eighthsText(rest)}` : `${full}`;
+}
+
+/** Номер такту, що починається на тіку пісні `tick`: `7`; не на межі повних тактів (після `!`) — `6.7`. */
+export function barNumber(tick: number, timeSignature: string): string {
+  const per = barTicks(timeSignature);
+  const rest = tick % per;
+  return `${Math.floor(tick / per) + 1}${rest ? `.${eighthsText(rest / EIGHTH_TICKS)}` : ""}`;
 }
 
 /**
@@ -305,7 +332,7 @@ export const endOf = (sizes: readonly number[], scale: Scale) => (sizes.length ?
  */
 export const EIGHTH_TICKS = TICKS / 8;
 /** Довжина рядка в тіках позначок; рядок без тактів — 0. */
-export const lineTicks = (line: Line, timeSignature: string): number => ticksOf(line, timeSignature);
+export const lineTicks = (line: Line, timeSignature: string): number => lineBars(line, timeSignature).ticks;
 
 /** Проміжок часу комірки `i` масштабу (індекс «такт · комірок у такті + комірка»): `[початок, кінець)` у тіках позначок. */
 export function cellSpan(scale: Scale, i: number): [number, number] {

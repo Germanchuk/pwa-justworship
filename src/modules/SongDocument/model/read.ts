@@ -4,27 +4,45 @@
  */
 import * as Y from "yjs";
 
-import { isChordsLine } from "#utils/keyUtils";
+import { isChord, isChordsLine } from "#utils/keyUtils";
 import { memoOnDoc } from "./memo";
 import { LaneType, Line, LineAt, LineKind, Song, TextKind, TextLine } from "./song";
 
 /**
- * Вид рядка тексту — з вмісту: нічого — порожній, `/…` — примітка, самі
- * акорди — акорди, решта — слова. Розпізнавач знає лише акорди `A`…`G`, тож
- * перед ним рядок вирівнюється: `H` (українське «сі») читається як `B`,
- * дужки навколо акордів (`(D/F#)`), повтори (`x2`, `(x2)`) і невидимі
- * символи (нульової ширини) не роблять рядок словами.
+ * Розпізнавач знає лише акорди `A`…`G`, тож перед ним запис вирівнюється: `H`
+ * (українське «сі») читається як `B`, дужки навколо акордів (`(D/F#)`) і
+ * невидимі символи (нульової ширини) не заважають.
+ */
+const visible = (text: string) => text.replace(/[\u200B-\u200D\uFEFF]/g, "");
+const plainChords = (text: string) =>
+  visible(text)
+    .replace(/[()]/g, " ")
+    .replace(/(^|[\s|/])H/g, "$1B");
+
+/** Чи знайомий запис із рядка акордів: акорд, крапка чи позначка (`_`, `!`); інакше — описка (`SONG-176`). */
+export const isChordToken = (token: string) => token === "." || isChordsLine(plainChords(token).trim());
+
+/**
+ * Вид рядка тексту — з вмісту (`SONG-57`): нічого — порожній, `/…` —
+ * примітка, самі акорди — акорди, решта — слова. Повтори (`x2`, `(x2)`) не
+ * роблять рядок словами. Рядок із `|` і хоча б одним акордом — теж акорди, хоч
+ * би що ще в ньому стояло: описка часу не ламає (`SONG-176`). Самі крапки з
+ * рискою (`. . |`) — кінець такту з попереднього рядка (`SONG-35`).
  */
 export function textKind(text: string): TextKind {
   if (!text) return "empty";
   if (text.startsWith("/")) return "note";
-  const plain = text
-    .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    .replace(/(^|\s)\(?[xх×]\d+\)?(?=\s|$)/gi, "$1")
-    .replace(/[()]/g, " ")
-    .replace(/(^|[\s|/])H/g, "$1B");
-  return plain.trim() && isChordsLine(plain) ? "chords" : "words";
+  const plain = plainChords(visible(text).replace(/(^|\s)\(?[xх×]\d+\)?(?=\s|$)/gi, "$1"));
+  if (!plain.trim()) return "words";
+  if (isChordsLine(plain)) return "chords";
+  if (!plain.includes("|")) return "words";
+  return /^[\s|.]*\.[\s|.]*$/.test(plain) || plain.split(/[\s|.]+/).some(isChord) ? "chords" : "words";
 }
+
+/** Символи вирівнювання `___` у словах — розтягують склад під акорд (`SONG-177`): проміжки `[від, до)`. */
+export const padsOf = (words: string): [number, number][] => Array.from(words.matchAll(/_+/g), (m) => [m.index, m.index + m[0].length]);
+/** Слова без символів вирівнювання — коли акордів не видно (`DISP-13`). */
+export const withoutPads = (words: string) => words.replace(/_+/g, "");
 
 /**
  * Рядки тексту по порядку: маркер, де він стоїть, текст і вид. Запам'ятовані
@@ -60,7 +78,7 @@ const textLinesOf = memoOnDoc((text: Y.Text) => {
  */
 export const layout = (song: Song): LineAt[] => layoutOf(song.text);
 
-const layoutOf = memoOnDoc((text: Y.Text) => {
+export const layoutOf = memoOnDoc((text: Y.Text) => {
   const tls = textLinesOf(text);
   const out: LineAt[] = [];
   for (let i = 0; i < tls.length; i++) {
@@ -81,18 +99,6 @@ const layoutOf = memoOnDoc((text: Y.Text) => {
   }
   return Object.freeze(out) as LineAt[];
 });
-
-/**
- * Рядок пісні за його головним маркером (`undefined` — маркер не головний або
- * не в пісні): так довжину рядка (`lineLength`) читають за маркером.
- * Запам'ятований на ревізію документа.
- */
-export const rowOfLine = (line: Line): LineAt | undefined => {
-  const doc = line.doc;
-  return doc ? headsOf(doc.getText("song")).get(line) : undefined;
-};
-
-const headsOf = memoOnDoc((text: Y.Text) => new Map(layoutOf(text).map((l) => [l.line, l] as const)));
 
 /**
  * Акорди, записані ще доріжкою маркера (до перенесення, ADR-0013): читач їх

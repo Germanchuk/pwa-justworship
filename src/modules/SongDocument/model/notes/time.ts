@@ -5,7 +5,7 @@
  * Головну вибирає **сітка** — такти рядка акордів (ADR-0023, Герман 2026-12-19):
  *  - обидва крайні рядки мають сітку — головний **час**: записаний правкою в
  *    смузі (`lead: "time"`, `span`) або виведений з позначки — місце в акордах
- *    точно за тактами (`chordKnots`), у словах пропорційно (символ `i` з `n` —
+ *    точно за тактами (`LineBars.knots`), у словах пропорційно (символ `i` з `n` —
  *    `i/n` довжини рядка);
  *  - бодай один без сітки — головний **текст**; записаний час тоді не
  *    читається (позначку в словах переписано, коли його правили).
@@ -23,8 +23,8 @@
  * Відкриття пісні нічого не переписує: головну визначає читання.
  */
 import * as Y from "yjs";
-import { chordKnots } from "../bars";
-import { lineTicks, pulseTicks } from "../cells";
+import { lineBars } from "../bars";
+import { lineTicks } from "../cells";
 import { edgeAt, LINE_END, resolveEdges, resolveSpan, type PlanAt } from "../dynamics";
 import { readMeta } from "../meta";
 import { layout, lineKind, lineOfIndex, textLines } from "../read";
@@ -63,12 +63,8 @@ const rowOfText = (song: Song, tl: number): Row => (textLines(song)[tl]?.kind ==
 /** Довжина рядка пісні в тіках; 0 — сітки немає (рядок без тактів, структурна примітка, порожній). */
 const lenOf = (song: Song, l: LineAt) => (lineKind(l) === "segment" ? lineTicks(l.line, readMeta(song.doc).timeSignature) : 0);
 
-/** Вузли часу рядка акордів: тік і символ (`chordKnots`), у порядку тексту. */
-function knotsOf(song: Song, l: LineAt) {
-  const ts = readMeta(song.doc).timeSignature;
-  const pt = pulseTicks(ts);
-  return chordKnots(l.chords, ts).map((k) => ({ t: Math.round(k.pulse * pt), c: k.char }));
-}
+/** Вузли часу рядка акордів: тік і символ (`LineBars.knots`), у порядку тексту. */
+const knotsOf = (song: Song, l: LineAt) => lineBars(l.line, readMeta(song.doc).timeSignature).knots.map((k) => ({ t: k.tick, c: k.char }));
 
 /**
  * Тік → символ рядка акордів, точно за тактами. На долі, де стоїть кілька

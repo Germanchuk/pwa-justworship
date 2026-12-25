@@ -5,7 +5,7 @@
  * доріжці свого адресата (ADR-0022); поводяться однаково.
  */
 import type { PointerEvent } from "react";
-import { barSizes, cellAt, layerKey, lineLength, lineTicks, scaleOf, type DynamicsLayer, type DynamicsStepKey, type Line, type NoteView, type PlanAt, type PlanView } from "../../model";
+import { layerKey, lineBars, partAt, scaleOf, type DynamicsLayer, type DynamicsStepKey, type Line, type NoteView, type PlanAt, type PlanView } from "../../model";
 
 /**
  * Блок на доріжці смуги. Задум — як є; примітка — задумом-двійником
@@ -50,31 +50,30 @@ export { layerKey };
 export const dynLaneId = (layer: DynamicsLayer) => `dyn:${layerKey(layer)}`;
 
 /**
- * Геометрія рядка для задумів — та сама, що в таймлайну (`Strip`): такт —
- * комірки сітки показу по `stepPx` (розмір кроку, `stepSize`); риска такту
- * власного місця не має — лежить на початку першої комірки.
- * `snap` — тіків у комірці: до неї прилипають межі задумів.
+ * Геометрія рядка на смузі — одна для таймлайну, сітки, акордів і задумів
+ * (`Strip`): час рівний, комірка сітки показу — `stepPx` (розмір кроку,
+ * `stepSize`); риска такту власного місця не має — лежить на його початку.
+ * `snap` — тіків у комірці: до неї прилипають межі задумів (`snapTo`).
  */
 export function planGeometry(line: Line, timeSignature: string, zoom: number | undefined, stepPx: number) {
-  const hits = scaleOf("tab", timeSignature, zoom);
-  const sizes = barSizes(lineLength(line, timeSignature), timeSignature, hits);
-  const barW = hits.cells * stepPx;
-  const length = lineTicks(line, timeSignature);
-  const width = sizes.reduce((w, s) => w + s * stepPx, 0);
+  const { tick: snap } = scaleOf("tab", timeSignature, zoom);
+  const { ticks: length, parts } = lineBars(line, timeSignature);
+  const px = stepPx / snap;
   /** X тіку: межа такту — на самій рисці (Герман 2026-12-06: «чітко по таймлайну»). */
-  const xOf = (tick: number) => {
-    const cell = cellAt(hits, tick); // такт — `hits.ticks`, а не `cells` повних комірок: остання буває неповна (3/4 на 1/2)
-    const bar = Math.floor(cell / hits.cells);
-    const within = cell - bar * hits.cells;
-    return bar * barW + within * stepPx;
-  };
+  const xOf = (tick: number) => tick * px;
   /** Тік під `x`, у межах рядка. */
-  const tickAt = (x: number) => {
-    const bar = Math.min(Math.max(Math.floor(x / barW), 0), sizes.length - 1);
-    const within = Math.min(Math.max((x - bar * barW) / stepPx, 0), sizes[bar]);
-    return Math.min(Math.max(bar * hits.ticks + Math.min(within * hits.tick, hits.ticks), 0), length);
+  const tickAt = (x: number) => Math.min(Math.max(x / px, 0), length);
+  /** Найближча до `tick` межа комірки — від початку такту, а не рядка: рядок може початися посеред такту (`SONG-174`). */
+  const snapTo = (tick: number) => {
+    const part = partAt(parts, tick);
+    if (!part) return 0;
+    const inBar = part.from + tick - part.at;
+    const near = [Math.round(inBar / snap) * snap, part.from, part.to]
+      .filter((t) => t >= part.from && t <= part.to)
+      .reduce((a, b) => (Math.abs(b - inBar) < Math.abs(a - inBar) ? b : a));
+    return part.at + near - part.from;
   };
-  return { width, length, snap: hits.tick, xOf, tickAt };
+  return { width: xOf(length), length, parts, snap, xOf, tickAt, snapTo };
 }
 
 /**

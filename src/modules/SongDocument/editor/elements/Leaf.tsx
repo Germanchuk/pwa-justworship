@@ -2,7 +2,10 @@
  * Символи тексту: у читанні позначене приміткою — підсвічене її кольором
  * (кілька позначок на одному місці — шарами, видно всі, `NOTE-11`); у правці
  * будь-яке позначене — сірим якорем (`NOTE-15`); «/» структурної примітки —
- * приглушений; такти акордів, що займають час, — яскраві (`timed`, `SONG-132`).
+ * приглушений; такти акордів, що займають час, — акцентним (`timed`,
+ * `SONG-132`), такти з помилкою в правці — червоною хвилею (`barIssue`,
+ * `SONG-36`); символ вирівнювання `___` без акордів — нульового розміру (`pad`,
+ * `DISP-13`).
  *
  * Капо в читанні (`KEY-20`): акорд, що транспонується, лишається текстом пісні,
  * лише нульового розміру (`capoHide`), а його нова назва (`capo`, на першому
@@ -17,6 +20,7 @@
  * `data-notes` — id позначок під символом: тап по ньому обирає їх.
  */
 import { RenderLeafProps } from "slate-react";
+import { cn } from "@/lib/utils";
 import { isStrike, OTHERS_NEUTRAL_COLOR, STRIKE_INK, textMarkBg } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { chordInk } from "../chordInk";
 import { LINE_EM } from "./gutter";
@@ -52,7 +56,8 @@ export function Leaf({ attributes, children, leaf }: RenderLeafProps) {
     <span
       {...attributes}
       style={style}
-      className={props.capoHide ? "capo-hide" : undefined}
+      className={cn((props.capoHide || props.pad) && "text-hide", props.barIssue && "bar-invalid") || undefined}
+      data-pad={props.pad ? "" : undefined}
       data-notes={marks.length ? marks.map((k) => k.slice(NOTE_KEY.length)).join(" ") : undefined}
     >
       {capo && (

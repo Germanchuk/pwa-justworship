@@ -1,12 +1,21 @@
 /**
- * Довжина рядка з тактів акордів (`SONG-131`) і що в рядку яскраве
+ * Довжина рядка з тактів акордів (`SONG-131`) і що в рядку має час
  * (`SONG-132`): такт — лише між двома рисками; акорди поза тактами тривалості
  * не мають; рядок без тактів — нульової довжини.
  */
 import { describe, expect, it } from "vitest";
-import { chordBlocks, chordPulses, layout, lineLength, replaceIn, timedSpans } from "../model";
-import { chordRuns } from "../editor/chordInk";
+import * as Y from "yjs";
+import { barNumber, barsOfTexts, joinClips, layout, lengthLabel, lengthShort, lineBars, lineLength, pulseTicks, readRange, replaceIn, sliceClip, songBars, textKind, withoutPads, writeRange, addLane, linesOf, staffSlotForWrite, tapNote, type Song } from "../model";
+import { mergeSpans } from "../editor/chordInk";
+import { linePlan } from "../playback/timeline";
 import { change, makePair } from "./harness";
+
+const one = (chords: string, ts = "4/4") => barsOfTexts([chords], ts)[0];
+/** Довжина рядка в долях. */
+const chordPulses = (chords: string, ts: string) => one(chords, ts).ticks / pulseTicks(ts);
+const timedSpans = (chords: string) => one(chords).timed;
+/** Блоки з часом у долях. */
+const chordBlocks = (chords: string, ts: string) => one(chords, ts).blocks.map((b) => ({ ...b, from: b.from / pulseTicks(ts), to: b.to / pulseTicks(ts) }));
 
 const lengthOf = (chords: string, ts = "4/4") => {
   const { A } = makePair([{ chords, words: "Ти святий" }]);
@@ -59,31 +68,24 @@ describe("довжина рядка — його такти", () => {
   });
 });
 
-describe("яскраве й бліде (`SONG-132`)", () => {
+describe("з часом і без часу (`SONG-132`)", () => {
   it("такти, що займають час, — від риски до риски; сусідні ділять риску", () => {
     expect(timedSpans("| C | G Am")).toEqual([[0, 5]]);
     expect(timedSpans("| C | G |")).toEqual([
       [0, 5],
       [4, 9],
     ]);
-    expect(chordRuns("| C | G |")).toEqual([{ from: 0, to: 9, timed: true }]);
+    expect(mergeSpans(timedSpans("| C | G |"))).toEqual([[0, 9]]);
   });
 
-  it("акорди поза тактами — бліді, з обох боків", () => {
-    expect(chordRuns("Em | C | G")).toEqual([
-      { from: 0, to: 3, timed: false },
-      { from: 3, to: 8, timed: true },
-      { from: 8, to: 10, timed: false },
-    ]);
-    expect(chordRuns("C  G")).toEqual([{ from: 0, to: 4, timed: false }]);
-    expect(chordRuns("")).toEqual([]);
+  it("акорди поза тактами — без часу, з обох боків", () => {
+    expect(timedSpans("Em | C | G")).toEqual([[3, 8]]);
+    expect(timedSpans("C  G")).toEqual([]);
+    expect(timedSpans("")).toEqual([]);
   });
 
-  it("`!` і хвіст після нього — бліді (`SONG-46`)", () => {
-    expect(chordRuns("| C . ! . |")).toEqual([
-      { from: 0, to: 5, timed: true },
-      { from: 5, to: 11, timed: false },
-    ]);
+  it("`!` і хвіст після нього — без часу (`SONG-46`)", () => {
+    expect(timedSpans("| C . ! . |")).toEqual([[0, 5]]);
   });
 });
 
@@ -127,5 +129,193 @@ describe("акорди блоками в смузі", () => {
       [2, 7],
       [8, 9],
     ]);
+  });
+});
+
+/** Довжини рядків у долях 4/4. */
+const pulses = (texts: string[], ts = "4/4") => barsOfTexts(texts, ts).map((b) => b.ticks / pulseTicks(ts));
+/** Символи з помилкою в кожному рядку. */
+const issues = (texts: string[], ts = "4/4") => barsOfTexts(texts, ts).map((b, i) => b.issues.map(([a, z]) => texts[i].slice(a, z)));
+const allBars = (texts: string[]) => barsOfTexts(texts, "4/4").flatMap((b) => b.parts.filter((p) => p === p.bar.parts[0]).map((p) => p.bar));
+
+describe("такт крізь кінець рядка (`SONG-174`)", () => {
+  const VOVA = ["| . . . D/F#| G . . D/F# |", "| G Am G D/F# |", "| Em  | Em . .", "", "D/F#|G . .", "", "D/F#|G  Am  G   D/F#|Em | Em . . D/F# |", ""];
+
+  it("приклад Вови: усі такти повні, помилок немає", () => {
+    const bars = allBars(VOVA);
+    expect(bars).toHaveLength(9);
+    bars.forEach((b) => expect(b.ticks).toBe(384));
+    expect(issues(VOVA).flat()).toEqual([]);
+    // Кожен рядок триває свою частину такту (`SONG-131`).
+    expect(pulses(VOVA)).toEqual([8, 4, 7, 0, 4, 0, 13, 0]);
+  });
+
+  it("слова, порожній рядок і структурна примітка такту не рвуть", () => {
+    const { A } = makePair([{ chords: "| C .", words: "Ти" }, {}, { words: "/Приспів" }, { chords: ". . |", words: "святий" }]);
+    const bars = songBars(A, "4/4");
+    expect(bars.map((b) => b.ticks)).toEqual([192, 0, 0, 192]);
+    expect(bars[3].parts[0].bar).toBe(bars[0].parts[0].bar);
+    expect(lineBars(layout(A)[3].line, "4/4").parts[0]).toMatchObject({ ln: 3, at: 0, from: 192, to: 384 });
+  });
+
+  it("рядок акордів без `|` — рве: з обох боків відкриті краї", () => {
+    expect(pulses(["| C .", "G Am", ". . |"])).toEqual([0, 0, 0]);
+    expect(issues(["| C .", "G Am", ". . |"])).toEqual([["| C ."], [], [". . |"]]);
+  });
+
+  it("`|` на початку наступного рядка закриває відкритий такт", () => {
+    expect(pulses(["| C | G . . .", "| Am |"])).toEqual([8, 4]);
+    expect(issues(["| C | G . . .", "| Am |"]).flat()).toEqual([]);
+  });
+
+  it("попередній закрито — `|` на початку наступного просто межа, а без неї перший запис — теж такт", () => {
+    expect(pulses(["| C |", "| Am |"])).toEqual([4, 4]);
+    expect(allBars(["| C |", "D | D4 | D2 | D |"])).toHaveLength(5);
+    expect(pulses(["| C |", "D | D4 | D2 | D |"])).toEqual([4, 16]);
+    expect(issues(["| C |", "| Am |"]).flat()).toEqual([]);
+  });
+
+  it("такт на три рядки: частини складаються в рівно повний", () => {
+    const bars = barsOfTexts(["| C .", "G", ". . |", "| F |"], "4/4");
+    expect(bars.map((b) => b.ticks)).toEqual([0, 0, 0, 384]); // середній рядок без `|` — рве
+    const three = barsOfTexts(["| C . . | D", "E F |"], "4/4");
+    expect(three[0].ticks + three[1].ticks).toBe(768);
+    expect(three.map((b) => b.ticks)).toEqual([512, 256]);
+  });
+
+  it("`!` у рядку-продовженні вкорочує той самий такт", () => {
+    expect(pulses(["| C .", ". ! |"])).toEqual([2, 1]);
+    expect(pulses(["| C !", ". . |"])).toEqual([1, 0]);
+  });
+
+  it("крапки на початку продовження тягнуть акорд, після тиші — ні", () => {
+    const [a, b] = barsOfTexts(["| C .", ". . |"], "4/4");
+    expect(a.blocks).toEqual([{ name: "C", from: 0, to: 192, charFrom: 2, charTo: 5, runs: true }]);
+    expect(b.blocks).toEqual([{ name: "C", from: 0, to: 192, charFrom: 0, charTo: 3, tail: true }]);
+    expect(barsOfTexts(["| C _", ". . |"], "4/4")[1].blocks).toEqual([]);
+  });
+
+  it("час у символах — у кожному рядку від свого початку", () => {
+    const [, b] = barsOfTexts(["| Em . .", "D/F# | G |"], "4/4");
+    expect(b.timed).toEqual([
+      [0, 6],
+      [5, 10],
+    ]);
+    expect(b.knots[0]).toEqual({ tick: 0, char: 0 });
+    expect(b.knots[b.knots.length - 1]).toEqual({ tick: 96 + 384, char: 10 });
+  });
+
+  it("правка одного рядка змінює довжину сусіднього", () => {
+    const { A } = makePair([{ chords: "| C .", words: "Ти" }, { chords: "G . |", words: "святий" }]);
+    const len = () => layout(A).map((l) => lineLength(l.line, "4/4"));
+    expect(len()).toEqual([4, 4]);
+    change(A, () => replaceIn(A, 0, "| C . |"));
+    expect(len()).toEqual([8, 8]);
+  });
+});
+
+describe("відкритий край і помилки (`SONG-175`, `SONG-36`, `SONG-43`)", () => {
+  it("край без пари часу не займає і підкреслений", () => {
+    expect(pulses(["Bm A G D", "D | D4 | D2 | D |"])).toEqual([0, 12]);
+    expect(issues(["Bm A G D", "D | D4 | D2 | D |"])).toEqual([[], ["D |"]]);
+    expect(issues(["| C | G Am"])).toEqual([["| G Am"]]);
+  });
+
+  it("рядок без `|` не дорікають", () => {
+    expect(issues(["C G Am"])).toEqual([[]]);
+  });
+
+  it("помилка такту з двох рядків — в обох", () => {
+    expect(issues(["| C | G .", "Am | F |"])).toEqual([["| G ."], ["Am |"]]);
+  });
+
+  it("чужа риска, що лише закриває такт, не підкреслена", () => {
+    expect(issues(["| C . .", "| F |"])).toEqual([["| C . ."], []]);
+  });
+
+  it("такт без звуку й порожній такт", () => {
+    expect(issues(["| ! . . . | C | |"])).toEqual([["| ! . . . |", "| |"]]);
+  });
+});
+
+describe("описка не робить рядок словами (`SONG-176`, `SONG-57`)", () => {
+  it("`|` і хоча б один акорд — акорди; без жодного — слова", () => {
+    expect(textKind("| Вm | G |")).toBe("chords"); // «В» кирилична
+    expect(textKind("Вm G")).toBe("words");
+    expect(textKind("…співай || - 2р.")).toBe("words");
+    expect(textKind("G | слово")).toBe("chords");
+    expect(textKind("|")).toBe("words");
+    expect(textKind(". . |")).toBe("chords");
+    expect(textKind("...")).toBe("words");
+    expect(textKind("| Hm | (D/F#) | x2")).toBe("chords");
+    expect(textKind("/| C |")).toBe("note");
+  });
+
+  it("нерозпізнане займає слот, а такт підкреслено", () => {
+    expect(pulses(["| Вm . G . | G |"])).toEqual([8]);
+    expect(issues(["| Вm . G . | G |"])).toEqual([["| Вm . G . |"]]);
+    expect(issues(["| Hm . (D/F#) . | C | x2"])).toEqual([[]]);
+  });
+});
+
+describe("`___` у словах (`SONG-177`)", () => {
+  it("рядок лишається словами, а без акордів символів не видно", () => {
+    expect(textKind("Ім___ʼя,")).toBe("words");
+    expect(withoutPads("Од___не по__над у____се")).toBe("Одне понад усе");
+  });
+});
+
+describe("довжина й номер такту (`SONG-93`, `SONG-98`)", () => {
+  it("частка вісімки — дробом", () => {
+    expect(lengthShort(14, "4/4")).toBe("1.6");
+    expect(lengthShort(14.5, "4/4")).toBe("1.6½");
+    expect(lengthShort(16, "4/4")).toBe("2");
+    expect(lengthShort(8 + 8 / 3, "4/4")).toBe("1.2⅔");
+    expect(lengthShort(0.5, "4/4")).toBe("0.½");
+    expect(lengthShort(0, "4/4")).toBe("0");
+    expect(lengthLabel(14.5, "4/4")).toBe("1 такт + 6½/8");
+  });
+
+  it("номер — за місцем у пісні; після вкороченого такту — з вісімками", () => {
+    expect(barNumber(384 * 6, "4/4")).toBe("7");
+    expect(barNumber(384 * 5 + 288, "4/4")).toBe("6.6");
+  });
+});
+
+describe("доріжка табів у такті з двох рядків", () => {
+  const seed = () => {
+    const { A } = makePair([{ chords: "| C . .", words: "Ти" }, { chords: "G | Am |", words: "святий" }]);
+    let id = "";
+    change(A, () => (id = addLane(A, "tab", linesOf(A))));
+    return { A, id };
+  };
+  const slot = (A: Song, ln: number, id: string) => staffSlotForWrite("tab", layout(A)[ln].line, id);
+
+  it("нота звучить і в наступному рядку — до кінця такту чи до першої ноти там", () => {
+    const { A, id } = seed();
+    change(A, () => tapNote(slot(A, 0, id), "4/4", 192, 0, "5", 384));
+    const hit = () => linePlan(A, 0, [])!.hits[0];
+    expect(linePlan(A, 0, [])!.length).toBe(288);
+    expect(hit()).toMatchObject({ tick: 192, length: 192 });
+    change(A, () => tapNote(slot(A, 1, id), "4/4", 0, 0, "7", 96));
+    expect(hit()).toMatchObject({ tick: 192, length: 96 });
+  });
+
+  it("копія такту — одна, а вставляється частинами; назад — та сама", () => {
+    const { A, id } = seed();
+    change(A, () => {
+      tapNote(slot(A, 0, id), "4/4", 96, 0, "5", 96);
+      tapNote(slot(A, 1, id), "4/4", 48, 1, "7", 48);
+    });
+    const parts = songBars(A, "4/4")[0].parts[0].bar.parts;
+    const read = () => joinClips("tab", parts.map((p) => readRange("tab", layout(A)[p.ln].line.get(id) as Y.Map<unknown>, "4/4", p.at, p.at + p.to - p.from)));
+    const clip = read();
+    expect(clip.ticks).toBe(384);
+    expect(clip.notes.map((n) => [n.time, n.value])).toEqual([
+      [96, "5"],
+      [336, "7"],
+    ]);
+    change(A, () => parts.forEach((p) => writeRange(slot(A, p.ln, id), "4/4", p.at, p.to - p.from, sliceClip(clip, p.from, p.to))));
+    expect(read()).toEqual(clip);
   });
 });

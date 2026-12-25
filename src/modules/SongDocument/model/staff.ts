@@ -25,7 +25,7 @@
  * знадобились:
  *
  *     effects: Y.Map  «такт.тік/лінія» → «bend,vibrato» (прийоми через кому)
- *     repeats: Y.Map  «такт» (з 1, у рядку) → «start», «end» чи «start,end»
+ *     repeats: Y.Map  «такт» (з 1, серед тих, що починаються в рядку) → «start», «end» чи «start,end»
  *
  * **Паузи** — явні, з тривалістю, як ноти (`SONG-149`): карта `rests`
  * (ADR-0017) під ключем колонки «такт.тік», без лінії. Колонка — або ноти, або
@@ -366,7 +366,7 @@ export function toggleTabEffect(slot: Y.Map<unknown>, timeSignature: string, tim
   else effects.delete(key);
 }
 
-/** Повтори тактів рядка: такт (з 0) → початок і кінець повтору (`SONG-145`). */
+/** Повтори тактів рядка: такт (з 0, серед тих, що в ньому починаються) → початок і кінець повтору (`SONG-145`). */
 export function barRepeats(slot: unknown): Map<number, { start: boolean; end: boolean }> {
   const out = new Map<number, { start: boolean; end: boolean }>();
   const repeats = slot instanceof Y.Map ? slot.get("repeats") : undefined;
@@ -440,6 +440,23 @@ export function writeRange(slot: Y.Map<unknown>, timeSignature: string, at: numb
       if (n.effects?.length) mapOf<string>(slot, "effects").set(key, n.effects.join(","));
     });
   clip.rests.filter((r) => r.time < ticks).forEach((r) => mapOf<number>(slot, "rests").set(columnKey(perBar, at + r.time), r.length));
+}
+
+/** Шматок копії `[from, to)` з часом від його початку — такт, записаний у двох рядках, вставляється частинами. */
+export function sliceClip(clip: BarClip, from: number, to: number): BarClip {
+  const cut = <T extends { time: number }>(list: readonly T[]) => list.filter((n) => n.time >= from && n.time < to).map((n) => ({ ...n, time: n.time - from }));
+  return { kind: clip.kind, ticks: to - from, notes: cut(clip.notes), rests: cut(clip.rests) };
+}
+
+/** Копії частин такту одна за одною — одна копія; обернене до `sliceClip`. */
+export function joinClips(kind: StaffKind, clips: readonly BarClip[]): BarClip {
+  const out: BarClip = { kind, ticks: 0, notes: [], rests: [] };
+  for (const c of clips) {
+    out.notes.push(...c.notes.map((n) => ({ ...n, time: n.time + out.ticks })));
+    out.rests.push(...c.rests.map((r) => ({ ...r, time: r.time + out.ticks })));
+    out.ticks += c.ticks;
+  }
+  return out;
 }
 
 /** Чи вміщається такт `clip` у такт завдовжки `ticks`: усе, що в ньому записано, — раніше за кінцем. */

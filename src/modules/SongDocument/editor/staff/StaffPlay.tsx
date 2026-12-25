@@ -22,6 +22,7 @@ import { lanePlayer } from "../../playback/player";
 import type { Span } from "../../playback/timeline";
 import { TempoMenu } from "../playback/Transport";
 import { STRIP_BUTTON } from "../header/SongTopBar";
+import { staffSpot } from "../../autoscroll/axes";
 import { needleLeft } from "./shared";
 
 /** Такт, що грає, — жовта накладка з множенням: тонує й підкладки ладів. */
@@ -41,7 +42,6 @@ export type StaffPlan = {
 type Props = {
   song: Song;
   me: string | null;
-  perBar: number;
   plan: StaffPlan;
   /** Що грає — для кнопки: «таби», «кахон». */
   what: string;
@@ -53,7 +53,7 @@ type Props = {
   scroller: RefObject<HTMLElement | null>;
 };
 
-export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden, scroller: box }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, scroller: box }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -105,7 +105,6 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden, 
   useEffect(() => {
     if (state === "idle") return;
     let raf = 0;
-    let key = "";
     let bar: HTMLElement | null = null;
     let shownCount: number | null = null;
     const clear = () => {
@@ -117,19 +116,17 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden, 
       const left = lanePlayer.countLeft();
       if (left !== shownCount) setCount((shownCount = left));
       const needle = lanePlayer.needle();
-      const from = needle ? Math.floor(needle.tick / perBar) * perBar : 0;
-      const next = needle ? `${needle.line}:${from}` : "";
-      if (next !== key) {
+      const spot = needle && box.current ? staffSpot(box.current, needle.line, needle.tick) : null;
+      if ((spot?.bar ?? null) !== bar) {
         clear();
-        key = next;
-        bar = next ? (box.current?.querySelector<HTMLElement>(`[data-staff-bar="${next}"]`) ?? null) : null;
+        bar = spot?.bar ?? null;
         bar?.setAttribute("data-playing", "");
         if (bar && followRef.current) toBar(bar);
       }
       const el = bar?.querySelector<HTMLElement>("[data-needle]");
-      if (el && needle && bar) {
+      if (el && spot) {
         el.style.display = "block";
-        el.style.left = needleLeft(needle.tick - from, Number(bar.dataset.ticks) || perBar);
+        el.style.left = needleLeft(spot.inBar, spot.ticks);
       }
       raf = requestAnimationFrame(frame);
     };
@@ -139,7 +136,7 @@ export function StaffPlay({ song, me, perBar, plan, what, selectionKey, hidden, 
       clear();
       setCount(null);
     };
-  }, [state, perBar]);
+  }, [state]);
 
   // Стеження повернули — одразу до такту, що грає.
   useEffect(() => {

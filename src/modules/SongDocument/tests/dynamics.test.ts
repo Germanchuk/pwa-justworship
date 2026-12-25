@@ -309,41 +309,42 @@ describe("рядки змінюються", () => {
     expect(spans(A)).toEqual(["0:96-2:96 · крізь"]);
   });
 
-  it("склеювання рядків пісні — другий зникає разом із задумами в ньому; його такти стали словами й часу не дають (ADR-0013)", () => {
+  it("склеювання рядків пісні — слова першого з тактами другого стають рядком акордів (`SONG-176`), задуми обох — на ньому", () => {
     const { A } = makePair(SEED);
     paint(A, [0], "calm");
     paint(A, [1], "loud");
     change(A, () => joinRow(A, 1));
-    expect(layout(A)[0].words).toBe("Ти святий| C |Господь");
+    expect(layout(A).slice(0, 2).map((l) => l.chords)).toEqual(["| C |", "Ти святий| C |Господь"]);
     expect(lineLength(layout(A)[0].line, "4/4")).toBe(8);
-    expect(colors(A)).toEqual(["calm", null]);
-    expect(spans(A)).toEqual([`0:0-0:${BAR} calm`]);
+    expect(colors(A).slice(0, 2)).toEqual([null, "loud"]); // новіший зверху
+    expect(spans(A)).toHaveLength(2);
   });
 
-  it("склеїли лише акорди другого рядка зі словами першого — другий лишається словами без тактів, зі своїми задумами", () => {
+  it("склеїли лише акорди другого рядка зі словами першого — склеєне — акорди (`SONG-176`), пара словам другого, задуми — на ньому", () => {
     const { A } = makePair(SEED);
     paint(A, [1], "loud");
     change(A, () => mergeLine(A, layout(A)[1].first));
-    expect(lineLength(layout(A)[1].line, "4/4")).toBe(0);
-    expect(spans(A)).toEqual([`1:0-1:${LINE_END} loud`]);
+    expect(layout(A)[1]).toMatchObject({ chords: "Ти святий| C |", words: "Господь" });
+    expect(lineLength(layout(A)[1].line, "4/4")).toBe(16); // «Ти святий» закрите рискою попереднього рядка — теж такт
+    expect(spans(A)).toEqual([`1:0-1:${2 * BAR} loud`]);
   });
 
-  it("склеювання: задум, що закінчувався в другому рядку, — до кінця першого; що починався в ньому — з наступного", () => {
+  it("склеювання: задуми другого рядка лишаються на склеєному — тепер рядку акордів (`SONG-176`)", () => {
     const { A } = makePair(FOUR);
     setBars(A, 0, 12); // такт і 4/8
-    plan(A, [0, 96], [1, 96], "із першого в другий");
     plan(A, [1, 48], [1, 192], "у другому");
     plan(A, [1, 0], [3, 48], "з другого далі");
     change(A, () => joinRow(A, 1));
-    expect(spans(A)).toEqual([`0:96-0:${12 * 48} · із першого в другий`, "1:0-2:48 · з другого далі"]);
+    expect(spans(A).sort()).toEqual(["1:0-3:48 · з другого далі", "1:48-1:192 · у другому"]);
   });
 
   it("акорди над словами склеїлись зі словами — задуми рядка лишаються на ньому", () => {
     const { A } = makePair([{ chords: "| Am F |", words: "Ти святий" }, bar("Господь")]);
     plan(A, [0, 96], [1, 96], "крізь");
     change(A, () => mergeLine(A, 1));
-    // Акорди стали словами — рядок без тактів: задум на ньому, з його початку.
-    expect(spans(A)).toEqual(["0:0-1:96 · крізь"]);
+    // Рядок з `|` і акордом лишився акордами (`SONG-176`) — такти й задум на місці.
+    expect(layout(A)[0].chords).toBe("| Am F |Ти святий");
+    expect(spans(A)).toEqual(["0:96-1:96 · крізь"]);
   });
 
   it("видалили рядок кінця — кінцем стає кінець останнього живого перед ним (`SONG-113`)", () => {
@@ -408,7 +409,7 @@ describe("одночасно й undo", () => {
     change(net.B, () => joinRow(net.B, 1));
     net.link();
     expect(spans(net.A)).toEqual(spans(net.B));
-    expect(colors(net.A)).toEqual(["calm", null]);
+    expect(colors(net.A)).toEqual([null, "calm", null]); // «calm» — на словах, що стали рядком акордів
   });
 
   it("один склеює рядок кінця, поки інший ставить задум до нього — кінець у склеєному рядку", () => {
@@ -418,7 +419,8 @@ describe("одночасно й undo", () => {
     change(net.B, () => joinRow(net.B, 2));
     net.link();
     expect(spans(net.A)).toEqual(spans(net.B));
-    expect(spans(net.A)).toEqual([`0:0-1:${BAR} · крізь`]);
+    const merged = layout(net.A)[2]; // акорди другого рядка — самі, а склеєне — рядок акордів під ними
+    expect(spans(net.A)).toEqual([`0:0-2:${lineLength(merged.line, "4/4") * 48} · крізь`]);
   });
 
   it("undo видалення рядка кінця повертає кінець на місце (маркер — новим елементом)", () => {

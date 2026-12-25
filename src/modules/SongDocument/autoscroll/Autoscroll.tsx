@@ -58,7 +58,7 @@ import { leadAxis, setPlaceSuspended } from "../views/place";
 import { dropFrame, onFrame } from "../views/frame";
 import { focusAt, scrollFor } from "./focus";
 import { STRIP_GUTTER } from "../editor/strip/Strip";
-import { axisOf, barFrom, focusStart, markStartBar, spanAt, staffBarsOf, trackOf, type Where } from "./axes";
+import { axisOf, focusStart, markStartBar, spanAt, staffSpot, trackOf, type StartBarMark, type Where } from "./axes";
 import { clickAlong } from "./click";
 import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
 import { needleLeft } from "../editor/staff/shared";
@@ -113,21 +113,20 @@ function usePhase(song: Song | null, run: AutoscrollRun | null): Phase | null {
 const LAG_S = 0.35;
 const JUMP_PX_S = 500;
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-
 /**
  * X миті від початку рядка в смузі — за справжньою шириною тактів таймлайну
- * (`cell` — кнопка тактів рядка, такт — її дитина). Крізь такт мить іде рівно,
- * разом із рискою, щоб не смикалась на межі тактів.
+ * (`cell` — таймлайн рядка, такт чи його частина — дитина з `data-at` і
+ * `data-ticks`). Крізь такт мить іде рівно, разом із рискою, щоб не смикалась
+ * на межі тактів.
  */
-function xInLine(cell: HTMLElement, tick: number, ticks: number): number {
-  const per = Number(cell.dataset.barTicks) || ticks;
-  const bars = Array.from(cell.children) as HTMLElement[];
-  const b = Math.floor(tick / per);
+function xInLine(cell: HTMLElement, tick: number): number {
   let x = 0;
-  for (let i = 0; i < b && i < bars.length; i++) x += bars[i].offsetWidth;
-  const bar = bars[b];
-  return bar ? x + ((tick - b * per) / Math.max(1, Math.min(per, ticks - b * per))) * bar.offsetWidth : x;
+  for (const bar of Array.from(cell.children) as HTMLElement[]) {
+    const [at, ticks] = [Number(bar.dataset.at), Number(bar.dataset.ticks) || 1];
+    if (tick < at + ticks) return x + (Math.max(0, tick - at) / ticks) * bar.offsetWidth;
+    x += bar.offsetWidth;
+  }
+  return x;
 }
 
 /**
@@ -170,7 +169,7 @@ function aimStrip(box: HTMLElement | null, marker: HTMLElement | null, lines: Ti
   const track = trackOf(axis, lines);
   if (!track) return null;
   const left = box.getBoundingClientRect().left;
-  const x = cell.getBoundingClientRect().left - left + box.scrollLeft + xInLine(cell, m.tick, lines[m.at].ticks);
+  const x = cell.getBoundingClientRect().left - left + box.scrollLeft + xInLine(cell, m.tick);
   return {
     want: scrollFor(track, x),
     read: axis.read,
@@ -202,15 +201,11 @@ function staffNeedleOff(n: StaffNeedle) {
  */
 function aimStaff(box: HTMLElement | null, lines: TimedLine[], m: Moment, n: StaffNeedle): Aim | null {
   if (!box) return null;
-  const bars = staffBarsOf(box, lines[m.at].ln);
+  const spot = staffSpot(box, lines[m.at].ln, m.tick);
   const axis = axisOf("staff", box)!;
   const track = trackOf(axis, lines);
-  if (!bars.length || !track) return null;
-  let i = 0;
-  while (i + 1 < bars.length && barFrom(bars[i + 1]) <= m.tick) i++;
-  const bar = bars[i];
-  const ticks = Number(bar.dataset.ticks) || 1;
-  const inBar = clamp(m.tick - barFrom(bar), 0, ticks);
+  if (!spot || !track) return null;
+  const { bar, inBar, ticks } = spot;
   const top = bar.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
   return {
     want: scrollFor(track, top),
@@ -281,7 +276,7 @@ function inputTracker(box: HTMLElement | null) {
  * цикл — прямо в DOM: React на кожен кадр — надто дорого.
  */
 /** Що ініціатор бачить, поки гортає (`SCROLL-47`): лінія мітки й підсвітка такту, з якого гурт продовжить. */
-type SteerView = { guide: RefObject<HTMLDivElement | null>; bar: { current: HTMLElement | null } };
+type SteerView = { guide: RefObject<HTMLDivElement | null>; bar: StartBarMark };
 
 function useGlide(where: Where, song: Song, songId: string | number | null, run: AutoscrollRun | null, on: boolean, mine: boolean, scroller: Box | undefined, marker: RefObject<HTMLDivElement | null>, view: SteerView) {
   useEffect(() => {
@@ -313,7 +308,7 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
       const axis = on ? axisOf(where, box) : null;
       const track = axis && trackOf(axis, lines);
       // Спершу всі виміри, потім записи.
-      const bar = on && axis && track ? (focusStart(where, box, lines, { axis, track })?.bar ?? null) : null;
+      const bar = on && axis && track ? (focusStart(where, box, lines, { axis, track })?.bar ?? []) : [];
       const put = axis && track ? axis.show(focusAt(track, axis.read())) : null;
       if (guide) {
         if (put) put(guide);
@@ -398,9 +393,10 @@ function markCss(where: Where, ln: number, on: boolean) {
   // Аркуш — увесь рядок пісні (акорди, картки, слова) блідим тлом, як такти рядка в смузі: по ньому йде голка.
   // Саме колір тла: лінія поля — фоновим зображенням рядка, її не чіпаю.
   if (where === "rows") return `[data-song-editor] .song-row[data-line="${ln}"] { background-color: rgb(59 130 246 / ${0.1 * alpha}); }`;
+  // Правил два: старий браузер без `:has` не розуміє лише другого — такту з двох рядків.
   // Нотний стан — ледь-ледь (Герман 2026-12-18: «значно менш нав'язливо»): головне там — голка.
   if (where === "staff")
-    return `[data-staff-bar^="${ln}:"]::before { content: ""; position: absolute; inset: 0; background: rgb(59 130 246 / ${0.05 * alpha}); box-shadow: inset 2px 0 0 rgb(59 130 246 / ${0.35 * alpha}); pointer-events: none; }`;
+    return [`[data-staff-bar][data-staff-part^="${ln}:"]`, `[data-staff-bar]:has(> [data-staff-part^="${ln}:"])`].map((bar) => `${bar}::before { content: ""; position: absolute; inset: 0; background: rgb(59 130 246 / ${0.05 * alpha}); box-shadow: inset 2px 0 0 rgb(59 130 246 / ${0.35 * alpha}); pointer-events: none; }`).join("\n");
   return `[data-strip-line="${ln}"] { background: rgb(59 130 246 / ${0.18 * alpha}); box-shadow: inset 0 -3px 0 rgb(59 130 246 / ${alpha}); }`;
 }
 
@@ -478,7 +474,7 @@ function useKeepAnchor(song: Song, songId: string | number | null, run: Autoscro
  */
 function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; lines: TimedLine[] }) {
   const guide = useRef<HTMLDivElement>(null);
-  const startBar = useRef<HTMLElement | null>(null);
+  const startBar = useRef<HTMLElement[]>([]);
   useEffect(() => {
     const key = {};
     // Виміри цього вигляду — у фазі читання спільного кадру, записи — після вимірів усіх виглядів (`views/frame.ts`).
@@ -488,10 +484,10 @@ function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; 
       const box = scroller?.current ?? null;
       const axis = axisOf(where, box);
       const track = axis && trackOf(axis, lines);
-      if (!axis || !track) return () => ((el.style.opacity = "0"), markStartBar(startBar, null));
+      if (!axis || !track) return () => ((el.style.opacity = "0"), markStartBar(startBar, []));
       const put = axis.show(focusAt(track, axis.read()));
       // Такт старту — підсвіткою, стилем прямо в DOM: клітинки смуги мемо, а правило лишається (`SCROLL-46`).
-      const bar = focusStart(where, box, lines, { axis, track })?.bar ?? null;
+      const bar = focusStart(where, box, lines, { axis, track })?.bar ?? [];
       return () => {
         put(el);
         markStartBar(startBar, bar);
@@ -506,7 +502,7 @@ function FocusGuide({ where, scroller, lines }: { where: Where; scroller?: Box; 
     ask();
     return () => {
       dropFrame(key);
-      markStartBar(startBar, null);
+      markStartBar(startBar, []);
       target.removeEventListener("scroll", ask);
       window.removeEventListener("resize", ask);
       window.clearInterval(timer);
@@ -590,7 +586,7 @@ export function AutoscrollPane({ song, where, scroller }: { song: Song; where: W
 
   const marker = useRef<HTMLDivElement>(null);
   const steerGuide = useRef<HTMLDivElement>(null);
-  const steerBar = useRef<HTMLElement | null>(null);
+  const steerBar = useRef<HTMLElement[]>([]);
   const view = useMemo(() => ({ guide: steerGuide, bar: steerBar }), []);
   useGlide(where, song, songId ?? null, run, reading, mine, scroller, marker, view);
 

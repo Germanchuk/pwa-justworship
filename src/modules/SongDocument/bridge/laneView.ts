@@ -88,7 +88,7 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
         .filter((piece): piece is Range => !!piece && Range.isExpanded(piece))
         .map((piece) => ({ anchor: toModel(s, piece.anchor), focus: toModel(s, piece.focus) })),
     paint,
-    copyText: () => selectedText(s.view),
+    copyText: () => selectedText(s.view, !s.display.chords),
     undoManager: s.undoManager,
     destroy: () => {
       unobserve();

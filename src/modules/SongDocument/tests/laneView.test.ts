@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor, Transforms } from "slate";
 import { change } from "./harness";
-import { colorAt, linesOf, paintLines, removeLine } from "../model";
+import { colorAt, linesOf, paintLines, removeLine, replaceIn } from "../model";
 import { LaneDisplay } from "../bridge/laneView";
 import { selectedText } from "../bridge/clipboard";
 import { ALL, at, CHORDS, deleteSelection, doc, NONE, setup as setupWith, shown, texts, WORDS } from "./testKit";
@@ -239,6 +239,15 @@ describe("копіювання й вставка — лише текст", () =>
     at(A, 5, 0);
     A.view.insertData(clipboard(copied!));
     expect(doc(net.B)[3]).toBe("Am F       C   G / Ти святий, Господь");
+  });
+
+  it("акорди сховано — копія без символів вирівнювання `___` (`DISP-13`)", () => {
+    const { net, A } = setup(ALL, WORDS);
+    change(net.A, () => replaceIn(net.A, 2, "Ти свя___тий"));
+    Transforms.select(A.view, Editor.range(A.view, []));
+    expect(selectedText(A.view)).toContain("Ти свя___тий");
+    expect(selectedText(A.view, true)).toContain("Ти святий");
+    expect(selectedText(A.view, true)).not.toContain("_");
   });
 
   it("такти, порожній рядок, пара й акорди без слів — кожен рядок своїм видом", () => {

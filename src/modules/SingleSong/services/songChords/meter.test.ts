@@ -238,24 +238,29 @@ describe("вкорочений такт: `!` — теж слот", () => {
   });
 });
 
-describe("крапка на початку такту — помилка", () => {
-  it("їй нема чого продовжувати; тиша пишеться `_`", () => {
-    expect(findBarDivisionIssues("| . . . Em |", 4)).toHaveLength(1);
-    expect(findBarDivisionIssues("| _ . . Em |", 4)).toHaveLength(0);
+describe("крапки на початку такту — тиша (`SONG-35`)", () => {
+  it("правильний запис: не помилка", () => {
+    expect(findBarDivisionIssues("| . . . Em |", 4)).toEqual([]);
+    expect(findBarDivisionIssues("| C . . . | . . . Em |", 4)).toEqual([]);
   });
 
-  it("ловить «мовчазний такт» — уявне продовження через риску", () => {
-    const line = "| C . . . | . . . Em |";
-    const issues = findBarDivisionIssues(line, 4);
-    expect(issues).toHaveLength(1);
-    // підкреслюється саме другий такт
-    expect(line.slice(issues[0].charStart, issues[0].charEnd)).toBe("| . . . Em |");
-  });
-
-  it("звук лишається тишею — підсвітка не втручається", () => {
+  it("звучать тишею", () => {
     expect(durations("| . . . Em |", 4)).toEqual([
       [null, 3],
       ["Em", 1],
+    ]);
+  });
+});
+
+describe("повтор `x2` слота не займає (`SONG-30`)", () => {
+  it("ні в такті, ні поза ним", () => {
+    expect(durations("| C G (x2) |", 4)).toEqual([
+      ["C", 2],
+      ["G", 2],
+    ]);
+    expect(durations("| C | G | x2", 4)).toEqual([
+      ["C", 4],
+      ["G", 4],
     ]);
   });
 });
