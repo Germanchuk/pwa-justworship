@@ -17,10 +17,9 @@ import { NoteCard } from "../notes/NoteCard";
 import { StickyCards } from "../notes/StickyCards";
 import { setPlayMark, usePlayMark } from "../playback/mark";
 import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
+import { SHEET_FONT } from "./sheetFont";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
-/** Кегль слів в аркуші (`SONG-161`); акорди, структурні примітки й порожні рядки — 16 px. */
-const WORDS_PX = 18;
 
 export function LineElement({ attributes, children, element }: RenderElementProps) {
   const ctx = useEditorCtx();
@@ -54,8 +53,7 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       style={{
         ...MARGIN_LINE,
         paddingLeft: GUTTER,
-        // Слова — крупніші (`SONG-161`, Герман 2026-12-19): з них співають, а акорди й примітки лише читають.
-        fontSize: kind === "words" ? WORDS_PX : 16,
+        fontSize: kind === "words" ? SHEET_FONT.wordsPx : SHEET_FONT.restPx,
         lineHeight: LINE_EM,
         minHeight: `${LINE_EM}em`,
         boxShadow: RULE,
@@ -88,7 +86,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       )}
       {/* Підсвітка позначки — на всю висоту рядка (`Leaf`); що вилазить за рядок, обрізаємо: на сусідові,
           зокрема картці примітки над ним, лягла б другим шаром. Лише по вертикалі — довжина рядка стоїть зліва. */}
-      <div className="relative" style={{ overflowY: "clip" }}>
+      {/* Шрифт — лише тексту пісні, а не картці примітки й підказкам; лігатури (`||`, `!!`) вимкнено: видно те, що набрано. */}
+      <div className="relative" style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none" }}>
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
       </div>
