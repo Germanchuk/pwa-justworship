@@ -18,6 +18,11 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.34.0",
+    date: "2026-12-25",
+    changes: ["Аркуш — моноширинним шрифтом: слова й акорди тепер одного розміру."],
+  },
+  {
     version: "2.33.3",
     date: "2026-12-24",
     changes: ["Прибрали імпорт пісні з Holychords. Щоб додати пісню, створіть її в редакторі й вставте скопійований текст з акордами."],
