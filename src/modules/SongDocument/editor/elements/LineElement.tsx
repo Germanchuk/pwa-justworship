@@ -20,6 +20,8 @@ import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 import { SHEET_FONT } from "./sheetFont";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
+/** Клітинки під символи (`SONG-178`): `1ch` — ширина символу моноширинного шрифту, тож лінія стоїть перед кожним. */
+const CHAR_GRID = "repeating-linear-gradient(to right, rgba(120, 95, 50, 0.09) 0 1px, transparent 1px 1ch)";
 
 export function LineElement({ attributes, children, element }: RenderElementProps) {
   const ctx = useEditorCtx();
@@ -87,7 +89,7 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       {/* Підсвітка позначки — на всю висоту рядка (`Leaf`); що вилазить за рядок, обрізаємо: на сусідові,
           зокрема картці примітки над ним, лягла б другим шаром. Лише по вертикалі — довжина рядка стоїть зліва. */}
       {/* Шрифт — лише тексту пісні, а не картці примітки й підказкам; лігатури (`||`, `!!`) вимкнено: видно те, що набрано. */}
-      <div className="relative" style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none" }}>
+      <div className="relative" style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none", backgroundImage: ctx.canEdit ? CHAR_GRID : undefined }}>
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
       </div>
