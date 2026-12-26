@@ -30,6 +30,8 @@ export const KIND_NAMES: Record<LaneKind, string> = {
   cajon: "Кахон",
   piano: "Піаніно",
 };
+/** Чи знає ця версія такий вид: у пісні може бути й новіший — його додав хтось з новішою версією. */
+const isLaneKind = (kind: unknown): kind is LaneKind => typeof kind === "string" && kind in KIND_NAMES;
 /** Текстові доріжки правляться в Slate: слова, акорди й додані `text`. */
 export const isTextKind = (kind: LaneKind) => kind === "words" || kind === "chords" || kind === "text";
 /** Слова й акорди — є завжди, не прибираються й не перейменовуються. */
@@ -42,12 +44,16 @@ const lanesMap = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("lanes");
 
 const byOrder = (a: LaneDef, b: LaneDef) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** Додані доріжки, і прибрані теж (їхні слоти живуть у рядках), — у порядку пісні. */
+/**
+ * Додані доріжки, і прибрані теж (їхні слоти живуть у рядках), — у порядку
+ * пісні. Єдине місце, де читається список, тож доріжку незнайомого виду
+ * (`SONG-188`) пропускає весь застосунок: її не видно й нічого в неї не пишеться.
+ */
 function addedLanes(doc: Y.Doc): LaneDef[] {
   const out: LaneDef[] = [];
   lanesMap(doc).forEach((rec, id) => {
-    const kind = rec.get("kind") as LaneKind;
-    if (isBuiltinKind(kind)) return; // запис слів чи акордів — лише їхнє місце
+    const kind = rec.get("kind");
+    if (!isLaneKind(kind) || isBuiltinKind(kind)) return; // запис слів чи акордів — лише їхнє місце
     out.push({ id, kind, name: (rec.get("name") as string) ?? "", order: (rec.get("order") as number) ?? 0, removed: rec.get("removed") === true });
   });
   return out.sort(byOrder);
