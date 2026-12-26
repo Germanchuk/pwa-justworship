@@ -83,14 +83,54 @@ describe("вокал: час з аркуша (SONG-182)", () => {
 });
 
 describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
-  it("склад рухається сіткою, решта стоїть; упирається в сусіда", () => {
+  const move = (v: ReturnType<typeof vocal>, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => moveVocalStep(s, v.lines()[ln], i, 768, grid, dir));
+  const stretch = (v: ReturnType<typeof vocal>, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => stretchVocalStep(s, v.lines()[ln], i, 768, grid, dir));
+
+  it("«пізніше» рухає і склад, і рядок після нього; «раніше» — назад усе разом", () => {
     const v = vocal();
-    v.edit((s) => moveVocalStep(s, v.lines()[0], 1, 768, 24, 1));
-    expect(v.show(0)).toEqual(["Не@0-72", "бе@72-96", "са@96-480"]);
-    v.edit((s) => moveVocalStep(s, v.lines()[0], 1, 768, 48, 1));
-    expect(v.show(0)[1]).toBe("бе@84-96"); // далі — «са»
-    v.edit((s) => moveVocalStep(s, v.lines()[0], 0, 768, 48, -1));
-    expect(v.show(0)[0]).toBe("Не@0-84");
+    move(v, 1, 48, 1);
+    expect(v.show(0)).toEqual(["Не@0-96", "бе@96-144", "са@144-528"]);
+    move(v, 1, 48, -1);
+    expect(v.show(0)).toEqual(["Не@0-48", "бе@48-96", "са@96-480"]);
+    // Раніше — доки попередньому лишається 1/32; перед першим місця немає.
+    move(v, 1, 48, -1);
+    expect(v.show(0)).toEqual(["Не@0-12", "бе@12-60", "са@60-444"]);
+    move(v, 0, 48, -1);
+    expect(v.show(0)[0]).toBe("Не@0-12");
+  });
+
+  it("«довше» відсуває рядок далі, «коротше» лишає паузу — її наступний рух і займе", () => {
+    const v = vocal();
+    stretch(v, 0, 48, 1);
+    expect(v.show(0)).toEqual(["Не@0-96", "бе@96-144", "са@144-528"]);
+    stretch(v, 1, 24, -1);
+    expect(v.show(0)).toEqual(["Не@0-96", "бе@96-120", "са@144-528"]);
+    stretch(v, 0, 24, 1); // пауза 24 після «бе» поглинула весь рух
+    expect(v.show(0)).toEqual(["Не@0-120", "бе@120-144", "са@144-528"]);
+    stretch(v, 0, 24, 1);
+    expect(v.show(0)).toEqual(["Не@0-144", "бе@144-168", "са@168-552"]);
+  });
+
+  it("місце скінчилось — далі рядок стоїть, а склад рухається у своїй довжині; сусідні рядки — ні", () => {
+    const v = vocal([SEED[0], { chords: "| C . . . | G . . . |", words: "Господь" }]);
+    const next = v.show(1);
+    for (let i = 0; i < 7; i++) move(v, 1, 96, 1);
+    expect(v.show(0)).toEqual(["Не@0-384", "бе@672-720", "са@720-768"]);
+    move(v, 1, 96, 1); // місця лишилось 36 з 96
+    expect(v.show(0).slice(1)).toEqual(["бе@744-756", "са@756-768"]);
+    move(v, 1, 96, 1);
+    stretch(v, 1, 96, 1);
+    expect(v.show(0).slice(1)).toEqual(["бе@744-756", "са@756-768"]);
+    expect(v.show(1)).toEqual(next);
+  });
+
+  it("рух рядка — один крок скасування, у другого учасника — те саме", () => {
+    const v = vocal();
+    move(v, 0, 96, 1);
+    expect(v.show(0)).toEqual(["Не@96-144", "бе@144-192", "са@192-576"]);
+    expect(v.show(0, v.B)).toEqual(v.show(0));
+    undo(v.A);
+    expect(v.show(0)).toEqual(["Не@0-48", "бе@48-96", "са@96-480"]);
   });
 
   it("свій час рядка не йде за аркушем, повернутий — іде", () => {
@@ -101,18 +141,15 @@ describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
     expect(v.show(0)[2]).toBe("са@96-480");
   });
 
-  it("довжина — сама не довша за цілу, далі — «довше»; не далі за наступний склад і кінець рядка", () => {
+  it("довжина останнього складу — сама не довша за цілу, далі — «довше», до кінця рядка", () => {
     const v = vocal();
-    const stretch = (i: number, grid: number, dir: 1 | -1) => v.edit((s) => stretchVocalStep(s, v.lines()[0], i, 768, grid, dir));
-    stretch(2, 48, -1);
+    stretch(v, 2, 48, -1);
     expect(v.show(0)[2]).toBe("са@96-432");
-    stretch(2, 48, 1);
+    stretch(v, 2, 48, 1);
     expect(v.show(0)[2]).toBe("са@96-480");
     expect(v.at(v.A).get(v.lines()[0][2].key)?.len).toBeUndefined();
-    for (let i = 0; i < 5; i++) stretch(2, 96, 1);
+    for (let i = 0; i < 5; i++) stretch(v, 2, 96, 1);
     expect(v.show(0)[2]).toBe("са@96-768");
-    stretch(0, 48, 1);
-    expect(v.show(0)[0]).toBe("Не@0-48");
   });
 
   it("розспів — ще нота того самого складу, теж ділиться; прибрали — склад тягнеться, як був", () => {

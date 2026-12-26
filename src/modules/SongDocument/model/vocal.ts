@@ -230,31 +230,64 @@ function put(steps: VocalSteps, key: string, patch: Stored) {
 /** Дати складу ноту; `null` — забрати. */
 export const setVocalNote = (steps: VocalSteps, key: string, midi: number | null) => put(steps, key, { midi: midi ?? undefined });
 
-/** Рядок бере час з аркуша собі: кожен крок записує, де він зараз. */
-const ownTime = (steps: VocalSteps, line: readonly VocalStep[]) =>
-  line.forEach(({ key, from }) => steps.get(key)?.t === undefined && put(steps, key, { t: from }));
+/** Поставити кроки рядка на часи `times`. З першою правкою рядок бере час з аркуша собі: записують усі кроки. */
+const place = (steps: VocalSteps, line: readonly VocalStep[], times: readonly number[]) =>
+  line.forEach(({ key }, j) => steps.get(key)?.t !== times[j] && put(steps, key, { t: times[j] }));
+
+const timesOf = (line: readonly VocalStep[]) => line.map((s) => s.from);
 
 /** Сусідня поділка сітки `grid` від `tick` у бік `dir`. */
 const nextGrid = (tick: number, grid: number, dir: 1 | -1) => (dir > 0 ? Math.floor(tick / grid) + 1 : Math.ceil(tick / grid) - 1) * grid;
 
-/** Початок кроку — на поділку `grid` раніше чи пізніше; решта рядка стоїть, крок упирається в сусідів. */
-export function moveVocalStep(steps: VocalSteps, line: readonly VocalStep[], i: number, ticks: number, grid: number, dir: 1 | -1) {
-  const min = i ? line[i - 1].from + MIN_STEP : 0;
-  const max = (line[i + 1]?.from ?? ticks) - MIN_STEP;
-  const t = Math.min(Math.max(nextGrid(line[i].from, grid, dir), min), max);
-  if (t === line[i].from) return;
-  ownTime(steps, line);
-  put(steps, line[i].key, { t });
+/** Часи рядка, коли крок `i` закінчується на `end`: наступні відсуваються, скільки треба, — паузи між ними рух поглинають. */
+function pushed(line: readonly VocalStep[], i: number, end: number): number[] {
+  const out = timesOf(line);
+  for (let j = i + 1, at = end; j < line.length; at = out[j] + line[j].to - line[j].from, j++) out[j] = Math.max(out[j], at);
+  return out;
 }
 
-/** Кінець кроку — на поділку `grid` далі чи ближче: не далі за наступний крок, не коротше за 1/32. */
+/** Скільки місця після кроку `i`: паузи й хвіст рядка — останній крок стискається аж до 1/32. */
+const roomAfter = (line: readonly VocalStep[], i: number, ticks: number) =>
+  line.slice(i + 1).reduce((room, s, k) => room + s.from - line[i + k].to, ticks - MIN_STEP - line[line.length - 1].from);
+
+/**
+ * Крок — на поділку `grid` пізніше чи раніше, і рядок після нього — з ним
+ * (`SONG-183`). Пізніше: штовхає наступні, поки є місце; місця немає — коротшає
+ * сам. Раніше: тягне за собою все до першої паузи, попередній коротшає. За межі
+ * рядка не виходить.
+ */
+export function moveVocalStep(steps: VocalSteps, line: readonly VocalStep[], i: number, ticks: number, grid: number, dir: 1 | -1) {
+  const { key, from, to } = line[i];
+  const next = nextGrid(from, grid, dir);
+  if (dir < 0) {
+    const by = Math.max(next, i ? line[i - 1].from + MIN_STEP : 0) - from;
+    if (by >= 0) return;
+    const times = timesOf(line);
+    times[i] += by;
+    for (let j = i + 1; j < line.length && line[j].from === line[j - 1].to; j++) times[j] += by;
+    return place(steps, line, times);
+  }
+  const last = i === line.length - 1;
+  const end = to + Math.min(next - from, Math.max(roomAfter(line, i, ticks), 0));
+  const t = Math.min(next, (last ? ticks : end) - MIN_STEP);
+  if (t <= from) return;
+  const times = pushed(line, i, end);
+  times[i] = t;
+  place(steps, line, times);
+  if (!last && steps.get(key)?.len !== undefined) put(steps, key, { len: end - t });
+}
+
+/** Кінець кроку — на поділку `grid` далі чи ближче (`SONG-184`). Далі: штовхає наступні, поки є місце. Ближче: лишає паузу, не коротше за 1/32. */
 export function stretchVocalStep(steps: VocalSteps, line: readonly VocalStep[], i: number, ticks: number, grid: number, dir: 1 | -1) {
   const { key, from, to } = line[i];
-  const next = line[i + 1]?.from ?? ticks;
-  const end = Math.min(Math.max(nextGrid(to, grid, dir), from + MIN_STEP), next);
-  if (end === to) return;
-  ownTime(steps, line);
-  put(steps, key, { len: end === Math.min(next, from + HOLD) ? undefined : end - from });
+  const last = i === line.length - 1;
+  const step = nextGrid(to, grid, dir) - to;
+  const by = dir > 0 ? Math.min(step, last ? ticks - to : roomAfter(line, i, ticks)) : Math.max(step, from + MIN_STEP - to);
+  if (by * dir <= 0) return;
+  const end = to + by;
+  const times = pushed(line, i, end);
+  place(steps, line, times);
+  put(steps, key, { len: end === Math.min(times[i + 1] ?? ticks, from + HOLD) ? undefined : end - from });
 }
 
 /** Розспів: друга половина кроку — окрема нота того самого складу. Повертає ключ нової; крок закороткий — `null`. */
@@ -266,7 +299,7 @@ export function splitVocalStep(steps: VocalSteps, line: readonly VocalStep[], i:
   const after = line[i + 1]?.extra ? Number(line[i + 1].key.split("#")[1]) : Number(n) + 2;
   const added = `${letter}#${(Number(n) + after) / 2}`;
   const { len } = steps.get(key) ?? {};
-  ownTime(steps, line);
+  place(steps, line, timesOf(line));
   put(steps, key, { len: undefined });
   steps.set(added, { t: from + half, ...(len && { len: to - from - half }), ...(midi !== null && { midi }) });
   return added;
