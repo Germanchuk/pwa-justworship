@@ -4,6 +4,7 @@
  * (ADR-0013) — лише їдуть разом зі своїм рядком.
  */
 import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import { change, makePair } from "./harness";
 import { ALL, at, rows, setup, texts } from "./testKit";
 import {
@@ -56,6 +57,26 @@ describe("список доріжок", () => {
       expect(cellsOf(line, t1)?.size).toBe(0);
       expect(cellsOf(line, t2)?.size).toBe(0);
     });
+  });
+
+  it("доріжка незнайомого виду (з новішої версії) — пропущена, а запис її цілий (`SONG-188`)", () => {
+    const net = makePair(SEED);
+    change(net.A, () => {
+      const rec = new Y.Map<unknown>();
+      Object.entries({ kind: "theremin", name: "Терменвокс", order: 1 }).forEach(([key, value]) => rec.set(key, value));
+      net.A.doc.getMap("lanes").set("l-new", rec);
+    });
+    const before = net.B.doc.getMap("lanes").toJSON();
+    expect(ids(allLanes(net.B.doc))).toEqual(["chords", "words"]);
+    // Лікар слотів і Enter нічого в неї не пишуть; свої доріжки додаються й переставляються далі.
+    expect(missingSlots(net.B, linesOf(net.B))).toEqual([]);
+    let tab = "";
+    change(net.B, () => splitLine(net.B, { line: 1, offset: 3 }));
+    change(net.B, () => (tab = addLane(net.B, "tab", linesOf(net.B))));
+    change(net.B, () => moveLane(net.B.doc, tab, 2));
+    expect(ids(songLanes(net.B.doc))).toEqual(["chords", "words", tab]);
+    expect(linesOf(net.B).some((line) => line.has("l-new"))).toBe(false);
+    expect(net.A.doc.getMap("lanes").toJSON()).toMatchObject(before);
   });
 
   it("Enter — новий рядок зі слотами всіх доріжок", () => {
