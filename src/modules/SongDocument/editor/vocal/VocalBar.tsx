@@ -8,7 +8,7 @@
  *
  * Такти перемальовуються лише змінені: усе, що такт показує, — у `view`, а
  * порівнює `memo` його відбиток (`viewKey`). Геометрія — CSS (`calc` від частки
- * такту), JS лише переводить тап у склад.
+ * такту), JS лише переводить тап у склад. Мишею склади ще й тягнуть — `useNoteDrag`.
  */
 import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
@@ -16,12 +16,10 @@ import { BarFrame, BarGrid } from "../staff/parts";
 import { barWidth, CURSOR, GUT, INK, w, x } from "../staff/shared";
 import { sameProps } from "../strip/sameProps";
 import type { BarSyllable, BarView } from "./bars";
-import { noteName } from "./pitch";
+import { BLOCK, fieldOf, noteName, topOf } from "./pitch";
 
-/** Ряд акордів угорі, півтон, блок складу, сірий ряд складів без нот. */
+/** Ряд акордів угорі, сірий ряд складів без нот. */
 const CHORDS = 20;
-const SEMITONE = 6;
-const BLOCK = 17;
 const REST = 22;
 /** Такт без складів (програш) — лише акорди: місце на телефоні — тактам, де співають. */
 const SILENT = 14;
@@ -48,9 +46,8 @@ type Props = {
 export const VocalBar = memo(function VocalBar({ view, perBar, beat, lo, hi, tonic, flats, onPick }: Props) {
   const { ticks, syllables } = view;
   const sung = syllables.length > 0;
-  const field = (hi - lo) * SEMITONE + BLOCK;
-  const height = CHORDS + (sung ? field + REST : SILENT);
-  const topOf = (midi: number | null) => (midi === null ? CHORDS + field + 3 : CHORDS + (hi - midi) * SEMITONE);
+  const height = CHORDS + (sung ? fieldOf({ lo, hi }) + REST : SILENT);
+  const top = (midi: number | null) => CHORDS + topOf(midi, { lo, hi });
   const picked = syllables.filter((s) => s.picked);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -91,7 +88,7 @@ export const VocalBar = memo(function VocalBar({ view, perBar, beat, lo, hi, ton
           {sung &&
             tonic !== null &&
             octavesOf(tonic, lo, hi).map((midi) => (
-              <div key={midi} aria-hidden className="pointer-events-none absolute right-0 left-0" style={{ top: topOf(midi) + BLOCK / 2 }}>
+              <div key={midi} aria-hidden className="pointer-events-none absolute right-0 left-0" style={{ top: top(midi) + BLOCK / 2 }}>
                 <span className="absolute left-0 -translate-y-1/2 text-[9px] leading-none font-semibold text-stone-400">{noteName(midi, flats)}</span>
                 <div className="absolute right-0 border-t border-dashed border-stone-400/60" style={{ left: GUT }} />
               </div>
@@ -105,11 +102,16 @@ export const VocalBar = memo(function VocalBar({ view, perBar, beat, lo, hi, ton
               <div
                 key={s.key}
                 data-syllable={s.key}
-                className={cn("absolute flex items-center whitespace-nowrap", s.starts && "rounded-l-[4px]", noted ? "bg-[#c9d4f3]" : "bg-stone-300/60 text-stone-500")}
+                className={cn(
+                  "absolute flex items-center whitespace-nowrap",
+                  s.starts && "rounded-l-[4px]",
+                  noted ? "bg-[#c9d4f3]" : "bg-stone-300/60 text-stone-500",
+                  onPick && "cursor-grab",
+                )}
                 style={{
                   left: x(s.from, ticks, 1),
                   width: `calc(${w(s.to - s.from, ticks)} - 1px)`,
-                  top: topOf(s.midi),
+                  top: top(s.midi),
                   height: BLOCK,
                   ...(noted && { color: INK, borderLeft: s.starts ? "2px solid #1e3a8a" : undefined }),
                   ...(s.picked && { background: CURSOR, color: INK }),
@@ -121,6 +123,7 @@ export const VocalBar = memo(function VocalBar({ view, perBar, beat, lo, hi, ton
                   </span>
                 )}
                 {s.starts && noted && <span className="absolute bottom-full left-0 text-[9px] leading-[10px] text-stone-500">{noteName(s.midi!, flats)}</span>}
+                {onPick && s.ends && <span data-edge="" aria-hidden className="absolute inset-y-0 right-0 w-[min(8px,40%)] cursor-ew-resize hover:bg-black/20" />}
               </div>
             );
           })}

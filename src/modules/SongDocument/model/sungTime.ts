@@ -37,8 +37,8 @@ const HOLD = TICKS;
 const SHEET_GRIDS = [48, 24];
 
 type Stored = { t: number; chord?: string; at?: number; len?: number };
-/** Склад у часі: `from`–`to` — тіки рядка пісні `ln`. */
-export type SungStep = { key: string; ln: number; from: number; to: number; text: string };
+/** Склад у часі: `from`–`to` — тіки рядка пісні `ln`; `len` — скільки тягнеться, коли це записано. */
+export type SungStep = { key: string; ln: number; from: number; to: number; len?: number; text: string };
 
 export const sungTimeMap = (doc: Y.Doc) => doc.getMap<Stored>("vocal");
 
@@ -185,15 +185,16 @@ const readTimes = memoOnDoc((text: Y.Text): SungStep[][] => {
   return timedLines(song).map((line, ln) => {
     if (!line) return [];
     const times = timesOf(line, line.steps.map((s) => stored.get(s.key)), written);
-    return line.steps.map(({ key, from, to }, i) => ({
-      key,
-      ln,
-      from: times[i],
-      to: Math.min(times[i] + (stored.get(key)?.len ?? HOLD), times[i + 1] ?? line.bars.ticks),
-      text: syllableText(line.words, from, to),
-    }));
+    return ended(
+      line.steps.map(({ key, from, to }, i) => ({ key, ln, from: times[i], len: stored.get(key)?.len, text: syllableText(line.words, from, to) })),
+      line.bars.ticks,
+    );
   });
 });
+
+/** Рядок з кінцями складів: кожен тягнеться, скільки записано, а сам — цілу ноту, але не далі за наступний. */
+const ended = (line: readonly Omit<SungStep, "to">[], ticks: number): SungStep[] =>
+  line.map((s, i) => ({ ...s, to: Math.min(s.from + (s.len ?? HOLD), line[i + 1]?.from ?? ticks) }));
 
 /** Часи складів рядка: записані `own`, поки Аркуш їм не суперечить, решта — з Аркуша. `written` — id усіх символів пісні. */
 function timesOf(line: TimedLine, own: readonly (Stored | undefined)[], written: ReadonlySet<string>): number[] {
@@ -225,37 +226,7 @@ export function hasSungTime(song: Song, ln: number): boolean {
   return sungTimes(song)[ln].some((s, i) => s.from !== sheet[i] || sungTimeMap(song.doc).get(s.key)?.len !== undefined);
 }
 
-// ── Правки (у транзакції) ──────────────────────────────────────────────────
-
-/** Записати час рядка `ln` — усім його складам; `len` — нова довжина складу `i`. */
-function record(song: Song, ln: number, times: readonly number[], i?: number, len?: number) {
-  markLine(song, ln);
-  const stored = sungTimeMap(song.doc);
-  const { steps, spans } = timedLines(song)[ln]!;
-  steps.forEach(({ key }, k) => {
-    const was = stored.get(key);
-    const chord = spans?.[chordAtTick(spans, times[k])];
-    const now: Stored = { t: times[k], ...(chord?.id && { chord: chord.id, at: times[k] - chord.tick }) };
-    const long = k === i ? len : was?.len;
-    if (long !== undefined) now.len = long;
-    if (was?.t !== now.t || was.chord !== now.chord || was.at !== now.at || was.len !== now.len) stored.set(key, now);
-  });
-}
-
-/** Записати час рядка `ln` і розкласти під нього Аркуш. */
-function place(song: Song, ln: number, times: readonly number[], i?: number, len?: number) {
-  const { steps, spans } = timedLines(song)[ln]!;
-  const chord = (k: number) => spans && chordAtTick(spans, times[k]);
-  // Склад, який відділив акорд, відсунули від нього — він лишається складом.
-  const parted = new Set(steps.filter((_, k) => k && chord(k) === chord(k - 1)).map((s) => s.from));
-  markLine(song, ln, (turn) => parted.has(turn.at));
-  record(song, ln, times, i, len);
-  laySheet(song, ln, songBars(song, readMeta(song.doc).timeSignature)[ln], steps, times);
-}
-
-/** Закріпити рядок `ln` таким, як він зараз звучить: складу дають ноту, і далі правки в Аркуші її ритму не зсувають (`SONG-195`). */
-export const pinSungTime = (song: Song, ln: number) =>
-  record(song, ln, sungTimes(song)[ln].map((s) => s.from));
+// ── Рядок після правки: лише розрахунок, записує `placeSungLine` ───────────
 
 /** Рядок `ln` для правки: склади в часі, котрий серед них `key` і довжина рядка. */
 function lineOf(song: Song, ln: number, key: string) {
@@ -263,13 +234,10 @@ function lineOf(song: Song, ln: number, key: string) {
   return { line, i: line.findIndex((s) => s.key === key), ticks: songBars(song, readMeta(song.doc).timeSignature)[ln].ticks };
 }
 
-/** Сусідня поділка сітки `grid` від `tick` у бік `dir`. */
-export const nextGrid = (tick: number, grid: number, dir: 1 | -1) => (dir > 0 ? Math.floor(tick / grid) + 1 : Math.ceil(tick / grid) - 1) * grid;
-
-/** Часи рядка, коли склад `i` закінчується на `end`: наступні відсуваються, скільки треба, — паузи між ними рух поглинають. */
-function pushed(line: readonly SungStep[], i: number, end: number): number[] {
-  const out = line.map((s) => s.from);
-  for (let j = i + 1, at = end; j < line.length; at = out[j] + line[j].to - line[j].from, j++) out[j] = Math.max(out[j], at);
+/** Рядок, де склад `i` закінчується на `end`: наступні відсуваються, скільки треба, — паузи між ними рух поглинають. */
+function pushed(line: readonly SungStep[], i: number, end: number): SungStep[] {
+  const out = [...line];
+  for (let j = i + 1, at = end; j < line.length; at = out[j].from + line[j].to - line[j].from, j++) out[j] = { ...line[j], from: Math.max(line[j].from, at) };
   return out;
 }
 
@@ -278,47 +246,85 @@ const roomAfter = (line: readonly SungStep[], i: number, ticks: number) =>
   line.slice(i + 1).reduce((room, s, k) => room + s.from - line[i + k].to, ticks - MIN_STEP - line[line.length - 1].from);
 
 /**
- * Склад — на поділку `grid` пізніше чи раніше, і рядок після нього — з ним
+ * Рядок, де склад `key` починається о `tick`, а решта після нього йде слідом
  * (`SONG-183`). Пізніше: штовхає наступні, поки є місце; місця немає — коротшає
  * сам. Раніше: тягне за собою все до першої паузи, попередній коротшає. За межі
- * рядка не виходить.
+ * рядка не виходить; рухатись нікуди — `null`.
  */
-export function moveSyllable(song: Song, ln: number, key: string, grid: number, dir: 1 | -1) {
+export function movedSyllable(song: Song, ln: number, key: string, tick: number): SungStep[] | null {
   const { line, i, ticks } = lineOf(song, ln, key);
-  const { from, to } = line[i];
-  const next = nextGrid(from, grid, dir);
-  const len = sungTimeMap(song.doc).get(key)?.len;
-  if (dir < 0) {
-    const by = Math.max(next, i ? line[i - 1].from + MIN_STEP : 0) - from;
-    if (by >= 0) return;
-    const times = line.map((s) => s.from);
-    times[i] += by;
-    for (let j = i + 1; j < line.length && line[j].from === line[j - 1].to; j++) times[j] += by;
-    return place(song, ln, times);
+  const { from, to, len } = line[i];
+  if (tick < from) {
+    const by = Math.max(tick, i ? line[i - 1].from + MIN_STEP : 0) - from;
+    if (by >= 0) return null;
+    const pause = line.findIndex((s, k) => k > i && s.from !== line[k - 1].to);
+    return ended(line.map((s, k) => (k < i || (pause > 0 && k >= pause) ? s : { ...s, from: s.from + by })), ticks);
   }
   const last = i === line.length - 1;
-  const end = to + Math.min(next - from, Math.max(roomAfter(line, i, ticks), 0));
-  const t = Math.min(next, (last ? ticks : end) - MIN_STEP);
-  if (t <= from) return;
-  const times = pushed(line, i, end);
-  times[i] = t;
-  place(song, ln, times, i, last || len === undefined ? len : end - t);
+  const end = to + Math.min(tick - from, Math.max(roomAfter(line, i, ticks), 0));
+  const t = Math.min(tick, (last ? ticks : end) - MIN_STEP);
+  if (t <= from) return null;
+  const out = pushed(line, i, end);
+  out[i] = { ...line[i], from: t, len: last || len === undefined ? len : end - t };
+  return ended(out, ticks);
 }
 
 /**
- * Кінець складу — на поділку `grid` далі чи ближче (`SONG-184`). Далі: штовхає
+ * Рядок, де склад `key` закінчується на `tick` (`SONG-184`). Далі: штовхає
  * наступні, поки є місце. Ближче: лишає паузу, але `least` тіків склад триває.
+ * Кінець там само — `null`.
  */
-export function stretchSyllable(song: Song, ln: number, key: string, grid: number, dir: 1 | -1, least = MIN_STEP) {
+export function stretchedSyllable(song: Song, ln: number, key: string, tick: number, least = MIN_STEP): SungStep[] | null {
   const { line, i, ticks } = lineOf(song, ln, key);
   const { from, to } = line[i];
-  const step = nextGrid(to, grid, dir) - to;
-  const by = dir > 0 ? Math.min(step, i === line.length - 1 ? ticks - to : roomAfter(line, i, ticks)) : Math.max(step, from + least - to);
-  if (by * dir <= 0) return;
-  const end = to + by;
-  const times = pushed(line, i, end);
-  place(song, ln, times, i, end === Math.min(times[i + 1] ?? ticks, from + HOLD) ? undefined : end - from);
+  const room = i === line.length - 1 ? ticks - to : roomAfter(line, i, ticks);
+  const end = Math.max(Math.min(from + least, to), Math.min(tick, to + Math.max(room, 0)));
+  if (end === to) return null;
+  const out = pushed(line, i, end);
+  out[i] = { ...line[i], len: end === Math.min(out[i + 1]?.from ?? ticks, from + HOLD) ? undefined : end - from };
+  return ended(out, ticks);
 }
+
+/** Сусідня поділка сітки `grid` від `tick` у бік `dir`: туди рухають кнопки. */
+export const nextGrid = (tick: number, grid: number, dir: 1 | -1) => (dir > 0 ? Math.floor(tick / grid) + 1 : Math.ceil(tick / grid) - 1) * grid;
+
+/** Найближча до `tick` поділка: до неї прилипає миша. Місце, звідки рушили (`home`), теж поділка — записаний час не завжди на сітці. */
+export function nearGrid(tick: number, grid: number, home: number) {
+  const line = Math.round(tick / grid) * grid;
+  return Math.abs(tick - home) <= Math.abs(tick - line) ? home : line;
+}
+
+// ── Правки (у транзакції) ──────────────────────────────────────────────────
+
+/** Записати час рядка `ln` — усім його складам. */
+function record(song: Song, ln: number, line: readonly SungStep[]) {
+  markLine(song, ln);
+  const stored = sungTimeMap(song.doc);
+  const { steps, spans } = timedLines(song)[ln]!;
+  // Номери — щойно закріплені: склад без голосної міг дістати новий.
+  steps.forEach(({ key }, k) => {
+    const { from: t, len } = line[k];
+    const was = stored.get(key);
+    const chord = spans?.[chordAtTick(spans, t)];
+    const now: Stored = { t, ...(chord?.id && { chord: chord.id, at: t - chord.tick }), ...(len !== undefined && { len }) };
+    if (was?.t !== now.t || was.chord !== now.chord || was.at !== now.at || was.len !== now.len) stored.set(key, now);
+  });
+}
+
+/** Записати рядок `ln` таким, як його порахували `movedSyllable` чи `stretchedSyllable`, і розкласти під нього Аркуш. */
+export function placeSungLine(song: Song, ln: number, line: readonly SungStep[]) {
+  const { steps, spans } = timedLines(song)[ln]!;
+  const times = line.map((s) => s.from);
+  const chord = (k: number) => spans && chordAtTick(spans, times[k]);
+  // Склад, який відділив акорд, відсунули від нього — він лишається складом.
+  const parted = new Set(steps.filter((_, k) => k && chord(k) === chord(k - 1)).map((s) => s.from));
+  markLine(song, ln, (turn) => parted.has(turn.at));
+  record(song, ln, line);
+  laySheet(song, ln, songBars(song, readMeta(song.doc).timeSignature)[ln], steps, times);
+}
+
+/** Закріпити рядок `ln` таким, як він зараз звучить: складу дають ноту, і далі правки в Аркуші її ритму не зсувають (`SONG-195`). */
+export const pinSungTime = (song: Song, ln: number) => record(song, ln, sungTimes(song)[ln]);
 
 /** Забути записаний час рядка: далі він — той, що видно в Аркуші. */
 export const resetSungTime = (song: Song, ln: number) => sungLines(song)[ln].steps.forEach((s) => sungTimeMap(song.doc).delete(s.key));
@@ -330,7 +336,6 @@ export const resetSungTime = (song: Song, ln: number) => sungLines(song)[ln].ste
  */
 export function holdSungTime(song: Song): () => void {
   const stored = sungTimeMap(song.doc);
-  const times = sungTimes(song);
-  const held = timedLines(song).flatMap((line, ln) => (line?.steps.some((s) => stored.has(s.key)) ? [{ ln, times: times[ln].map((s) => s.from) }] : []));
-  return () => held.forEach(({ ln, times }) => record(song, ln, times));
+  const held = sungTimes(song).filter((line) => line.some((s) => stored.has(s.key)));
+  return () => held.forEach((line) => record(song, line[0].ln, line));
 }

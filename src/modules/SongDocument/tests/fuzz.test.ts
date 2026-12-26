@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor, Node, Point, Transforms } from "slate";
 import { createLaneView, LaneDisplay, LaneView } from "../bridge/laneView";
-import { markLine, moveSyllable, readMeta, resetSungTime, songBars, stretchSyllable, sungLines, sungTimeMap, sungTimes, textLines, toggleBorder, undoable, type Song } from "../model";
+import { markLine, movedSyllable, placeSungLine, readMeta, resetSungTime, songBars, stretchedSyllable, sungLines, sungTimeMap, sungTimes, textLines, toggleBorder, undoable, type Song } from "../model";
 import { transposeSong } from "../editor/header/transposeSong";
 import { ALL, CHORDS, doc, NONE, setup, shown, WORDS, deleteSelection } from "./testKit";
 
@@ -109,21 +109,24 @@ function divide(song: Song, r: () => number) {
   return `межа складу ${ln}:${at}`;
 }
 
-/** Зсунути, розтягнути випадковий склад чи скинути час рядка: записане одразу читається тим самим (`SONG-192`). */
+/** Зсунути, розтягнути випадковий склад чи скинути час рядка: пораховане до запису читається з пісні тим самим (`SONG-192`, `SONG-196`). */
 function retime(song: Song, r: () => number) {
   const steps = sungTimes(song).flat();
   if (!steps.length) return "нічого";
-  const { ln, key } = steps[Math.floor(r() * steps.length)];
-  const [grid, dir, roll] = [[96, 48, 24, 12][Math.floor(r() * 4)], r() < 0.6 ? 1 : -1, r()] as [number, 1 | -1, number];
+  const { ln, key, from, to } = steps[Math.floor(r() * steps.length)];
+  const [by, roll] = [[192, 96, 36, 12][Math.floor(r() * 4)] * (r() < 0.6 ? 1 : -1), r()];
   if (roll < 0.1) {
     undoable(song, () => resetSungTime(song, ln));
     return `скинути час ${ln}`;
   }
-  const name = `${roll < 0.75 ? "рух" : "довжина"} ${ln}:${key} ${grid * dir}`;
-  const before = JSON.stringify(sungTimes(song)[ln]);
-  undoable(song, () => (roll < 0.75 ? moveSyllable : stretchSyllable)(song, ln, key, grid, dir));
+  const name = `${roll < 0.75 ? "рух" : "довжина"} ${ln}:${key} ${by}`;
+  const next = roll < 0.75 ? movedSyllable(song, ln, key, from + by) : stretchedSyllable(song, ln, key, to + by);
+  if (!next) return `${name} — нікуди`;
+  undoable(song, () => placeSungLine(song, ln, next));
   const line = sungTimes(song)[ln];
-  if (JSON.stringify(line) !== before) expect(line.map((s) => s.from), name).toEqual(line.map((s) => sungTimeMap(song.doc).get(s.key)?.t));
+  // Склад без голосної, на який став акорд («на-в-і»), входить у сусідній (`SONG-194`); час решти — той самий.
+  if (line.length === next.length) expect(line, name).toEqual(next);
+  else expect(line.map((s) => s.from), name).toEqual(next.filter((s) => line.some(({ key }) => key === s.key)).map((s) => s.from));
   return name;
 }
 

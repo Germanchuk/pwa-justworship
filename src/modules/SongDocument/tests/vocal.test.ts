@@ -8,7 +8,8 @@ import {
   linesOf,
   mergeLine,
   missingSlots,
-  moveVocalStep,
+  nearGrid,
+  nextGrid,
   redo,
   removeVocalExtra,
   replaceIn,
@@ -18,20 +19,23 @@ import {
   songBars,
   splitLine,
   splitVocalStep,
-  stretchVocalStep,
   sungLines,
   toggleBorder,
   undo,
   undoable,
   untimedLines,
   textLines,
+  vocalEdit,
   vocalLines,
   vocalStepsOf,
   withoutPads,
   type LineInit,
   type Song,
+  type VocalChange,
+  type VocalStep,
 } from "../model";
 import { vocalBars } from "../editor/vocal/bars";
+import { KEYS, midiAt, pitchWindow, topOf } from "../editor/vocal/pitch";
 import { transposeSong } from "../editor/header/transposeSong";
 import { vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
@@ -107,8 +111,17 @@ describe("вокал: час з аркуша (SONG-182)", () => {
 });
 
 type Vocal = ReturnType<typeof vocal>;
-const move = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => moveVocalStep(s, v.lines()[ln][i], grid, dir));
-const stretch = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => stretchVocalStep(s, v.lines()[ln][i], grid, dir));
+/** Змінити крок `i`; яким рядок показали до запису, таким він і став. `false` — міняти нічого. */
+function edited(v: Vocal, i: number, change: (step: VocalStep) => VocalChange, ln = 0) {
+  const step = v.lines()[ln][i];
+  const shown = vocalEdit(v.at(v.A), step, change(step))?.line;
+  v.edit((s) => vocalEdit(s, step, change(step))?.write());
+  if (shown) expect(v.lines()[ln]).toEqual(shown);
+  return !!shown;
+}
+/** Кнопки «раніше», «пізніше» й «коротше», «довше». */
+const move = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => edited(v, i, (s) => ({ from: nextGrid(s.from, grid, dir) }), ln);
+const stretch = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => edited(v, i, (s) => ({ to: nextGrid(s.to, grid, dir) }), ln);
 
 describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
 
@@ -208,6 +221,60 @@ describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
   });
 });
 
+describe("вокал: крок мишею (SONG-196)", () => {
+  it("одразу на кілька поділок — те саме, що стільки ж разів кнопкою", () => {
+    const [mouse, keys] = [vocal(), vocal()];
+    edited(mouse, 1, () => ({ from: 192 }));
+    for (let i = 0; i < 3; i++) move(keys, 1, 48, 1);
+    expect(mouse.show(0)).toEqual(["Не@0-192", "бе@192-240", "са@240-624"]);
+    expect(keys.show(0)).toEqual(mouse.show(0));
+    edited(mouse, 0, () => ({ to: 48 }));
+    for (let i = 0; i < 3; i++) stretch(keys, 0, 48, -1);
+    edited(mouse, 1, () => ({ from: 96 })); // пауза перед складом вужчає, рядок після нього — слідом
+    for (let i = 0; i < 2; i++) move(keys, 1, 48, -1);
+    expect(mouse.show(0)).toEqual(["Не@0-48", "бе@96-144", "са@144-528"]);
+    expect(keys.show(0)).toEqual(mouse.show(0));
+  });
+
+  it("повернули на місце чи далі нікуди — міняти нічого", () => {
+    const v = vocal();
+    v.edit((s) => setVocalNote(s, v.lines()[0][1], 60));
+    expect(edited(v, 1, ({ from }) => ({ from }))).toBe(false);
+    expect(edited(v, 1, ({ to }) => ({ to }))).toBe(false);
+    expect(edited(v, 1, () => ({ midi: 60 }))).toBe(false);
+    expect(edited(v, 0, () => ({ from: -500 }))).toBe(false);
+    edited(v, 2, () => ({ from: 5000 }));
+    expect(v.show(0)[2]).toBe("са@756-768");
+    expect(edited(v, 2, () => ({ from: 5000 }))).toBe(false);
+  });
+
+  it("нота міняє лише ноту, розспів лишається у своєму складі; кожна правка — один крок скасування", () => {
+    const v = vocal();
+    v.edit((s) => void splitVocalStep(s, v.lines()[0][2]));
+    const before = v.show(0);
+    edited(v, 3, () => ({ midi: 67 }));
+    expect(v.show(0)).toEqual(["Не@0-48", "бе@48-96", "са@96-288", "~@288-480:67"]);
+    edited(v, 3, () => ({ from: 0 }));
+    expect(v.show(0, v.B)).toEqual(["Не@0-48", "бе@48-96", "са@96-108", "~@108-480:67"]);
+    edited(v, 2, () => ({ to: 240 }));
+    expect(v.show(0).slice(2)).toEqual(["са@96-240", "~@240-480:67"]);
+    for (let i = 0; i < 3; i++) undo(v.A);
+    expect(v.show(0)).toEqual(before);
+  });
+
+  it("час прилипає до найближчої поділки чи до місця, звідки рушили", () => {
+    expect([10, 13, 35, 37].map((tick) => nearGrid(tick, 24, 0))).toEqual([0, 24, 24, 48]);
+    expect([50, 53, 60, 66].map((tick) => nearGrid(tick, 24, 56))).toEqual([48, 56, 56, 72]);
+  });
+
+  it("нота на висоті — та, що там і намальована; за край клавіатури не виходить", () => {
+    const range = pitchWindow([60, 71]);
+    for (let midi = KEYS.lo; midi <= KEYS.hi; midi++) expect(midiAt(topOf(midi, range), range)).toBe(midi);
+    expect([midiAt(-9999, range), midiAt(9999, range)]).toEqual([KEYS.hi, KEYS.lo]);
+    expect(topOf(null, range)).toBeGreaterThan(topOf(range.lo, range)); // сірий ряд — під вікном висот
+  });
+});
+
 describe("вокал: нота тримається за склад (SONG-187, ADR-0027)", () => {
   const noted = () => {
     const v = vocal();
@@ -303,7 +370,7 @@ describe("вокал: доріжка", () => {
     move(v, 1, 48, 1);
     expect(other().map((s) => s.from)).toEqual(v.lines()[0].map((s) => s.from));
     undoable(v.A, () => removeVocalExtra(vocalStepsOf(v.A.doc, second)!, other()[3].key));
-    undoable(v.A, () => moveVocalStep(vocalStepsOf(v.A.doc, second)!, other()[2], 48, 1));
+    undoable(v.A, () => vocalEdit(vocalStepsOf(v.A.doc, second)!, other()[2], { from: 192 })?.write());
     expect(other()).toHaveLength(3);
     expect(v.show(0).slice(2)).toEqual(["са@192-384:60", "~@384-576:60"]);
   });
@@ -341,9 +408,9 @@ describe("вокал: такти редактора (SONG-180)", () => {
     stretch(v, 0, 192, 1, 1);
     const bars = vocalBars(v.A, v.lines(), TS, step.key).map((b) => b.view);
     expect(bars.map((b) => [b.label, b.section])).toEqual([["1", "Куплет"], ["2", null]]);
-    expect(bars.map((b) => b.syllables.map(({ text, from, to, starts, picked }) => ({ text, from, to, starts, picked })))).toEqual([
-      [{ text: "О", from: 0, to: 384, starts: true, picked: true }],
-      [{ text: "О", from: 0, to: 192, starts: false, picked: true }],
+    expect(bars.map((b) => b.syllables.map(({ text, from, to, starts, ends, picked }) => ({ text, from, to, starts, ends, picked })))).toEqual([
+      [{ text: "О", from: 0, to: 384, starts: true, ends: false, picked: true }],
+      [{ text: "О", from: 0, to: 192, starts: false, ends: true, picked: true }],
     ]);
   });
 

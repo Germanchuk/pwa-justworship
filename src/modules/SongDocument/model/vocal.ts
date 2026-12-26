@@ -14,7 +14,7 @@
 import * as Y from "yjs";
 import { memoOnDoc } from "./memo";
 import { songOf, type Song } from "./song";
-import { MIN_STEP, moveSyllable, nextGrid, pinSungTime, settle, spread, stretchSyllable, sungTimes, type SungStep } from "./sungTime";
+import { MIN_STEP, movedSyllable, pinSungTime, placeSungLine, settle, spread, stretchedSyllable, sungTimes, type SungStep } from "./sungTime";
 
 type Stored = { midi?: number; at?: number };
 export type VocalSteps = Y.Map<Stored>;
@@ -36,15 +36,18 @@ const allVocalSteps = (doc: Y.Doc): VocalSteps[] => [...doc.getMap("lanes").keys
 /** Кроки доріжки за номером рядка пісні: склади, поділені її розспівами; рядок без тактів чи без слів — порожньо. */
 export const vocalLines = (steps: VocalSteps): VocalStep[][] => readLines(steps);
 
-const readLines = memoOnDoc((steps: VocalSteps): VocalStep[][] => {
+const readLines = memoOnDoc((steps: VocalSteps): VocalStep[][] => sungTimes(songOf(steps.doc!)).map(withExtras(steps)));
+
+/** Склади рядка → кроки доріжки `steps`: склади, поділені її розспівами. */
+function withExtras(steps: VocalSteps): (line: readonly SungStep[]) => VocalStep[] {
   // Розспіви — за номером свого складу, по порядку.
   const extras = new Map<string, { n: number; key: string; at: number | null }[]>();
   steps.forEach(({ at = null }, key) => {
     const [syllable, n] = key.split("#");
     if (n) extras.set(syllable, [...(extras.get(syllable) ?? []), { n: Number(n), key, at }].sort((a, b) => a.n - b.n));
   });
-  return sungTimes(songOf(steps.doc!)).map((line) =>
-    line.flatMap((s): VocalStep[] => {
+  return (line) =>
+    line.flatMap((s) => {
       const more = extras.get(s.key) ?? [];
       const length = s.to - s.from;
       const starts = spread(settle([0, ...more.map((x) => x.at)], 0, length), length).map((at) => s.from + at);
@@ -57,9 +60,8 @@ const readLines = memoOnDoc((steps: VocalSteps): VocalStep[][] => {
         extra: k > 0,
         midi: steps.get(key)?.midi ?? null,
       }));
-    }),
-  );
-});
+    });
+}
 
 // ── Правки (у транзакції; `step` — крок з `vocalLines`) ────────────────────
 
@@ -85,24 +87,44 @@ function notesOfSyllable(steps: VocalSteps, step: VocalStep) {
 const placeExtras = (steps: VocalSteps, notes: readonly { key: string; from: number }[]) =>
   notes.slice(1).forEach(({ key, from }) => put(steps, key, { at: from - notes[0].from }));
 
+/** Що міняють у кроці: коли він починається, коли закінчується чи якою нотою співається. */
+export type VocalChange = { from: number } | { to: number } | { midi: number };
+/**
+ * Правка кроку: `line` — яким стане його рядок, `write` — записати це. Мишею
+ * крок спершу показують, а пишуть, коли відпустили, тож обидва — з одного розрахунку.
+ */
+export type VocalEdit = { line: VocalStep[]; write: () => void };
+
+/** Склади рядка стають, як у `line`, — в усіх голосах. */
+const moveLine = (steps: VocalSteps, line: readonly SungStep[] | null): VocalEdit | null =>
+  line && { line: withExtras(steps)(line), write: () => placeSungLine(songOf(steps.doc!), line[0].ln, line) };
+
 /** Розспів `i` починається о `tick` — між сусідніми нотами: складів він не рухає, вони спільні. */
-function moveExtra(steps: VocalSteps, notes: readonly VocalStep[], i: number, tick: number) {
-  const from = Math.max(notes[i - 1].from + MIN_STEP, Math.min(tick, notes[i].to - MIN_STEP));
-  placeExtras(steps, notes.map((s, k) => (k === i ? { ...s, from } : s)));
+function moveExtra(steps: VocalSteps, notes: readonly VocalStep[], i: number, tick: number): VocalEdit | null {
+  const [first, last] = [notes[i - 1].from + MIN_STEP, notes[i].to - MIN_STEP];
+  const from = Math.max(first, Math.min(tick, last));
+  if (first > last || from === notes[i].from) return null;
+  const moved = (s: VocalStep) => (s.key === notes[i].key ? { ...s, from } : s.key === notes[i - 1].key ? { ...s, to: from } : s);
+  return { line: vocalLines(steps)[notes[i].ln].map(moved), write: () => placeExtras(steps, notes.map(moved)) };
 }
 
-/** Крок — на поділку `grid` пізніше чи раніше: склад — в усіх голосах і з рядком після нього, розспів — у межах свого складу. */
-export function moveVocalStep(steps: VocalSteps, step: VocalStep, grid: number, dir: 1 | -1) {
-  if (!step.extra) return moveSyllable(songOf(steps.doc!), step.ln, step.key, grid, dir);
+/**
+ * Змінити крок; міняти нічого — `null`. Початок складу рухає і рядок після
+ * нього, в усіх голосах (`SONG-183`), розспів лишається у своєму складі
+ * (`SONG-184`). Кінець останньої ноти складу — кінець самого складу, решти —
+ * початок наступного розспіву.
+ */
+export function vocalEdit(steps: VocalSteps, step: VocalStep, change: VocalChange): VocalEdit | null {
+  const { key, ln, midi } = step;
+  if ("midi" in change) {
+    const line = vocalLines(steps)[ln].map((s) => (s.key === key ? { ...s, ...change } : s));
+    return change.midi === midi ? null : { line, write: () => setVocalNote(steps, step, change.midi) };
+  }
+  const song = songOf(steps.doc!);
   const { notes, i } = notesOfSyllable(steps, step);
-  moveExtra(steps, notes, i, nextGrid(notes[i].from, grid, dir));
-}
-
-/** Кінець кроку — на поділку `grid` далі чи ближче: за останньою нотою складу — кінець самого складу, інакше — початок наступного розспіву. */
-export function stretchVocalStep(steps: VocalSteps, step: VocalStep, grid: number, dir: 1 | -1) {
-  const { notes, i } = notesOfSyllable(steps, step);
-  if (i + 1 < notes.length) return moveExtra(steps, notes, i + 1, nextGrid(notes[i].to, grid, dir));
-  stretchSyllable(songOf(steps.doc!), step.ln, notes[0].key, grid, dir, notes[i].from + MIN_STEP - notes[0].from);
+  if ("from" in change) return i ? moveExtra(steps, notes, i, change.from) : moveLine(steps, movedSyllable(song, ln, key, change.from));
+  if (i + 1 < notes.length) return moveExtra(steps, notes, i + 1, change.to);
+  return moveLine(steps, stretchedSyllable(song, ln, notes[0].key, change.to, notes[i].from + MIN_STEP - notes[0].from));
 }
 
 /** Розспів: друга половина кроку — окрема нота того самого складу, лише в цьому голосі. Повертає ключ нової; крок закороткий — `null`. */

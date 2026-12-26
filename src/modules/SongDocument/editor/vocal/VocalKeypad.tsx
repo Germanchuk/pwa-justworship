@@ -6,7 +6,8 @@
  *   ┌┬█┬█┬┬█┬█┬█┬┬█┬█┬┐                                 ← піаніно, гортається вбік
  *   ⌄  ↶  DEL  ←  →        ↻ ▶                          ← ▶ — під великим пальцем
  *
- * Крок рухають кнопками, а не пальцем по такту: 1/32 на телефоні — 10 px.
+ * Крок рухають кнопками, а не пальцем по такту: 1/32 на телефоні — 10 px. На ПК
+ * його ще й тягнуть мишею (`useNoteDrag`) — тією ж сіткою, що й кнопки.
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Minus, MoveLeft, MoveRight, Plus, RotateCcw, Spline, Undo2 } from "lucide-react";

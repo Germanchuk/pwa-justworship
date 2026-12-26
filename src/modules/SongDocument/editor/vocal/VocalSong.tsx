@@ -15,12 +15,13 @@
  * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
 import {
   hasSungTime,
   layout,
-  moveVocalStep,
+  nextGrid,
   readMeta,
   removeVocalExtra,
   resetSungTime,
@@ -29,17 +30,18 @@ import {
   splitVocalStep,
   staffBarTicks,
   staffBeatTicks,
-  stretchVocalStep,
   syllableOf,
   toggleBorder,
   undo,
   undoable,
   untimedLines,
+  vocalEdit,
   vocalLines,
   vocalStepsOf,
   wordOfSyllable,
   type LaneDef,
   type Song,
+  type VocalChange,
   type VocalStep,
   type VocalSteps,
 } from "../../model";
@@ -55,6 +57,7 @@ import { PAPER } from "../staff/shared";
 import { StaffPlay } from "../staff/StaffPlay";
 import { vocalBars } from "./bars";
 import { pitchWindow, usesFlats } from "./pitch";
+import { useNoteDrag } from "./useNoteDrag";
 import { VocalBar } from "./VocalBar";
 import { VocalKeypad } from "./VocalKeypad";
 import { VocalWord } from "./VocalWord";
@@ -69,19 +72,44 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const scroller = useRef<HTMLDivElement>(null);
   const { timeSignature: ts, key } = readMeta(song.doc);
   const steps = lane && vocalStepsOf(song.doc, lane.id);
-  const lines = steps ? vocalLines(steps) : [];
-  const flat = lines.flat();
+  const sung = steps ? vocalLines(steps) : [];
+  /** Крок за ключем — як він у пісні зараз: поки його тягнули, рядок могли змінити інші. */
+  const stepOf = (key: string) => (steps ? vocalLines(steps) : []).flat().find((s) => s.key === key);
 
   /** Вибраний склад — ключем кроку: чужі правки його не зсувають. */
   const [cursor, setCursor] = useState<string | null>(null);
   const [grid, setGrid] = useState(24);
   const [keypad, setKeypad] = useState(true);
-  const at = canEdit ? flat.findIndex((s) => s.key === cursor) : -1;
+  const range = pitchWindow(sung.flat().flatMap((s) => s.midi ?? []));
+
+  /** Дати почути ноту; під час програвання її й так чути. */
+  const sound = (midi: number) => {
+    if (lanePlayer.getState() === "idle") soundNote(midi).catch((error) => console.warn("vocal note", error));
+  };
+  /** Змінити час чи ноту кроку одним кроком undo. */
+  const change = (at: VocalStep, to: VocalChange) => steps && undoable(song, () => vocalEdit(steps, at, to)?.write());
+  const { drag, onPointerDown } = useNoteDrag({
+    stepOf,
+    grid,
+    range,
+    onNote: sound,
+    onDrop: ({ key, ...to }) => {
+      const at = stepOf(key);
+      if (!at) return;
+      change(at, to);
+      setCursor(key);
+    },
+  });
+  // Крок тягнуть мишею — вибрано його, а рядок видно таким, яким він стане.
+  const held = drag && stepOf(drag.key);
+  const draft = steps && held && vocalEdit(steps, held, drag)?.line;
+  const lines = draft ? sung.map((line, ln) => (ln === held.ln ? draft : line)) : sung;
+  const flat = lines.flat();
+  const at = canEdit ? flat.findIndex((s) => s.key === (drag?.key ?? cursor)) : -1;
   const step: VocalStep | undefined = flat[at];
 
   const times = songBars(song, ts);
   const bars = vocalBars(song, lines, ts, step?.key ?? null);
-  const range = pitchWindow(flat.flatMap((s) => s.midi ?? []));
   const flats = usesFlats(layout(song).map((l) => l.chords));
   const tonic = chordPitches(key.replace("sharp", "#"))?.bass ?? null;
   const barAt = step ? bars.findIndex((b) => b.parts.some((p) => p.ln === step.ln && step.from >= p.at && step.from < p.at + p.to - p.from)) : -1;
@@ -96,9 +124,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const edit = (fn: (steps: VocalSteps, step: VocalStep) => void) => {
     if (steps && step) undoable(song, () => fn(steps, step));
   };
-  /** Нота складу; під час програвання її й так чути. */
   const note = (midi: number) => {
-    if (lanePlayer.getState() === "idle") soundNote(midi).catch((error) => console.warn("vocal note", error));
+    sound(midi);
     edit((s, at) => setVocalNote(s, at, midi));
   };
   const erase = () => {
@@ -120,7 +147,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     undoable(song, () => (merged = toggleBorder(song, step.ln, letter)));
     if (!vocalLines(steps)[step.ln].some((s) => s.key === step.key)) setCursor(merged);
   };
-  const move = (dir: 1 | -1) => edit((s, at) => moveVocalStep(s, at, grid, dir));
+  const move = (dir: 1 | -1) => step && change(step, { from: nextGrid(step.from, grid, dir) });
+  const stretch = (dir: 1 | -1) => step && change(step, { to: nextGrid(step.to, grid, dir) });
 
   // Клавіші на ПК: ← → склад, ↑ ↓ півтон, Shift+← → час; виглядів кілька — лише тому, якого торкались останнім.
   useEffect(() => {
@@ -140,10 +168,10 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Склад пішов за край видимого — гортаємо до нього.
+  // Склад пішов за край видимого — гортаємо до нього. Нота за вікном висот робить вищими всі такти, тож і вона його зсуває.
   useEffect(() => {
     scroller.current?.querySelector("[data-staff-cursor]")?.scrollIntoView({ block: "nearest" });
-  }, [cursor]);
+  }, [cursor, range.lo, range.hi]);
 
   const play = lane && (
     <StaffPlay
@@ -183,7 +211,12 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
         }}
         data-staff-scroller=""
         data-pane-box=""
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          // Поки ноту тягнуть, такти миші не бачать: курсор скрізь один, чужі краї не підсвічуються, а клік наприкінці нічого не вибирає.
+          drag && ["*:pointer-events-none", "to" in drag ? "cursor-ew-resize" : "cursor-grabbing"],
+        )}
+        onPointerDown={canEdit ? onPointerDown : undefined}
       >
         <div className="mx-auto w-full max-w-xl pr-2 pb-8 pl-1">
           {hint && <p className="mx-2 my-2 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
@@ -218,7 +251,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           grid={grid}
           setGrid={setGrid}
           onMove={move}
-          onStretch={(dir) => edit((s, at) => stretchVocalStep(s, at, grid, dir))}
+          onStretch={stretch}
           onSplit={split}
           onReset={step && hasSungTime(song, step.ln) ? () => edit((_, { ln }) => resetSungTime(song, ln)) : null}
           onNote={(midi) => {
