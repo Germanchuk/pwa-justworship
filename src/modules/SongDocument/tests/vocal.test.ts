@@ -29,9 +29,9 @@ import { makePair, change } from "./harness";
 
 const TS = "4/4";
 const SEED: LineInit[] = [
-  { chords: "|  Am  . . . | F . . . |", words: "Не·бе·са" },
+  { chords: "|  Am  . . . | F . . . |", words: "Не_бе_са" },
   { words: "без тактів" },
-  { chords: "| C | G |", words: "Ти най·ве·лич·ні·ший, Гос·подь" },
+  { chords: "| C | G |", words: "Ти най_ве_лич_ні_ший, Гос_подь" },
 ];
 
 function vocal(seed = SEED) {
@@ -66,12 +66,12 @@ describe("вокал: час з аркуша (SONG-182)", () => {
   });
 
   it("`___` в аркуші зсуває склад", () => {
-    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не________бе·са" }]);
+    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не________бе_са" }]);
     expect(v.lines()[0][1]).toMatchObject({ text: "бе", from: 336 }); // стовпчик 10 — між останньою крапкою такту й «F»
   });
 
   it("склад рівно під акордом починається з ним", () => {
-    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не·бе________са" }]);
+    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не_бе________са" }]);
     expect(v.lines()[0][2]).toMatchObject({ text: "са", from: 384 }); // стовпчик 13 — «F»
   });
 
@@ -184,12 +184,12 @@ describe("вокал: нота тримається за склад (SONG-187, A
     const v = vocal([{ chords: "| C |", words: "Небеса" }]);
     v.edit((s) => setVocalNote(s, v.lines()[0][0].key, 60));
     expect(notes(v)).toEqual(["Небеса:60"]);
-    change(v.A, () => replaceIn(v.A, 1, "Не·бе·са"));
+    change(v.A, () => replaceIn(v.A, 1, "Не_бе_са"));
     expect(notes(v)).toEqual(["Не:60"]);
     v.edit((s) => setVocalNote(s, v.lines()[0][2].key, 64));
     change(v.A, () => replaceIn(v.A, 1, "Небеса"));
     expect(notes(v)).toEqual(["Небеса:60"]);
-    change(v.A, () => replaceIn(v.A, 1, "Небе·са"));
+    change(v.A, () => replaceIn(v.A, 1, "Небе_са"));
     expect(notes(v)).toEqual(["Небе:60", "са:64"]);
   });
 
@@ -255,7 +255,7 @@ describe("вокал: доріжка", () => {
 
 describe("вокал: програвання (PLAY-68)", () => {
   it("ноти складів — голосом, акорди рядка — тихо; склад без ноти мовчить, `H` звучить як `B`", () => {
-    const v = vocal([{ chords: "|  Am  . . . | H/D# . . . |", words: "Не·бе·са" }]);
+    const v = vocal([{ chords: "|  Am  . . . | H/D# . . . |", words: "Не_бе_са" }]);
     v.edit((s) => {
       setVocalNote(s, v.lines()[0][0].key, 69);
       setVocalNote(s, v.lines()[0][2].key, 71);

@@ -2,8 +2,8 @@
  * Що копіюється в буфер як простий текст: виділене рядок за рядком
  * (`SONG-70`), як його читає вставка (`rules/paste.ts`). Примітки й доріжки
  * не копіюються. Копія — як на екрані (Вова 2026-12-25): акорди сховано —
- * символів вирівнювання `___` у словах немає (`DISP-13`); у читанні немає
- * знаків складу (`SONG-189`).
+ * `_` у словах немає (`DISP-13`); у читанні немає поділу на склади
+ * (`SONG-189`).
  */
 import { Editor, Node, Range } from "slate";
 import { hiddenCuts, padsOf, textKind, without, type Chars } from "../model";
@@ -14,7 +14,7 @@ type WithFragment = { setFragmentData?: (data: DataTransfer, origin?: string) =>
 /** Символи рядка видимого, яких людина зараз не бачить. */
 type Hidden = (vln: number, text: string) => readonly Chars[];
 
-/** Сховане в цьому вигляді: `___` без акордів, знаки складу в читанні. */
+/** Сховане в цьому вигляді: `_` без акордів, поділ на склади в читанні. */
 export const hiddenOf =
   (s: ViewState): Hidden =>
   (vln, text) => [

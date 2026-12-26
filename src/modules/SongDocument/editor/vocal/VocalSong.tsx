@@ -16,8 +16,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
+import { Button } from "@/components/ui/button";
 import {
-  cutsOf,
+  canDivide,
+  divideWords,
   hasOwnTime,
   layout,
   moveVocalStep,
@@ -157,13 +159,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       ? "У пісні немає тактів, а вокал пишеться на них. Розмітьте такти «|» в акордах в Аркуші."
       : !flat.length
         ? "Над словами немає тактів, тож ставити ноти нема на що. Розмітьте такти «|» в акордах над словами в Аркуші."
-        : canEdit
-          ? [
-              !flat.some((s) => s.midi !== null) && "Торкніться слова й виберіть ноту — далі курсор сам піде на наступне.",
-              !layout(song).some((l) => cutsOf(l.words).length) && "Поділити слово на склади — знаком «•» в Аркуші: Не•бе•са.",
-            ]
-              .filter(Boolean)
-              .join(" ")
+        : canEdit && !flat.some((s) => s.midi !== null)
+          ? "Торкніться слова й виберіть ноту — далі курсор сам піде на наступне."
           : null;
 
   return (
@@ -183,6 +180,14 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       >
         <div className="mx-auto w-full max-w-xl pr-2 pb-8 pl-1">
           {hint && <p className="mx-2 my-2 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
+          {canEdit && flat.length > 0 && canDivide(song) && (
+            <div className="mx-2 my-2 flex items-center gap-3">
+              <Button variant="outline" size="sm" onClick={() => undoable(song, () => divideWords(song))}>
+                Поділити на склади
+              </Button>
+              <p className="text-xs text-stone-500">Поставить «_» у словах усієї пісні. Межу можна пересунути в Аркуші: Не_бе_са.</p>
+            </div>
+          )}
           {lane &&
             bars.map(({ view }) => (
               <VocalBar

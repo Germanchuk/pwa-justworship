@@ -143,9 +143,9 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
     if (textLines(song)[tl]?.text !== text) return barsOfTexts([text], meta.timeSignature)[0];
     return songBars(song, meta.timeSignature)[rowOfText(song, tl)];
   };
-  // `___` розтягує склад під акорд — без акордів його не видно (`DISP-13`).
+  // `_` рівняє слова з акордами — без акордів його не видно (`DISP-13`).
   const noPads = !display.chords;
-  // Знак складу й пробіл акордів над ним у читанні сховано (`SONG-189`); пробіл залежить від сусіднього рядка, тож — у ключі.
+  // `_` між складами й пробіл акордів над ним у читанні сховано (`SONG-189`); пробіл залежить від сусіднього рядка, тож — у ключі.
   const cuts = canEdit ? null : hiddenCuts(song);
   const cutsKey = JSON.stringify(cuts?.map((c) => (c.length ? c : 0)));
   const decorate = useCallback(

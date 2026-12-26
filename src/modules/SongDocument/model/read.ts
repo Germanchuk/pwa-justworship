@@ -39,9 +39,6 @@ export function textKind(text: string): TextKind {
   return /^[\s|.]*\.[\s|.]*$/.test(plain) || plain.split(/[\s|.]+/).some(isChord) ? "chords" : "words";
 }
 
-/** Символи вирівнювання `___` у словах — розтягують склад під акорд (`SONG-177`): проміжки `[від, до)`. */
-export const padsOf = (words: string): [number, number][] => Array.from(words.matchAll(/_+/g), (m) => [m.index, m.index + m[0].length]);
-
 /**
  * Рядки тексту по порядку: маркер, де він стоїть, текст і вид. Запам'ятовані
  * на ревізію документа (`memo.ts`) і заморожені — не змінювати.

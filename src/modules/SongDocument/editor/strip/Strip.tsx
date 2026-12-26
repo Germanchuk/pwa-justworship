@@ -48,7 +48,7 @@ import {
   padsOf,
   readMeta,
   replaceIn,
-  followCuts,
+  followPads,
   hiddenCuts,
   resolvePlans,
   stepsPerBeat,
@@ -242,7 +242,7 @@ const cellStyle = (col: number, row: number, closes: boolean) => place(col, row,
 const NO_GROW: CSSProperties = { width: 0, minWidth: "100%", overflow: "clip" };
 
 /** Текстова доріжка рядка (слова, акорди, вигуки): що показати й як. */
-type TextLook = { lane: string; kind: string | undefined; raw: string; shown: string; transposed: boolean; /** Символи `raw`, яких не показувати: `___` без акордів (`DISP-13`), знаки складу в читанні (`SONG-189`). */ cut: readonly Chars[] };
+type TextLook = { lane: string; kind: string | undefined; raw: string; shown: string; transposed: boolean; /** Символи `raw`, яких не показувати: `_` без акордів (`DISP-13`), поділ на склади в читанні (`SONG-189`). */ cut: readonly Chars[] };
 /** Шрифт текстових доріжок смуги — більший, ніж в аркуші: смугу читають здалеку (Герман 2026-12-18). */
 const TEXT_PX = 20;
 const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
@@ -522,7 +522,7 @@ function writeLineText(song: Song, target: Line, text: string) {
   const was = textLines(song)[ln].text;
   undoable(song, () => {
     replaceIn(song, ln, text);
-    followCuts(song, ln, was);
+    followPads(song, ln, was);
   });
 }
 
