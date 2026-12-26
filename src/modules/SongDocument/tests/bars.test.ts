@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { barNumber, barsOfTexts, joinClips, layout, lengthLabel, lengthShort, lineBars, lineLength, pulseTicks, readRange, replaceIn, sliceClip, songBars, textKind, withoutPads, writeRange, addLane, linesOf, staffSlotForWrite, tapNote, type Song } from "../model";
+import { barNumber, barsOfTexts, joinClips, layout, lengthLabel, lengthShort, lineBars, lineLength, pulseTicks, readRange, replaceIn, sliceClip, songBars, textKind, padsOf, without, writeRange, addLane, linesOf, staffSlotForWrite, tapNote, type Song } from "../model";
 import { mergeSpans } from "../editor/chordInk";
 import { linePlan } from "../playback/timeline";
 import { change, makePair } from "./harness";
@@ -261,7 +261,8 @@ describe("описка не робить рядок словами (`SONG-176`, 
 describe("`___` у словах (`SONG-177`)", () => {
   it("рядок лишається словами, а без акордів символів не видно", () => {
     expect(textKind("Ім___ʼя,")).toBe("words");
-    expect(withoutPads("Од___не по__над у____се")).toBe("Одне понад усе");
+    const words = "Од___не по__над у____се";
+    expect(without(words, padsOf(words))).toBe("Одне понад усе");
   });
 });
 

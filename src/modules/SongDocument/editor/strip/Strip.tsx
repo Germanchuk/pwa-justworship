@@ -48,6 +48,8 @@ import {
   padsOf,
   readMeta,
   replaceIn,
+  followCuts,
+  hiddenCuts,
   resolvePlans,
   stepsPerBeat,
   textLines,
@@ -57,7 +59,8 @@ import {
   songBars,
   TICKS,
   undoable,
-  withoutPads,
+  without,
+  type Chars,
 } from "../../model";
 import { LANE_ICON, SECTION_ICON, TIMELINE_ICON } from "../laneIcons";
 import { PlanBlock, PlanRow, type BlockProps, type RowProps } from "./PlanLane";
@@ -239,7 +242,7 @@ const cellStyle = (col: number, row: number, closes: boolean) => place(col, row,
 const NO_GROW: CSSProperties = { width: 0, minWidth: "100%", overflow: "clip" };
 
 /** Текстова доріжка рядка (слова, акорди, вигуки): що показати й як. */
-type TextLook = { lane: string; kind: string | undefined; raw: string; shown: string; transposed: boolean; /** Символів вирівнювання `___` не показувати (`DISP-13`). */ noPads: boolean };
+type TextLook = { lane: string; kind: string | undefined; raw: string; shown: string; transposed: boolean; /** Символи `raw`, яких не показувати: `___` без акордів (`DISP-13`), знаки складу в читанні (`SONG-189`). */ cut: readonly Chars[] };
 /** Шрифт текстових доріжок смуги — більший, ніж в аркуші: смугу читають здалеку (Герман 2026-12-18). */
 const TEXT_PX = 20;
 const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
@@ -250,7 +253,7 @@ const textStyle = ({ lane, kind, transposed }: TextLook): CSSProperties => ({
   fontWeight: lane === "chords" ? 700 : 500,
   fontStyle: kind === "text" ? "italic" : undefined,
 });
-const textKey = (t: TextLook) => `${t.lane}\u0001${t.kind}\u0001${t.transposed ? 1 : 0}\u0001${t.shown}\u0001${t.noPads ? t.raw : ""}`;
+const textKey = (t: TextLook) => `${t.lane}\u0001${t.kind}\u0001${t.transposed ? 1 : 0}\u0001${t.shown}\u0001${t.cut.length ? t.raw : ""}`;
 /** Відбиток позначок приміток — усе, що з них видно на доріжці. */
 const marksKey = (marks: readonly NoteView[]) => marks.map((n) => `${n.note.id}:${n.note.color}:${n.at?.from}:${n.at?.to}:${isTimeRange(n.note) ? 1 : 0}`).join(",");
 
@@ -410,7 +413,7 @@ const TextCell = memo(function TextCell({ col, row, closes, own, others, marks, 
         <Marked
           text={own.transposed ? own.shown : own.raw}
           marks={own.transposed ? NO_MARKS : marks.filter((n) => !isTimeRange(n.note))}
-          noPads={own.noPads}
+          cut={own.cut}
         />
         {others.map((t) => (
           <div key={t.lane} aria-hidden className="pointer-events-none invisible h-0 overflow-hidden" style={textStyle(t)}>
@@ -516,7 +519,11 @@ const ChordsCell = memo(function ChordsCell(p: ChordsCellProps) {
 function writeLineText(song: Song, target: Line, text: string) {
   const ln = textLines(song).findIndex((t) => t.line === target);
   if (ln < 0 || text.startsWith("/") || textLines(song)[ln].text === text) return;
-  undoable(song, () => replaceIn(song, ln, text));
+  const was = textLines(song)[ln].text;
+  undoable(song, () => {
+    replaceIn(song, ln, text);
+    followCuts(song, ln, was);
+  });
 }
 
 /**
@@ -773,6 +780,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
     if (n.pieces.length > 1) n.pieces.forEach((p) => lanes.includes(p.lane) && addMark({ ...n, line: p.line, lane: p.lane, at: { line: p.line, from: p.from, to: p.to } }));
     else addMark(n);
   });
+  /** Сховане в рядку слів чи акордів рядка пісні — за його рядком тексту. */
+  const cutsIn = (at: LineAt, lane: string) =>
+    lane === "words" ? hiddenCuts(song)[at.first + at.texts - 1] : lane === "chords" && at.texts === 2 ? hiddenCuts(song)[at.first] : [];
   // Доріжки рядка — що в кожній показати; раз на колонку, бо кожна клітинка тексту несе й копії сусідніх.
   const looksOf = new Map<number, TextLook[]>();
   const looks = (c: Column) => {
@@ -781,8 +791,8 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
       out = lanes.map((lane): TextLook => {
         const raw = lane === "words" ? c.at.words : lane === "chords" ? c.at.chords : (laneText(c.at.line, lane)?.toString() ?? "");
         const transposed = lane === "chords" && capo > 0;
-        const noPads = lane === "words" && !edit && !lanes.includes("chords");
-        return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : noPads ? withoutPads(raw) : raw, transposed, noPads };
+        const cut = edit || transposed ? [] : [...(lane === "words" && !lanes.includes("chords") ? padsOf(raw) : []), ...cutsIn(c.at, lane)];
+        return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : without(raw, cut), transposed, cut };
       });
       looksOf.set(c.ln, out);
     }
@@ -865,19 +875,18 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
 
 /**
  * Текст доріжки з позначками приміток — шарами їхніх кольорів, закреслення —
- * рисою. `noPads` — без символів вирівнювання `___` (`DISP-13`): позначки
- * рахують символи записаного тексту, тож ріжемо його, а не показаний.
+ * рисою. `cut` — символи, яких не показувати: позначки рахують символи
+ * записаного тексту, тож ріжемо його, а не показаний.
  */
-function Marked({ text, marks, noPads }: { text: string; marks: readonly NoteView[]; noPads: boolean }) {
-  const pads = noPads ? padsOf(text) : [];
-  const cuts = [...new Set([0, text.length, ...marks.flatMap((n) => [n.at!.from, n.at!.to]), ...pads.flat()])]
+function Marked({ text, marks, cut }: { text: string; marks: readonly NoteView[]; cut: readonly Chars[] }) {
+  const cuts = [...new Set([0, text.length, ...marks.flatMap((n) => [n.at!.from, n.at!.to]), ...cut.flat()])]
     .filter((x) => x >= 0 && x <= text.length)
     .sort((a, b) => a - b);
   return (
     <>
       {cuts.slice(0, -1).map((from, i) => {
         const to = cuts[i + 1];
-        if (pads.some(([a, b]) => a <= from && to <= b)) return null;
+        if (cut.some(([a, b]) => a <= from && to <= b)) return null;
         const on = marks.filter((n) => n.at!.from < to && n.at!.to > from);
         const colors = on.map((n) => n.note.color);
         const fills = colors.filter((c) => !isStrike(c)).map(textMarkBg);

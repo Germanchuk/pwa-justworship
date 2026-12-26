@@ -22,7 +22,7 @@
 import * as Y from "yjs";
 import { createEditor, Editor, Point, Range } from "slate";
 import { historyOf, type LaneType, type Pos, type Song } from "../model";
-import { installCopy, selectedText } from "./clipboard";
+import { hiddenOf, installCopy, selectedText } from "./clipboard";
 import { alignLines, rebuild } from "./from-model/align";
 import { observeModel } from "./from-model/observe";
 import { setupHistory } from "./history";
@@ -88,7 +88,7 @@ export function createLaneView(song: Song, display: LaneDisplay, opts: { base?: 
         .filter((piece): piece is Range => !!piece && Range.isExpanded(piece))
         .map((piece) => ({ anchor: toModel(s, piece.anchor), focus: toModel(s, piece.focus) })),
     paint,
-    copyText: () => selectedText(s.view, !s.display.chords),
+    copyText: () => selectedText(s.view, hiddenOf(s)),
     undoManager: s.undoManager,
     destroy: () => {
       unobserve();

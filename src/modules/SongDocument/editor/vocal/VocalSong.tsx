@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
 import {
+  cutsOf,
   hasOwnTime,
   layout,
   moveVocalStep,
@@ -156,8 +157,13 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       ? "У пісні немає тактів, а вокал пишеться на них. Розмітьте такти «|» в акордах в Аркуші."
       : !flat.length
         ? "Над словами немає тактів, тож ставити ноти нема на що. Розмітьте такти «|» в акордах над словами в Аркуші."
-        : canEdit && !flat.some((s) => s.midi !== null)
-          ? "Торкніться складу й виберіть ноту — далі курсор сам піде на наступний склад."
+        : canEdit
+          ? [
+              !flat.some((s) => s.midi !== null) && "Торкніться слова й виберіть ноту — далі курсор сам піде на наступне.",
+              !layout(song).some((l) => cutsOf(l.words).length) && "Поділити слово на склади — знаком «•» в Аркуші: Не•бе•са.",
+            ]
+              .filter(Boolean)
+              .join(" ")
           : null;
 
   return (

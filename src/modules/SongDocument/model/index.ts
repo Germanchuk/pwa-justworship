@@ -6,6 +6,7 @@ export * from "./staff";
 export * from "./vocal";
 export * from "./bars";
 export * from "./read";
+export * from "./cuts";
 export * from "./write";
 export * from "./meta";
 export * from "./personal";

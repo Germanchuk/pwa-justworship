@@ -3,39 +3,41 @@ import { syllablesOf, syllableText } from "../model/syllables";
 
 const split = (words: string) => syllablesOf(words).map((s) => syllableText(words, s));
 
-describe("склади (SONG-181)", () => {
+describe("кроки рядка слів (SONG-181)", () => {
   it.each([
-    ["Одне понад усе", ["Од", "не", "по", "над", "у", "се"]],
-    ["Небеса", ["Не", "бе", "са"]],
-    ["сильний", ["силь", "ний"]],
-    ["Господь", ["Гос", "подь"]],
-    ["Імʼя", ["Ім", "ʼя"]],
+    ["Одне понад усе", ["Одне", "понад", "усе"]],
+    ["Ти найвеличніший, Господь", ["Ти", "найвеличніший", "Господь"]],
+    ["Імʼя", ["Імʼя"]],
+    ["Ім‘я", ["Ім‘я"]],
+    ["Його", ["Його"]], // «Й» двома символами
+  ])("без знака слово ціле: %s", (words, parts) => expect(split(words)).toEqual(parts));
+
+  it.each([
+    ["Не·бе·са", ["Не", "бе", "са"]],
+    ["Не•бе•са", ["Не", "бе", "са"]],
+    ["Не·беса", ["Не", "беса"]],
+    ["про·слав, Ім·ʼя", ["про", "слав", "Ім", "ʼя"]],
     ["Ім___ʼя", ["Ім", "ʼя"]],
-    ["найвеличніший", ["най", "ве", "лич", "ні", "ший"]],
-    ["ходжу", ["хо", "джу"]],
-  ])("%s", (words, parts) => expect(split(words)).toEqual(parts));
+    ["сер__·ця", ["сер", "ця"]],
+  ])("ділить лише знак і `___`: %s", (words, parts) => expect(split(words)).toEqual(parts));
 
-  it("слово без голосної — з наступним складом, у кінці — з попереднім", () => {
-    expect(split("з темряви")).toEqual(["з тем", "ря", "ви"]);
-    expect(split("прийшов в")).toEqual(["прий", "шов в"]);
-  });
-
-  it("`___` між голосними — межа автора", () => {
-    expect(split("сер___ця")).toEqual(["сер", "ця"]);
-    expect(split("се___рця")).toEqual(["се", "рця"]);
+  it("слово без голосної — з наступним, у кінці — з попереднім; поділене знаком — як поділили", () => {
+    expect(split("з тем·ряви")).toEqual(["з тем", "ряви"]);
+    expect(split("прийшов в")).toEqual(["прийшов в"]);
+    expect(split("в· Тобі")).toEqual(["в", "Тобі"]);
   });
 
   it("записи з цифрами не співаються", () => {
-    expect(split("Слава (2р.)")).toEqual(["Сла", "ва"]);
+    expect(split("Слава (2р.)")).toEqual(["Слава"]);
     expect(split("x2")).toEqual([]);
   });
 
-  it("склади не налазять і йдуть за порядком", () => {
-    const s = syllablesOf("Ти найвеличніший, в Тобі ___ життя");
+  it("кроки не налазять і йдуть за порядком", () => {
+    const s = syllablesOf("Ти най·ве·личніший, в То·бі ___ життя");
     s.reduce((end, x) => {
       expect(x.from).toBeGreaterThanOrEqual(end);
-      expect(x.vowel).toBeGreaterThanOrEqual(x.from);
-      expect(x.vowel).toBeLessThan(x.to);
+      expect(x.letter).toBeGreaterThanOrEqual(x.from);
+      expect(x.letter).toBeLessThan(x.to);
       return x.to;
     }, 0);
   });

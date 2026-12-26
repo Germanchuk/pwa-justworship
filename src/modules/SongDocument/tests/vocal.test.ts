@@ -8,6 +8,7 @@ import {
   moveVocalStep,
   redo,
   removeVocalExtra,
+  replaceIn,
   resetVocalTime,
   setVocalNote,
   shiftVocals,
@@ -28,9 +29,9 @@ import { makePair, change } from "./harness";
 
 const TS = "4/4";
 const SEED: LineInit[] = [
-  { chords: "| Am . . . | F . . . |", words: "Небеса" },
+  { chords: "|  Am  . . . | F . . . |", words: "Не·бе·са" },
   { words: "без тактів" },
-  { chords: "| C | G |", words: "Ти найвеличніший, Господь" },
+  { chords: "| C | G |", words: "Ти най·ве·лич·ні·ший, Гос·подь" },
 ];
 
 function vocal(seed = SEED) {
@@ -65,12 +66,12 @@ describe("вокал: час з аркуша (SONG-182)", () => {
   });
 
   it("`___` в аркуші зсуває склад", () => {
-    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не________беса" }]);
+    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не________бе·са" }]);
     expect(v.lines()[0][1]).toMatchObject({ text: "бе", from: 336 }); // стовпчик 10 — між останньою крапкою такту й «F»
   });
 
   it("склад рівно під акордом починається з ним", () => {
-    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Небе_________са" }]);
+    const v = vocal([{ chords: "| Am . . . | F . . . |", words: "Не·бе________са" }]);
     expect(v.lines()[0][2]).toMatchObject({ text: "са", from: 384 }); // стовпчик 13 — «F»
   });
 
@@ -179,6 +180,19 @@ describe("вокал: нота тримається за склад (SONG-187, A
     expect(notes(v, v.B)).toEqual(notes(v));
   });
 
+  it("слово поділили на склади — нота лишилась на першому, склеїли назад — на слові (SONG-181)", () => {
+    const v = vocal([{ chords: "| C |", words: "Небеса" }]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][0].key, 60));
+    expect(notes(v)).toEqual(["Небеса:60"]);
+    change(v.A, () => replaceIn(v.A, 1, "Не·бе·са"));
+    expect(notes(v)).toEqual(["Не:60"]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][2].key, 64));
+    change(v.A, () => replaceIn(v.A, 1, "Небеса"));
+    expect(notes(v)).toEqual(["Небеса:60"]);
+    change(v.A, () => replaceIn(v.A, 1, "Небе·са"));
+    expect(notes(v)).toEqual(["Небе:60", "са:64"]);
+  });
+
   it("Enter і склеювання нот не гублять", () => {
     const v = noted();
     change(v.A, () => void splitLine(v.A, { line: 1, offset: 2 }));
@@ -188,7 +202,7 @@ describe("вокал: нота тримається за склад (SONG-187, A
 
   it("стертий склад забирає ноту, скасування повертає", () => {
     const v = noted();
-    undoable(v.A, () => v.A.text.delete(layout(v.A)[0].at + 3, 2));
+    undoable(v.A, () => v.A.text.delete(layout(v.A)[0].at + 4, 3));
     expect(notes(v)).toEqual(["Не:60", "са:62"]);
     undo(v.A);
     expect(notes(v)).toEqual(["Не:60", "бе:61", "са:62"]);
@@ -241,7 +255,7 @@ describe("вокал: доріжка", () => {
 
 describe("вокал: програвання (PLAY-68)", () => {
   it("ноти складів — голосом, акорди рядка — тихо; склад без ноти мовчить, `H` звучить як `B`", () => {
-    const v = vocal([{ chords: "| Am . . . | H/D# . . . |", words: "Небеса" }]);
+    const v = vocal([{ chords: "|  Am  . . . | H/D# . . . |", words: "Не·бе·са" }]);
     v.edit((s) => {
       setVocalNote(s, v.lines()[0][0].key, 69);
       setVocalNote(s, v.lines()[0][2].key, 71);

@@ -1,70 +1,45 @@
 /**
- * Склади рядка слів — кроки редактора вокалу (`SONG-181`). Склад — рівно одна
- * голосна. Приголосні між двома голосними діляться так:
+ * Кроки рядка слів для редактора вокалу (`SONG-181`). Сам застосунок слів на
+ * склади не ділить (Вова 2026-12-26): слово — один крок, поки людина не
+ * поставила в ньому знак складу (`cuts.ts`) чи `___` (`SONG-177`).
  *
- *  - одна йде до наступного складу: «го-ра»;
- *  - кілька — перша лишається, решта йде далі: «Од-не», «сер-ця», «прос-лав»;
- *    `ь` тримається своєї літери («силь-ний»), `дз` і `дж` — одна приголосна;
- *  - перед апострофом — завжди межа: «Ім-ʼя»;
- *  - `___` між голосними (`SONG-177`) — межа, яку поставив автор, головніша за правила.
- *
- * Слово без голосної («в», «з») співається з наступним складом, а в кінці рядка
- * — з попереднім. Записи з цифрами («2р.», «x2») не співаються.
+ * Слово без голосної («в», «з») окремо не заспівати — воно йде з наступним
+ * словом, а в кінці рядка — з попереднім. Записи з цифрами («2р.», «x2») не
+ * співаються.
  */
 
-/** Склад: символи `[from, to)` рядка слів і `vowel` — його голосна (за нею склад упізнається, `vocal.ts`). */
-export type Syllable = { from: number; to: number; vowel: number };
+/** Крок: символи `[from, to)` рядка слів і `letter` — його перша голосна (немає — перша літера): за нею крок упізнається (`vocal.ts`). */
+export type Syllable = { from: number; to: number; letter: number };
 
 const VOWEL = /[аеєиіїоуюяёыэaeiouy]/i;
-const APOSTROPHE = /['’ʼ`]/;
-
-/** Приголосні слова на `[a, b)`, кожна разом із `ь` і другою літерою `дз`/`дж`: де починається й чи це апостроф. */
-function consonants(text: string, a: number, b: number) {
-  const out: { at: number; apostrophe: boolean }[] = [];
-  for (let i = a; i < b; i++) {
-    if (/ь/i.test(text[i]) && out.length) continue;
-    if (/[зж]/i.test(text[i]) && /д/i.test(text[i - 1] ?? "") && i > a) continue;
-    out.push({ at: i, apostrophe: APOSTROPHE.test(text[i]) });
-  }
-  return out;
-}
-
-/** Де починається наступний склад між голосними `v` і `next` одного слова. */
-function border(text: string, v: number, next: number): number {
-  const pad = text.slice(v + 1, next).match(/_+/);
-  if (pad) return v + 1 + pad.index! + pad[0].length;
-  const between = consonants(text, v + 1, next);
-  const apostrophe = between.find((c) => c.apostrophe);
-  if (apostrophe) return apostrophe.at;
-  return (between.length > 1 ? between[1] : between[0])?.at ?? next;
-}
+/** Слово: літери (й буває двома символами — `\p{M}`), апостроф у будь-якому записі, знаки складів і `___`. */
+const WORD = /[\p{L}\p{M}'’ʼ`‘_·•]+/gu;
 
 export function syllablesOf(words: string): Syllable[] {
   const out: Syllable[] = [];
-  /** Початок слів без голосної, що чекають на наступний склад. */
+  /** Початок слів без голосної, що чекають на наступне. */
   let waiting: number | null = null;
-  for (const m of words.matchAll(/[\p{L}'’ʼ`_]+/gu)) {
-    const [a, b] = [m.index, m.index + m[0].length];
-    if (!/\p{L}/u.test(m[0]) || /\d/.test((words[a - 1] ?? "") + (words[b] ?? ""))) continue;
-    const vowels: number[] = [];
-    for (let i = a; i < b; i++) if (VOWEL.test(words[i])) vowels.push(i);
-    if (!vowels.length) {
-      waiting ??= a;
+  for (const { 0: word, index } of words.matchAll(WORD)) {
+    if (/\d/.test((words[index - 1] ?? "") + (words[index + word.length] ?? ""))) continue;
+    const parts = Array.from(word.matchAll(/[^_·•]+[_·•]*/g)).filter((p) => /\p{L}/u.test(p[0]));
+    if (parts.length === 1 && !VOWEL.test(word) && !/[·•]/.test(word)) {
+      waiting ??= index + parts[0].index;
       continue;
     }
-    vowels.forEach((vowel, i) => {
-      const from = i ? out[out.length - 1].to : (waiting ?? a);
-      out.push({ from, to: i + 1 < vowels.length ? border(words, vowel, vowels[i + 1]) : b, vowel });
-    });
-    waiting = null;
+    for (const { 0: part, index: at } of parts) {
+      const from = index + at;
+      const vowel = part.search(VOWEL);
+      out.push({ from: waiting ?? from, to: from + part.length, letter: from + (vowel < 0 ? part.search(/\p{L}/u) : vowel) });
+      waiting = null;
+    }
   }
   if (waiting !== null && out.length) out[out.length - 1].to = words.trimEnd().length;
   return out;
 }
 
-/** Склад на екрані: без символів вирівнювання й розділових знаків з країв. */
+/** Крок на екрані: без знаків складу, `___` і розділових знаків з країв. */
 export const syllableText = (words: string, { from, to }: Syllable) =>
   words
     .slice(from, to)
-    .replace(/_+/g, "")
-    .replace(/^[^\p{L}'’ʼ]+|[^\p{L}'’ʼ]+$/gu, "");
+    .replace(/[_·•]+/g, "")
+    .replace(/^[^\p{L}'’ʼ`‘]+|[^\p{L}\p{M}'’ʼ`‘]+$/gu, "");

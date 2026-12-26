@@ -15,6 +15,8 @@ import { useCanAnnotate, useCanEditContent, useCapoApplies, useFiltersApply } fr
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import {
   barsOfTexts,
+  cutsOf,
+  hiddenCuts,
   isTimeRange,
   padsOf,
   readCapo,
@@ -76,7 +78,7 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
 
   // Сховати слова чи акорди можна лише в читанні: правка бачить усе, що править (`MODE-30`).
   const hidden = me && filtersApply ? readHiddenLanes(song.doc, me) : [];
-  const display: LaneDisplay = { words: !hidden.includes("words"), chords: !hidden.includes("chords") };
+  const display: LaneDisplay = { words: !hidden.includes("words"), chords: !hidden.includes("chords"), cuts: canEdit };
   const lanes = useMemo(
     () => createLaneView(song, display, { base: () => withReact(createEditor()) }),
     // Видиме дерево створюється раз на документ; вибір доріжок міняє `setDisplay`.
@@ -91,7 +93,7 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   useLayoutEffect(() => {
     lanes.setDisplay(display);
     rerender((n) => n + 1);
-  }, [lanes, display.words, display.chords]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lanes, display.words, display.chords, display.cuts]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = lanes.view;
 
   const [brush, setBrush] = useState<Brush>("calm");
@@ -143,6 +145,9 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   };
   // `___` розтягує склад під акорд — без акордів його не видно (`DISP-13`).
   const noPads = !display.chords;
+  // Знак складу й пробіл акордів над ним у читанні сховано (`SONG-189`); пробіл залежить від сусіднього рядка, тож — у ключі.
+  const cuts = canEdit ? null : hiddenCuts(song);
+  const cutsKey = JSON.stringify(cuts?.map((c) => (c.length ? c : 0)));
   const decorate = useCallback(
     ([node, path]: NodeEntry) => {
       if (!Text.isText(node)) return [];
@@ -158,6 +163,12 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
       const timed = bars ? spans(mergeSpans(bars.timed), { timed: true, transposed }) : [];
       const issues = bars && canEdit ? spans(mergeSpans(bars.issues), { barIssue: true }) : [];
       const pads = noPads && kind === "words" ? spans(padsOf(node.text), { pad: true }) : [];
+      const tl = lanes.modelLine(path[0]);
+      const signs = !cuts
+        ? spans(kind === "words" ? cutsOf(node.text).map((i) => [i, i + 1] as const) : [], { cut: true })
+        : textLines(song)[tl]?.text === node.text
+          ? spans(cuts[tl], { pad: true })
+          : [];
       // З капо акорд лишається текстом пісні (нульового розміру) — його виділяють і позначають; нова назва — перед ним.
       const capo = transposed
         ? chordEdits(node.text, songKey, capoKey).flatMap(({ start, end, text }) => [
@@ -170,6 +181,7 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
         ...timed,
         ...issues,
         ...pads,
+        ...signs,
         ...capo,
         ...ranges.flatMap((r) => {
           const piece = Range.intersection(r, Editor.range(view, path));
@@ -178,7 +190,7 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rangesKey, view, songKey, capoKey, barsKey, noPads, canEdit],
+    [rangesKey, view, songKey, capoKey, barsKey, noPads, cutsKey, canEdit],
   );
 
   const ctx: EditorCtx = {
