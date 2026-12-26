@@ -36,18 +36,17 @@ export function chordSpans(chords: string, { ticks, knots, blocks }: LineBars): 
 
 /** Котрий акорд звучить у тік. */
 const chordAtTick = (spans: readonly ChordSpan[], tick: number) => Math.min(spans.filter((s) => s.tick <= tick).length, spans.length - 1) - 1;
-/** Під котрим акордом стовпчик; що перед першим — під ним, а за краєм — `spans.length − 1`, тобто ні під яким. */
-const chordAtCol = (spans: readonly ChordSpan[], col: number) => Math.max(spans.filter((s) => s.col <= col).length, 1) - 1;
+/** Під котрим акордом стовпчик; що перед першим — під ним, що за краєм — під останнім. */
+const chordAtCol = (spans: readonly ChordSpan[], col: number) => Math.min(Math.max(spans.filter((s) => s.col <= col).length, 1), spans.length - 1) - 1;
 
 /**
  * Чи стоїть склад під акордом, що звучить у тік `tick`: досить однієї літери,
- * тож виправлена описка перед ним нічого не міняє. Склад за краєм акордів ні
- * під чим не стоїть — часу він не суперечить.
+ * тож виправлена описка перед ним нічого не міняє. За краєм акордів — під останнім.
  */
 export function standsUnder(words: string, { from, to }: Syllable, spans: readonly ChordSpan[], tick: number): boolean {
   const n = chordAtTick(spans, tick);
   const end = from + words.slice(from, to).replace(/[\s_]+$/, "").length;
-  return from >= spans[spans.length - 1].col || (from < spans[n + 1].col && (n === 0 || end > spans[n].col));
+  return (n === spans.length - 2 || from < spans[n + 1].col) && (n === 0 || end > spans[n].col);
 }
 
 /** Правка пробілів: перед символом `at` прибрати `cut` символів і вставити `add`. */

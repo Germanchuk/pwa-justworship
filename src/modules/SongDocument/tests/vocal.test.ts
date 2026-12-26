@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   addLane,
-  divideWords,
   hasSungTime,
   layout,
   linesOf,
@@ -35,7 +34,7 @@ import { vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
 
 const TS = "4/4";
-/** `_` лише рівняє склади під акорди (`SONG-177`); ділить слова «Поділити на склади». */
+/** `_` лише рівняє склади під акорди (`SONG-177`); слова ділить перша доріжка вокалу (`SONG-190`). */
 const SEED: LineInit[] = [
   { chords: "|  Am  . . . | F . . . |", words: "Не_бе_са" },
   { words: "без тактів" },
@@ -45,10 +44,7 @@ const SEED: LineInit[] = [
 function vocal(seed = SEED) {
   const net = makePair(seed);
   let id = "";
-  undoable(net.A, () => {
-    id = addLane(net.A, "vocal", linesOf(net.A));
-    divideWords(net.A);
-  });
+  undoable(net.A, () => void (id = addLane(net.A, "vocal", linesOf(net.A))));
   const at = (song: Song) => vocalStepsOf(song.doc, id)!;
   const lines = (song: Song = net.A) => vocalLines(at(song));
   const show = (ln: number, song: Song = net.A) => lines(song)[ln].map((s) => `${s.text || "~"}@${s.from}-${s.to}${s.midi === null ? "" : `:${s.midi}`}`);
@@ -62,17 +58,25 @@ function vocal(seed = SEED) {
 }
 
 describe("вокал: час з аркуша (SONG-182)", () => {
-  it("вужчі за акорди — стовпчиками під ними, ширші — пропорційно; на сітці й за зростанням", () => {
+  it("склади — під своїми акордами, на сітці й за зростанням", () => {
     const v = vocal();
     // «Небеса» стоїть під «| Am .» — перша доля й початок другої.
     expect(v.show(0)).toEqual(["Не@0-48", "бе@48-96", "са@96-480"]);
     const wide = v.lines()[2];
     expect(wide.map((s) => s.text)).toEqual(["Ти", "най", "ве", "лич", "ні", "ший", "Гос", "подь"]);
-    expect(wide[0].from).toBe(0);
+    expect(wide.map((s) => s.from)).toEqual([0, 192, 384, 432, 528, 576, 624, 720]); // «ве» — перший склад під «G»
     wide.forEach((s, i) => {
       expect(s.from % 24).toBe(0);
       expect(s.to).toBe(Math.min(wide[i + 1]?.from ?? 768, s.from + 384));
     });
+  });
+
+  it("слова ширші за акорди: праворуч від останнього — під останнім, решта — під своїми", () => {
+    const v = vocal([{ chords: "|Gm  F|Eb|", words: " Є І_м'я, що рушить гори" }, { chords: "| A . . . | D . . . |", words: "Слава, честь і велич Тобі, наш Господь" }]);
+    const under = (ln: number, name: (t: number) => string) => v.lines()[ln].map((s) => `${s.text}:${name(s.from)}`);
+    expect(under(0, (t) => (t < 192 ? "Gm" : t < 384 ? "F" : "Eb"))).toEqual(["Є:Gm", "Ім:Gm", "'я:F", "що:Eb", "ру:Eb", "шить:Eb", "го:Eb", "ри:Eb"]);
+    // Крапки останнього акорду місця не міряють: склади розходяться на весь його час, а не тиснуться на останній долі.
+    expect(v.lines()[1].filter((s) => s.from >= 384).map((s) => s.from)).toEqual([408, 432, 456, 528, 552, 600, 672, 720]);
   });
 
   it("рядок без тактів кроків не має — їх рахує підказка", () => {
@@ -279,6 +283,29 @@ describe("вокал: нота тримається за склад (SONG-187, A
 });
 
 describe("вокал: доріжка", () => {
+  it("перша ділить слова пісні на склади — один крок скасування з нею; друга поділу не чіпає (SONG-190)", () => {
+    const { A, B } = makePair([{ chords: "| C | G |", words: "Небеса моря" }]);
+    const parts = (song: Song = A) => sungLines(song)[0].list.map((w) => w.syllables.map((s) => sungLines(song)[0].words.slice(s.from, s.to)).join("·"));
+    const add = () => {
+      let id = "";
+      undoable(A, () => void (id = addLane(A, "vocal", linesOf(A))));
+      return id;
+    };
+    undoable(A, () => void addLane(A, "tab", linesOf(A)));
+    expect(parts()).toEqual(["Небеса", "моря"]);
+    const id = add();
+    expect(parts()).toEqual(["Не·бе·са", "мо·ря"]);
+    expect(parts(B)).toEqual(parts());
+    undo(A);
+    expect(parts()).toEqual(["Небеса", "моря"]);
+    expect(vocalStepsOf(A.doc, id)).toBeNull();
+    redo(A);
+    undoable(A, () => void toggleBorder(A, 0, 9)); // «моря» — цілим
+    change(A, () => A.text.insert(layout(A)[0].at + 12, " земля"));
+    add();
+    expect(parts()).toEqual(["Не·бе·са", "моря", "земля"]);
+  });
+
   it("слотів у рядках не має й лікувати нічого", () => {
     const v = vocal();
     expect(missingSlots(v.A, linesOf(v.A))).toEqual([]);
@@ -355,9 +382,10 @@ describe("Аркуш ↔ вокал — коло (SONG-18, SONG-192, ADR-0028)",
 
   it("склад зсунули — акорди розсунулись над своїми складами, один крок скасування", () => {
     const v = vocal(LONG);
-    move(v, at(v, "бо"), 48, 1);
-    expect(v.lines()[0][at(v, "бо")].from).toBe(384);
-    expect(v.sheet()).toEqual(["| G          | G              |", "Погляд здійми, бо вже йде наш Цар"]);
+    // «здійми» стояло під другим акордом; раніше на вісімку — «здій» уже під першим.
+    move(v, at(v, "здій"), 48, -1);
+    expect(v.lines()[0].slice(2, 5).map((s) => s.from)).toEqual([336, 384, 480]);
+    expect(v.sheet()).toEqual(["| G      | G                  |", "Погляд здійми, бо вже йде наш Цар"]);
     expect(textLines(v.B).map((t) => t.text)).toEqual(v.sheet());
     expect(v.show(0, v.B)).toEqual(v.show(0));
     undo(v.A);

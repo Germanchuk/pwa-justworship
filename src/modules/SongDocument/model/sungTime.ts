@@ -49,29 +49,22 @@ export function untimedLines(song: Song, timeSignature: string): number {
 // ── Час з Аркуша ───────────────────────────────────────────────────────────
 
 /**
- * Коли починаються склади за місцем під акордами — кожен у межах свого;
- * `null` — склад за краєм акордів, під ним нічого не звучить.
+ * Коли починаються склади за місцем під акордами — кожен у межах свого; що
+ * правіше за останній акорд — під останнім, хоч би й за рискою.
  */
-function sheetTimes({ steps }: SungLine, { ticks, knots, blocks }: LineBars): (number | null)[] {
-  const edge = knots[knots.length - 1].char;
-  const at = columnTicks(knots, steps[0].from);
-  const changes = [0, ...blocks.flatMap((b) => [b.from, b.to]), ticks];
-  const times = snapped(
-    steps
-      .filter((s) => s.from < edge)
-      .map((s) => {
-        const t = at(s.from);
-        return { t, lo: Math.max(...changes.filter((c) => c <= t)), hi: Math.min(...changes.filter((c) => c > t)) };
-      }),
+function sheetTimes({ words, steps }: SungLine, { ticks, knots, blocks }: LineBars): number[] {
+  const changes = [...new Set([0, ...blocks.flatMap((b) => [b.from, b.to]), ticks])].sort((a, b) => a - b);
+  // Слова ширші за акорди — останній тягнеться до кінця слів, а його крапки місця вже не міряють.
+  const wide = steps[steps.length - 1].from >= knots[knots.length - 1].char;
+  const last = changes[changes.length - 2];
+  const at = columnTicks(wide ? [...knots.filter((k) => k.tick <= last), { tick: ticks, char: words.trimEnd().length }] : knots, steps[0].from);
+  return snapped(
+    steps.map((s) => {
+      const t = at(s.from);
+      return { t, lo: Math.max(...changes.filter((c) => c <= t)), hi: Math.min(...changes.filter((c) => c > t)) };
+    }),
     ticks,
   );
-  return steps.map((_, i) => times[i] ?? null);
-}
-
-/** Слова ширші за акорди — склади йдуть пропорційно довжині рядка. */
-function evenTimes({ words, steps }: SungLine, { ticks }: LineBars): number[] {
-  const width = words.trimEnd().length;
-  return snapped(steps.map((s) => ({ t: (s.from / width) * ticks, lo: 0, hi: ticks })), ticks);
 }
 
 /** На найгрубшу сітку, де склади не злипаються й не виходять за свої межі `[lo, hi)`. */
@@ -154,9 +147,9 @@ const readTimes = memoOnDoc((text: Y.Text, timeSignature: string): SungStep[][] 
 function timesOf(line: SungLine, bars: LineBars, spans: ChordSpan[] | null, own: readonly (number | undefined)[]): number[] {
   const { words, steps } = line;
   const sheet = sheetTimes(line, bars);
-  if (own.every((t) => t === undefined)) return sheet.includes(null) ? evenTimes(line, bars) : (sheet as number[]);
+  if (own.every((t) => t === undefined)) return sheet;
   const kept = steps.map((s, i) => own[i] !== undefined && own[i]! < bars.ticks && (!spans || standsUnder(words, s, spans, own[i]!)));
-  const out = steps.map((_, i) => (kept[i] ? own[i]! : sheet[i]));
+  const out = steps.map((_, i): number | null => (kept[i] ? own[i]! : sheet[i]));
   // Порядок у словах — порядок у часі: записане, що йому суперечить, теж поступається Аркушу.
   for (let prev = -1, i = 0; i < out.length; i++) {
     if (out[i] === null) continue;

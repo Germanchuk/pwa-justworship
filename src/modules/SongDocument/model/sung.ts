@@ -6,8 +6,8 @@
  *
  *   Не{syl: a}бе{syl: b}са{syl: c}     syl   — номер складу: під ним доріжка
  *                                              вокалу тримає ноту (`vocal.ts`)
- *                                      whole — слово лишили цілим: «Поділити
- *                                              на склади» його обмине
+ *                                      whole — слово лишили цілим: сам
+ *                                              застосунок його не ділить
  *
  * Позначка з'являється, коли слово поділили чи дали йому ноту або час;
  * непозначене слово — один склад. Що дописали в складі, входить у нього.
@@ -144,11 +144,7 @@ export function toggleBorder(song: Song, ln: number, at: number): string {
   return lines[ln].list.flatMap((w) => w.syllables).find((s) => at >= s.from && at < s.to)!.key;
 }
 
-/** Чи є в пісні слова, які «Поділити на склади» поділить. */
-export const canDivide = (song: Song): boolean => sungLines(song).some((l) => l.list.some(dividable));
-const dividable = (w: SungWord) => w.syllables.length === 1 && !w.whole && bordersOf(w).length > 0;
-
-/** Поділити на склади всі слова пісні, крім поділених і тих, що лишили цілими. */
+/** Поділити на склади всі слова пісні, крім поділених і тих, що лишили цілими, — коли в ній з'являється вокал (`SONG-190`). */
 export const divideWords = (song: Song) =>
   void mark(
     song,

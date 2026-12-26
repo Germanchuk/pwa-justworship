@@ -17,10 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
-import { Button } from "@/components/ui/button";
 import {
-  canDivide,
-  divideWords,
   hasSungTime,
   layout,
   moveVocalStep,
@@ -190,14 +187,6 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       >
         <div className="mx-auto w-full max-w-xl pr-2 pb-8 pl-1">
           {hint && <p className="mx-2 my-2 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
-          {canEdit && flat.length > 0 && canDivide(song) && (
-            <div className="mx-2 my-2 flex items-center gap-3">
-              <Button variant="outline" size="sm" onClick={() => undoable(song, () => divideWords(song))}>
-                Поділити на склади
-              </Button>
-              <p className="text-xs text-stone-500">Одразу всі слова пісні. Далі кожне можна поправити внизу, над кроком.</p>
-            </div>
-          )}
           {lane &&
             bars.map(({ view }) => (
               <VocalBar

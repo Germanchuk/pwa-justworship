@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { Editor, Transforms } from "slate";
 import * as Y from "yjs";
 import {
-  canDivide,
   deleteRange,
   divideWords,
   insertText,
@@ -189,17 +188,15 @@ describe("правка тексту зі складами (SONG-187)", () => {
   });
 });
 
-describe("«Поділити на склади» (SONG-190)", () => {
+describe("поділ усіх слів на склади (SONG-190)", () => {
   it("ділить усю пісню за один крок скасування; тексту, акордів і структурних приміток не чіпає", () => {
     const net = makePair([{ words: "/Приспів" }, { chords: "| Am | F |", words: "Небеса  Ім___ʼя" }, { words: "Слава Богу" }]);
     const texts = () => textLines(net.A).map((l) => l.text);
     const parts = () => sungLines(net.B).map((l) => l.steps.map((x) => textOf(l, x)).join(" "));
     const was = texts();
-    expect(canDivide(net.A)).toBe(true);
     undoable(net.A, () => divideWords(net.A));
     expect(parts()).toEqual(["", "Не бе са Ім ʼя", "Сла ва Бо гу"]);
     expect(texts()).toEqual(was);
-    expect(canDivide(net.A)).toBe(false);
     undo(net.A);
     expect(parts()).toEqual(["", "Небеса Імʼя", "Слава Богу"]);
   });
@@ -210,10 +207,8 @@ describe("«Поділити на склади» (SONG-190)", () => {
     s.cut(9);
     s.cut(9); // людина об'єднала «моря»
     undoable(s.A, () => markLine(s.A, 0));
-    expect(canDivide(s.A)).toBe(true);
     undoable(s.A, () => divideWords(s.A));
     expect(s.show()).toBe("Небе1 са2 | моря3 | зем4 ля5");
-    expect(canDivide(s.A)).toBe(false);
     s.cut(9);
     expect(s.show()).toBe("Небе1 са2 | мо3 ря6 | зем4 ля5");
   });
