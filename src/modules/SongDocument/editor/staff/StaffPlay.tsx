@@ -1,7 +1,7 @@
 /**
  * Програвання доріжки в редакторах на нотному стані (`SONG-150`) — плитки під шапкою справа, стовпчиком:
  *
- *   не грає:  [↻] [▶]
+ *   не грає:  [↻] [⏱] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`, лише вокал)
  *   грає:     [⌖] [↻] [70 %] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
  *
  * Звучить лише доріжка, що на екрані (таби чи кахон), тактами — послідовністю програвача
@@ -15,8 +15,9 @@
  * вертикальному транспорті: React на кожен кадр перемальовував би всі такти.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Crosshair, Play, Repeat, Square } from "lucide-react";
+import { Crosshair, Play, Repeat, Square, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { DeviceFlag } from "#utils/deviceFlag";
 import { readTempo, Song } from "../../model";
 import { lanePlayer } from "../../playback/player";
 import type { LinePlan, Span } from "../../playback/timeline";
@@ -51,11 +52,13 @@ type Props = {
   hidden: () => readonly string[];
   /** Що звучить у рядку, коли це не сама доріжка (вокал — з акордами, `vocalPlan`). */
   sound?: (line: number) => LinePlan | null;
+  /** Вмикач відліку (⏱); без нього відлік є завжди. */
+  countIn?: DeviceFlag;
   /** Коробка вигляду табів: такти шукаю лише в ній (зміна `song-views`). */
   scroller: RefObject<HTMLElement | null>;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, scroller: box }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, scroller: box }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -69,7 +72,9 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, s
     const spans = loop ? plan.loop(null) : plan.toEnd();
     if (!spans.length) return;
     setFollow(true);
-    lanePlayer.start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound }).catch((error) => console.error("lane playback", error));
+    lanePlayer
+      .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, countIn: countIn?.read() })
+      .catch((error) => console.error("lane playback", error));
   };
 
   /** ↻ — і до старту; на ходу — з кінця такту, що звучить: коло тут чи далі до кінця. */
@@ -164,7 +169,8 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, s
       >
         <Repeat className="size-5" />
       </button>
-      {playing && <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="left" />}
+      {/* Те саме місце: до старту — відлік, на ходу — темп, тож сусідні кнопки не зсуваються. */}
+      {playing ? <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="left" /> : countIn && <CountIn flag={countIn} />}
       <button
         type="button"
         className={cn(STRIP_BUTTON, playing && "bg-primary text-primary-foreground")}
@@ -175,6 +181,23 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, s
         {count !== null ? <span className="text-base font-bold">{count}</span> : playing ? <Square className="size-4" fill="currentColor" /> : <Play className="size-5" />}
       </button>
     </>
+  );
+}
+
+/** ⏱ — на вигляд як перемикач відліку в автоскролу (`SCROLL-37`): увімкнений — у темному контурі, вимкнений — блідий. */
+function CountIn({ flag }: { flag: DeviceFlag }) {
+  const on = useSyncExternalStore(flag.subscribe, flag.read);
+  return (
+    <button
+      type="button"
+      className={cn(STRIP_BUTTON, on ? "border-primary text-primary" : "text-stone-400")}
+      onClick={() => flag.write(!on)}
+      aria-pressed={on}
+      aria-label="Відлік перед програванням"
+      title={on ? "Перед програванням — такт відліку" : "Грає одразу, без відліку"}
+    >
+      <Timer className="size-5" />
+    </button>
   );
 }
 

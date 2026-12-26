@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.47.0",
+    date: "2026-12-27",
+    changes: [
+      "Вокал: відлік перед ▶ можна вимкнути — кнопка з годинником поруч. Тоді партія звучить одразу. Вибір запам'ятовується на цьому пристрої.",
+    ],
+  },
+  {
     version: "2.46.0",
     date: "2026-12-27",
     changes: [

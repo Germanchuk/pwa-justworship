@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { useBandOnline } from "#modules/Band/room/useBandRoom";
 import { useSongMode } from "#modules/SingleSong/mode";
 import { useSongId } from "#modules/SingleSong/redux/selectors";
+import { deviceFlag } from "#utils/deviceFlag";
 import { MENU_TILE } from "#modules/SingleSong/components/SongControls/tile";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
@@ -657,35 +658,6 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
       {phase?.kind === "count-in" ? <span className="text-xl font-bold tabular-nums">{phase.left}</span> : <Icon className="size-6" strokeWidth={2.25} />}
     </Button>
   );
-}
-
-/**
- * Вмикач на цьому пристрої (localStorage): діє на старти й клік звідси. Без
- * сховища живе до перезавантаження — і так годиться.
- */
-function deviceFlag(key: string, fallback: boolean) {
-  const listeners = new Set<() => void>();
-  const read = (): boolean => {
-    try {
-      const v = localStorage.getItem(key);
-      return v === null ? fallback : v !== "off";
-    } catch {
-      return fallback;
-    }
-  };
-  const write = (on: boolean) => {
-    try {
-      localStorage.setItem(key, on ? "on" : "off");
-    } catch {
-      // див. вище
-    }
-    listeners.forEach((fn) => fn());
-  };
-  const subscribe = (fn: () => void) => {
-    listeners.add(fn);
-    return () => void listeners.delete(fn);
-  };
-  return { read, write, subscribe };
 }
 
 /** Такт відліку перед рухом (`SCROLL-7`, `SCROLL-37`): типово ввімкнений. */

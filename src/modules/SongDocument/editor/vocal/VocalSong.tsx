@@ -9,15 +9,17 @@
  *   1  Am          F                              ← такти пісні підряд (`VocalBar`)
  *      ▐Ти▌  ▐свя▌▐тий▔▔▔▌
  *   2  C   …
- *   [клавіатура: слово, крок, піаніно, ↻ ▶]       ← лише в правці (`VocalKeypad`)
+ *   [клавіатура: слово, крок, піаніно, ↻ ⏱ ▶]     ← лише в правці (`VocalKeypad`)
  *
- * У читанні — як у табів: зверху сама пісня, ↻ ▶ — плитками екрана. ▶ грає
- * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора.
+ * У читанні — як у табів: зверху сама пісня, ↻ ⏱ ▶ — плитками екрана. ▶ грає
+ * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора; ⏱ —
+ * чи відлічувати перед тим такт.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
+import { deviceFlag } from "#utils/deviceFlag";
 import {
   hasSungTime,
   layout,
@@ -63,6 +65,8 @@ import { VocalKeypad } from "./VocalKeypad";
 import { VocalWord } from "./VocalWord";
 
 const NOTHING_HIDDEN = () => [];
+/** Такт відліку перед ▶ (`PLAY-69`): окремо від автоскролу — там відлік чує весь гурт. */
+const countIn = deviceFlag("vocal-count-in", true);
 
 export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) {
   const canEdit = useCanEditContent();
@@ -182,6 +186,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       what="вокал"
       selectionKey=""
       hidden={NOTHING_HIDDEN}
+      countIn={countIn}
       scroller={scroller}
     />
   );

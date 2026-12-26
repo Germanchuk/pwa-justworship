@@ -8,9 +8,10 @@
  * перечитується на кожному колі. Темп і сховані доріжки теж читаються
  * порядково: зміна діє з наступного рядка.
  *
- * Перед стартом — відлік в один такт; перший ▶ ще й чекає семпли гітари й
- * кахона (`loadSamples`), без них таби й кахон мовчать. Програвання глушить мій локальний дрон
- * (у навушниках був би другий клік); хоста звуку не чіпає.
+ * Перед стартом — відлік в один такт, якщо його не вимкнули (`countIn`); перший
+ * ▶ ще й чекає семпли гітари й кахона (`loadSamples`), без них таби й кахон
+ * мовчать. Програвання глушить мій локальний дрон (у навушниках був би другий
+ * клік); хоста звуку не чіпає.
  *
  * Редактор для Акіма грає не рядками, а **послідовністю** проміжків (тактів,
  * `Sequence`): по черзі, раз чи по колу; що грати далі, міняє `setSequence` —
@@ -45,6 +46,8 @@ type Start = {
   sequence?: Sequence;
   /** Що звучить у рядку пісні (читається порядково); без нього — видимі доріжки (`linePlan`). */
   plan?: (line: number) => LinePlan | null;
+  /** Такт відліку перед стартом; `false` — грати одразу. */
+  countIn?: boolean;
 };
 
 /** Скільки секунд наперед планувати. */
@@ -101,9 +104,10 @@ class LanePlayer {
     const { timeSignature } = readMeta(start.song.doc);
     const spt = this.spt(start);
     const unitTicks = TICKS / (Number(timeSignature.split("/")[1]) || 4);
-    const beats = Math.max(1, Math.round(barTicks(timeSignature) / unitTicks));
-    const t0 = ctx.currentTime + 0.12;
+    const beats = start.countIn === false ? 0 : Math.max(1, Math.round(barTicks(timeSignature) / unitTicks));
     const kit = createKit(samples);
+    // Після інструментів: на слабкому телефоні їх збирають понад 100 мс, і без відліку перші ноти спізнились би.
+    const t0 = ctx.currentTime + 0.12;
     for (let i = 0; i < beats; i++) kit.click(t0 + i * unitTicks * spt);
     const countEnd = t0 + beats * unitTicks * spt;
     const seq = start.sequence?.spans.length ? start.sequence : null;
@@ -121,7 +125,7 @@ class LanePlayer {
       beats,
     };
     this.loopSpan = this.repeat && !seq ? (start.loop ?? { ...start.from, from: 0 }) : null;
-    this.setState("count");
+    this.setState(beats ? "count" : "playing");
     this.schedule();
   };
 
@@ -193,7 +197,7 @@ class LanePlayer {
   /** Скільки долей відліку лишилось (4, 3, 2, 1); `null` — відліку немає. */
   countLeft = (): number | null => {
     const s = this.session;
-    if (!s) return null;
+    if (!s?.beats) return null;
     const left = s.countEnd - Tone.getContext().currentTime;
     return left > 0 ? Math.min(s.beats, Math.ceil(left / s.beat)) : null;
   };
