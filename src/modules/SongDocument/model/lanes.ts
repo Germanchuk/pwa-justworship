@@ -16,7 +16,6 @@
 import * as Y from "yjs";
 import type { Line, Song } from "./song";
 import { gridOf, staleCajon, staleGrid, upgradeCajon, upgradeGrid } from "./cells";
-import { divideWords } from "./sung";
 import { newVocalSteps, vocalStepsOf } from "./vocal";
 
 /** `text` — додана текстова доріжка (вигуки, бек-вокал): правиться як акорди, текстом у Slate. */
@@ -152,8 +151,7 @@ const newId = () => `l-${Math.random().toString(36).slice(2, 8)}`;
 
 /**
  * Додати доріжку виду `kind` — одразу над акордами (де б вони не стояли), з
- * порожнім слотом у кожному рядку; новий голос бере розспіви першого, а перший
- * ділить слова пісні на склади (`SONG-190`). Назва за
+ * порожнім слотом у кожному рядку; новий голос бере розспіви першого. Назва за
  * замовчуванням — вид з номером («Таби 2»). Повертає id. Викликати в транзакції.
  */
 export function addLane(song: Song, kind: AddedKind, lines: readonly Line[], name?: string): string {
@@ -169,7 +167,6 @@ export function addLane(song: Song, kind: AddedKind, lines: readonly Line[], nam
   if (kind === "vocal") {
     const first = added.find((l) => l.kind === "vocal" && !l.removed);
     rec.set("steps", newVocalSteps(first ? vocalStepsOf(song.doc, first.id) : null));
-    if (!first) divideWords(song);
   }
   lanesMap(song.doc).set(id, rec);
   if (hasSlot(kind)) lines.forEach((line) => line.set(id, newSlot(kind)));

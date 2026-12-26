@@ -3,17 +3,18 @@ import { Editor, Transforms } from "slate";
 import * as Y from "yjs";
 import {
   deleteRange,
-  divideWords,
   insertText,
   layout,
   markLine,
   mergeLine,
   redo,
+  replaceIn,
   songOf,
   splitLine,
   sungLines,
   textLines,
   toggleBorder,
+  turnAt,
   undo,
   undoable,
   type Song,
@@ -46,23 +47,33 @@ function sheet(words: string) {
   return { ...net, show, cut, texts, reload };
 }
 
-describe("поділ слова (SONG-181, SONG-191)", () => {
-  it("слово — один склад, поки не поділили; текст пісні не змінюється ніколи", () => {
+describe("поділ слова (SONG-181, SONG-190, SONG-191)", () => {
+  it("слова поділені самі; поділ правлять, а текст пісні не змінюється ніколи", () => {
     const s = sheet("Небеса моря");
-    expect(s.show()).toBe("Небеса1 | моря2");
-    s.cut(2);
+    expect(s.show()).toBe("Не1 бе2 са3 | мо4 ря5");
     s.cut(4);
-    expect(s.show()).toBe("Не1 бе3 са4 | моря2");
+    s.cut(9);
+    expect(s.show()).toBe("Не1 беса2 | моря4");
     expect(s.show(s.B)).toBe(s.show());
     expect(s.show(s.reload(s.B))).toBe(s.show());
     expect(s.texts()).toEqual(["Небеса моря"]);
     undo(s.A);
-    expect(s.show()).toBe("Не1 беса3 | моря2");
+    expect(s.show()).toBe("Не1 беса2 | мо4 ря5");
+  });
+
+  it("прочитати поділ — не правка: документ не міняється, дописане слово ділиться одразу", () => {
+    const s = sheet("Небеса");
+    const before = Y.encodeStateAsUpdate(s.A.doc);
+    expect(s.show()).toBe("Не1 бе2 са3");
+    expect(Y.encodeStateAsUpdate(s.A.doc)).toEqual(before);
+    change(s.B, () => void insertText(s.B, { line: 0, offset: 6 }, " моря"));
+    expect(s.show()).toBe("Не1 бе2 са3 | мо4 ря5");
+    expect(s.show(s.B)).toBe(s.show());
   });
 
   it("об'єднали — номер першого; поділили знову — номер другого повернувся", () => {
     const s = sheet("Небеса");
-    s.cut(2);
+    s.cut(4);
     expect(s.show()).toBe("Не1 беса2");
     s.cut(2);
     expect(s.show()).toBe("Небеса1");
@@ -72,7 +83,7 @@ describe("поділ слова (SONG-181, SONG-191)", () => {
 
   it("межу перенесли через приголосну, хоч би що зробили першим, — номери на своїх голосних", () => {
     const s = sheet("Небеса");
-    s.cut(2);
+    s.cut(4);
     expect(s.show()).toBe("Не1 беса2");
     s.cut(3);
     expect(s.show()).toBe("Не1 б3 еса2");
@@ -86,8 +97,8 @@ describe("поділ слова (SONG-181, SONG-191)", () => {
   it("двоє, що позначили чи поділили одночасно, дають ті самі номери", () => {
     const s = sheet("Небеса");
     s.unlink();
-    s.cut(2);
-    s.cut(2, s.B);
+    s.cut(4);
+    s.cut(4, s.B);
     s.link();
     expect(s.show()).toBe("Не1 беса2");
     expect(s.show(s.B)).toBe(s.show());
@@ -98,8 +109,8 @@ describe("поділ слова (SONG-181, SONG-191)", () => {
       const [l] = sungLines(sheet(words).A);
       return l.steps.map((x) => l.words.slice(x.from, x.to));
     };
-    expect(steps("з темряви й світла")).toEqual(["з темряви", "й світла"]);
-    expect(steps("прийшов в")).toEqual(["прийшов в"]);
+    expect(steps("з темряви й світла")).toEqual(["з тем", "ря", "ви", "й світ", "ла"]);
+    expect(steps("прийшов в")).toEqual(["прий", "шов в"]);
     expect(steps("в")).toEqual([]);
   });
 });
@@ -108,8 +119,7 @@ describe("правка тексту зі складами (SONG-187)", () => {
   /** «Не|бе|са моря», усе позначено. */
   const divided = () => {
     const s = sheet("Небеса моря");
-    s.cut(2);
-    s.cut(4);
+    s.cut(9);
     change(s.A, () => markLine(s.A, 0));
     expect(s.show()).toBe("Не1 бе2 са3 | моря4");
     return s;
@@ -130,11 +140,11 @@ describe("правка тексту зі складами (SONG-187)", () => {
     type(s, 7, "та");
     expect(s.show()).toBe("Не1 бе2 са3 | та5 | моря4");
     const paste = sheet("Небо");
-    paste.cut(2);
+    change(paste.A, () => markLine(paste.A, 0));
     expect(paste.show()).toBe("Не1 бо2");
     change(paste.A, () => void insertText(paste.A, { line: 0, offset: 4 }, " твоє"));
     change(paste.A, () => void deleteRange(paste.A, { line: 0, offset: 0 }, { line: 0, offset: 5 }));
-    expect(paste.show()).toBe("твоє3");
+    expect(paste.show()).toBe("тво3 є4");
   });
 
   it("пробіл чи Enter посеред складу — номер у половини з голосною; склеїли — як було", () => {
@@ -151,14 +161,14 @@ describe("правка тексту зі складами (SONG-187)", () => {
 
   it("Enter у кінці слова й новий рядок — слово там своє", () => {
     const s = sheet("Небо");
-    s.cut(2);
+    change(s.A, () => markLine(s.A, 0));
     change(s.A, () => {
       splitLine(s.A, { line: 0, offset: 4 });
       insertText(s.A, { line: 1, offset: 0 }, "Боже");
     });
-    expect(s.show()).toBe("Не1 бо2 ¶ Боже3");
+    expect(s.show()).toBe("Не1 бо2 ¶ Бо3 же4");
     change(s.A, () => void deleteRange(s.A, { line: 0, offset: 0 }, { line: 0, offset: 4 }));
-    expect(s.show()).toBe(" ¶ Боже3");
+    expect(s.show()).toBe(" ¶ Бо3 же4");
   });
 
   it("стертий склад скасування повертає з тим самим номером — і в учасника після перезавантаження", () => {
@@ -178,7 +188,7 @@ describe("правка тексту зі складами (SONG-187)", () => {
 
   it("друк в Аркуші — ті самі правила, видиме дерево — лише текст", () => {
     const { net, A } = setup([{ words: "Небо" }], WORDS, WORDS);
-    undoable(net.A, () => void toggleBorder(net.A, 0, 2));
+    undoable(net.A, () => markLine(net.A, 0));
     const parts = () => sungLines(net.A)[0].list.map((w) => w.syllables.map((x) => sungLines(net.A)[0].words.slice(x.from, x.to)));
     expect(A.view.children).toEqual([{ type: "line", children: [{ text: "Небо" }] }]);
     Transforms.select(A.view, { path: [0, 0], offset: 4 });
@@ -188,28 +198,52 @@ describe("правка тексту зі складами (SONG-187)", () => {
   });
 });
 
-describe("поділ усіх слів на склади (SONG-190)", () => {
-  it("ділить усю пісню за один крок скасування; тексту, акордів і структурних приміток не чіпає", () => {
-    const net = makePair([{ words: "/Приспів" }, { chords: "| Am | F |", words: "Небеса  Ім___ʼя" }, { words: "Слава Богу" }]);
-    const texts = () => textLines(net.A).map((l) => l.text);
-    const parts = () => sungLines(net.B).map((l) => l.steps.map((x) => textOf(l, x)).join(" "));
-    const was = texts();
-    undoable(net.A, () => divideWords(net.A));
-    expect(parts()).toEqual(["", "Не бе са Ім ʼя", "Сла ва Бо гу"]);
-    expect(texts()).toEqual(was);
-    undo(net.A);
-    expect(parts()).toEqual(["", "Небеса Імʼя", "Слава Богу"]);
+describe("акорд посеред слова (SONG-194)", () => {
+  /** Склади рядка через `|` і рядок акордів, який можна переписати. */
+  const over = (chords: string, words: string) => {
+    const net = makePair([{ chords, words }]);
+    const parts = (song: Song = net.A) => sungLines(song)[0].list.map((w) => w.syllables.map((s) => textOf(sungLines(song)[0], s)).join("|")).join(" ");
+    const chord = (text: string) => undoable(net.A, () => replaceIn(net.A, 0, text));
+    return { ...net, parts, chord };
+  };
+
+  it("межа — між літерою перед акордом і літерою під його першим символом", () => {
+    expect(over("|Gm  F|", " Є І_м'я").parts()).toBe("Є І|м'я");
+    expect(over("|Gm  G|", "Осанна").parts()).toBe("О|санн|а");
+    // Голосної з одного боку немає — ділить так само.
+    expect(over("|C G|", "Спас").parts()).toBe("Спа|с");
+    expect(over("|C  D |", "Христос").parts()).toBe("Хрис|тос");
+    // Кілька акордів в одному слові — кожен під собою.
+    expect(over("|C D E |", "Небеса").parts()).toBe("Неб|ес|а");
   });
 
-  it("поділеного руками й лишеного цілим не чіпає, а слово, що лише має ноту, ділить", () => {
-    const s = sheet("Небеса моря земля");
-    s.cut(4);
-    s.cut(9);
-    s.cut(9); // людина об'єднала «моря»
-    undoable(s.A, () => markLine(s.A, 0));
-    undoable(s.A, () => divideWords(s.A));
-    expect(s.show()).toBe("Небе1 са2 | моря3 | зем4 ля5");
-    s.cut(9);
-    expect(s.show()).toBe("Небе1 са2 | мо3 ря6 | зем4 ля5");
+  it("перший акорд рядка, акорди без тактів і крапки не ділять", () => {
+    expect(over("  |C . . |", "Небеса").parts()).toBe("Не|бе|са");
+    expect(over("C  G", "Небеса").parts()).toBe("Не|бе|са");
+  });
+
+  it("акорд пересунули — межа за ним; пішов — слово ділиться, як до нього", () => {
+    const s = over("|C  G |", "Небеса");
+    change(s.A, () => markLine(s.A, 0));
+    const keys = () => sungLines(s.A)[0].steps.map((x) => x.key);
+    const before = keys();
+    expect(s.parts()).toBe("Не|бе|са");
+    s.chord("|C G |");
+    expect(s.parts()).toBe("Неб|е|са");
+    expect(keys()).toEqual(before);
+    s.chord("|C        G |");
+    expect(s.parts()).toBe("Не|бе|са");
+    expect(s.parts(s.B)).toBe(s.parts());
+  });
+
+  it("слово об'єднали руками — акорд його однаково ділить, а поставленої ним межі руками не прибрати", () => {
+    const s = over("|C  G |", "Небеса");
+    undoable(s.A, () => void toggleBorder(s.A, 0, 2));
+    expect(s.parts()).toBe("Небе|са");
+    const [word] = sungLines(s.A)[0].list;
+    expect(turnAt(word, 4)).toEqual({ at: 4, name: "G" });
+    expect(turnAt(word, 2)).toBeUndefined();
+    undoable(s.A, () => void toggleBorder(s.A, 0, 4));
+    expect(s.parts()).toBe("Небе|са");
   });
 });

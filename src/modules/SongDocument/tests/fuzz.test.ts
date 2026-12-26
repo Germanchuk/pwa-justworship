@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor, Node, Point, Transforms } from "slate";
 import { createLaneView, LaneDisplay, LaneView } from "../bridge/laneView";
-import { divideWords, moveSyllable, readMeta, resetSungTime, songBars, stretchSyllable, sungLines, sungTimeMap, sungTimes, textLines, toggleBorder, undoable, type Song } from "../model";
+import { markLine, moveSyllable, readMeta, resetSungTime, songBars, stretchSyllable, sungLines, sungTimeMap, sungTimes, textLines, toggleBorder, undoable, type Song } from "../model";
 import { ALL, CHORDS, doc, NONE, setup, shown, WORDS, deleteSelection } from "./testKit";
 
 const SONG = [
@@ -94,11 +94,12 @@ function act(h: LaneView, r: () => number, withUndo: boolean) {
   return "redo";
 }
 
-/** Поділити чи об'єднати склади випадкового слова, зрідка — поділити всю пісню (`model/sung.ts`). */
+/** Поділити чи об'єднати склади випадкового слова, зрідка — закріпити поділ рядка (`model/sung.ts`). */
 function divide(song: Song, r: () => number) {
   if (r() < 0.1) {
-    undoable(song, () => divideWords(song));
-    return "поділити на склади";
+    const ln = Math.floor(r() * sungLines(song).length);
+    undoable(song, () => markLine(song, ln));
+    return `закріпити ${ln}`;
   }
   const gaps = sungLines(song).flatMap((l, ln) => l.list.flatMap((w) => w.cells.slice(1).map((c) => ({ ln, at: c.at }))));
   if (!gaps.length) return "нічого";

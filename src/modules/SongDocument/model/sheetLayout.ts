@@ -35,19 +35,13 @@ export function chordSpans(chords: string, { ticks, knots, blocks }: LineBars): 
 }
 
 /** Котрий акорд звучить у тік. */
-const chordAtTick = (spans: readonly ChordSpan[], tick: number) => Math.min(spans.filter((s) => s.tick <= tick).length, spans.length - 1) - 1;
-/** Під котрим акордом стовпчик; що перед першим — під ним, що за краєм — під останнім. */
-const chordAtCol = (spans: readonly ChordSpan[], col: number) => Math.min(Math.max(spans.filter((s) => s.col <= col).length, 1), spans.length - 1) - 1;
-
+export const chordAtTick = (spans: readonly ChordSpan[], tick: number) => Math.min(spans.filter((s) => s.tick <= tick).length, spans.length - 1) - 1;
 /**
- * Чи стоїть склад під акордом, що звучить у тік `tick`: досить однієї літери,
- * тож виправлена описка перед ним нічого не міняє. За краєм акордів — під останнім.
+ * Під котрим акордом кожен склад рядка (`SONG-182`): під тим, що над його
+ * першою літерою. Що перед першим акордом — під ним, що за краєм — під останнім.
  */
-export function standsUnder(words: string, { from, to }: Syllable, spans: readonly ChordSpan[], tick: number): boolean {
-  const n = chordAtTick(spans, tick);
-  const end = from + words.slice(from, to).replace(/[\s_]+$/, "").length;
-  return (n === spans.length - 2 || from < spans[n + 1].col) && (n === 0 || end > spans[n].col);
-}
+export const chordsOver = (syllables: readonly Pick<Syllable, "first">[], spans: readonly ChordSpan[]) =>
+  syllables.map(({ first }) => Math.min(Math.max(spans.filter((s) => s.col <= first).length, 1), spans.length - 1) - 1);
 
 /** Правка пробілів: перед символом `at` прибрати `cut` символів і вставити `add`. */
 type SpaceEdit = { at: number; cut: number; add: string };
@@ -62,8 +56,12 @@ const resize = (at: number, was: number, now: number, char: string): SpaceEdit[]
  */
 export function layOut(chords: string, words: string, spans: readonly ChordSpan[], syllables: readonly Syllable[], times: readonly number[]) {
   const under = times.map((t) => chordAtTick(spans, t));
-  const now = syllables.map((s) => chordAtCol(spans, s.from));
+  const now = chordsOver(syllables, spans);
   const fresh = new Set(under.flatMap((n, i) => (n === now[i] ? [] : [n, now[i]])));
+  // Акорд став посеред складу (транспонували — назви інакші завширшки) і поділив би його.
+  spans.forEach(({ col }, n) => {
+    if (n && /[^\s|]/.test(chords[col] ?? " ") && syllables.some((s) => s.first < col && col <= s.last)) fresh.add(n - 1).add(n);
+  });
   const edits: { chords: SpaceEdit[]; words: SpaceEdit[] } = { chords: [], words: [] };
   if (!fresh.size) return edits;
 
@@ -94,8 +92,8 @@ export function layOut(chords: string, words: string, spans: readonly ChordSpan[
       const was = syllables[i].from - spans[n].col;
       // Рядок починається, де й починався: перший акорд стоїть за рискою, а слова — зазвичай ні.
       const at = !i && !n ? (fresh.has(n) && was > 0 ? end : syllables[0].from) : Math.max(end, fresh.has(n) ? (n ? col : 0) : col + was);
-      put(at);
       room = Math.max(room, at - col + 1);
+      put(at);
     }
     // Наступний акорд — не раніше, ніж скінчиться склад; починається з ним свій — і пробіл перед тим.
     const starts = under[i] === n + 1 && (fresh.has(n) || fresh.has(n + 1) || syllables[i].from === spans[n + 1].col);

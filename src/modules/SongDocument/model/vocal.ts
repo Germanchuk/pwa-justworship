@@ -14,8 +14,7 @@
 import * as Y from "yjs";
 import { memoOnDoc } from "./memo";
 import { songOf, type Song } from "./song";
-import { fillGaps, MIN_STEP, moveSyllable, nextGrid, spread, stretchSyllable, sungTimes, type SungStep } from "./sungTime";
-import { markLine } from "./sung";
+import { MIN_STEP, moveSyllable, nextGrid, pinSungTime, settle, spread, stretchSyllable, sungTimes, type SungStep } from "./sungTime";
 
 type Stored = { midi?: number; at?: number };
 export type VocalSteps = Y.Map<Stored>;
@@ -48,7 +47,7 @@ const readLines = memoOnDoc((steps: VocalSteps): VocalStep[][] => {
     line.flatMap((s): VocalStep[] => {
       const more = extras.get(s.key) ?? [];
       const length = s.to - s.from;
-      const starts = spread(fillGaps([0, ...more.map((x) => x.at)], length), length).map((at) => s.from + at);
+      const starts = spread(settle([0, ...more.map((x) => x.at)], 0, length), length).map((at) => s.from + at);
       return [s.key, ...more.map((x) => x.key)].map((key, k) => ({
         ...s,
         key,
@@ -72,7 +71,7 @@ function put(steps: VocalSteps, key: string, patch: Stored) {
 
 /** Дати складу ноту; `null` — забрати. */
 export function setVocalNote(steps: VocalSteps, { key, ln }: VocalStep, midi: number | null) {
-  if (midi !== null) markLine(songOf(steps.doc!), ln);
+  if (midi !== null) pinSungTime(songOf(steps.doc!), ln);
   put(steps, key, { midi: midi ?? undefined });
 }
 
@@ -114,7 +113,7 @@ export function splitVocalStep(steps: VocalSteps, step: VocalStep): string | nul
   if (half < MIN_STEP || to - from - half < MIN_STEP) return null;
   const number = (s?: VocalStep) => Number(s?.key.split("#")[1] ?? 0);
   const added = `${syllableOf(key)}#${(number(notes[i]) + (i + 1 < notes.length ? number(notes[i + 1]) : number(notes[i]) + 2)) / 2}`;
-  markLine(songOf(steps.doc!), step.ln);
+  pinSungTime(songOf(steps.doc!), step.ln);
   if (midi !== null) put(steps, added, { midi });
   placeExtras(steps, [...notes.slice(0, i + 1), { key: added, from: from + half }, ...notes.slice(i + 1)]);
   return added;
