@@ -5,11 +5,11 @@
  * замінений акорд — це нові символи, тож межі приміток рядка перераховуються
  * через правки й прив'язуються наново. Примітка крізь рядки (ADR-0022) —
  * лише та межа, що в цьому рядку. Ноти вокалу їдуть разом з акордами — у той
- * бік, куди ближче (`KEY-22`).
+ * бік, куди ближче (`KEY-22`), а склади лишаються під своїми акордами.
  */
 import { chordEdits, type ChordEdit } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
-import { metaMapOf, notesOf, shiftVocals, Song, textLines, type Line } from "../../model";
+import { holdSungTime, metaMapOf, notesOf, shiftVocals, Song, textLines, type Line } from "../../model";
 import { isTimeRange, rel, type NoteRecord, type TextNote } from "../../model/notes/marks";
 import { textEnds } from "../../model/notes/time";
 
@@ -36,6 +36,7 @@ export function keyShift(fromKey: string, toKey: string): number {
 export function transposeSong(song: Song, fromKey: string, toKey: string) {
   if (fromKey === toKey) return;
   song.doc.transact(() => {
+    const layAgain = holdSungTime(song);
     // Примітки до тексту з межами того, що вони зараз позначають, — до правок.
     const notes = textLines(song).flatMap((t) =>
       Array.from(notesOf(t.line, "words")?.values() ?? [], (note: NoteRecord) => ({ holder: t.line as Line, id: note.id, ends: isTimeRange(note) ? null : textEnds(song, note as TextNote) })),
@@ -65,6 +66,7 @@ export function transposeSong(song: Song, fromKey: string, toKey: string) {
         });
       }
     });
+    layAgain();
     shiftVocals(song, keyShift(fromKey, toKey));
     metaMapOf(song.doc).set("key", toKey);
   });

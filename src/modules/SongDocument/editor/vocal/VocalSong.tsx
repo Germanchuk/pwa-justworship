@@ -1,7 +1,8 @@
 /**
  * Редактор вокалу (`SONG-179`–`SONG-191`, прототип JUS-63): партія одного
- * голосу. Крок — склад слів, його час спершу з аркуша; людина ділить слова на
- * склади, дає складу ноту й, де треба, зсуває чи розтягує його.
+ * голосу. Крок — склад слів, його час — з Аркуша; людина ділить слова на
+ * склади, дає складу ноту й, де треба, зсуває чи розтягує його — в усіх голосах,
+ * а Аркуш розсувається слідом (ADR-0028).
  *
  *   [←] [Вокал · Оля ⌄]            [⋯] [📖|✏️]
  *   Приспів
@@ -20,12 +21,12 @@ import { Button } from "@/components/ui/button";
 import {
   canDivide,
   divideWords,
-  hasOwnTime,
+  hasSungTime,
   layout,
   moveVocalStep,
   readMeta,
   removeVocalExtra,
-  resetVocalTime,
+  resetSungTime,
   setVocalNote,
   songBars,
   splitVocalStep,
@@ -71,7 +72,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const scroller = useRef<HTMLDivElement>(null);
   const { timeSignature: ts, key } = readMeta(song.doc);
   const steps = lane && vocalStepsOf(song.doc, lane.id);
-  const lines = steps ? vocalLines(steps, ts) : [];
+  const lines = steps ? vocalLines(steps) : [];
   const flat = lines.flat();
 
   /** Вибраний склад — ключем кроку: чужі правки його не зсувають. */
@@ -94,27 +95,25 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     const next = step ? flat[at + dir] : flat[0];
     if (next) setCursor(next.key);
   };
-  /** Правка вибраного складу одним кроком undo: кроки його рядка, котрий він серед них і довжина рядка. */
-  const edit = (fn: (steps: VocalSteps, line: readonly VocalStep[], i: number, ticks: number) => void) => {
-    if (!steps || !step) return;
-    const line = lines[step.ln];
-    undoable(song, () => fn(steps, line, line.indexOf(step), times[step.ln].ticks));
+  /** Правка вибраного складу одним кроком undo. */
+  const edit = (fn: (steps: VocalSteps, step: VocalStep) => void) => {
+    if (steps && step) undoable(song, () => fn(steps, step));
   };
   /** Нота складу; під час програвання її й так чути. */
   const note = (midi: number) => {
     if (lanePlayer.getState() === "idle") soundNote(midi).catch((error) => console.warn("vocal note", error));
-    if (step) edit((s) => setVocalNote(s, step, midi));
+    edit((s, at) => setVocalNote(s, at, midi));
   };
   const erase = () => {
     if (!step) return;
     if (step.extra) {
       go(-1);
-      edit((s) => removeVocalExtra(s, step.key));
-    } else edit((s) => setVocalNote(s, step, null));
+      edit((s, at) => removeVocalExtra(s, at.key));
+    } else edit((s, at) => setVocalNote(s, at, null));
   };
   const split = () =>
-    edit((s, line, i) => {
-      const added = splitVocalStep(s, line, i);
+    edit((s, at) => {
+      const added = splitVocalStep(s, at);
       if (added) setCursor(added);
     });
   /** Межа складів у слові вибраного складу; об'єднали його з попереднім — вибрано спільний. */
@@ -122,9 +121,9 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     if (!steps || !step) return;
     let merged = "";
     undoable(song, () => (merged = toggleBorder(song, step.ln, letter)));
-    if (!vocalLines(steps, ts)[step.ln].some((s) => s.key === step.key)) setCursor(merged);
+    if (!vocalLines(steps)[step.ln].some((s) => s.key === step.key)) setCursor(merged);
   };
-  const move = (dir: 1 | -1) => edit((s, line, i, ticks) => moveVocalStep(s, line, i, ticks, grid, dir));
+  const move = (dir: 1 | -1) => edit((s, at) => moveVocalStep(s, at, grid, dir));
 
   // Клавіші на ПК: ← → склад, ↑ ↓ півтон, Shift+← → час; виглядів кілька — лише тому, якого торкались останнім.
   useEffect(() => {
@@ -230,9 +229,9 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           grid={grid}
           setGrid={setGrid}
           onMove={move}
-          onStretch={(dir) => edit((s, line, i, ticks) => stretchVocalStep(s, line, i, ticks, grid, dir))}
+          onStretch={(dir) => edit((s, at) => stretchVocalStep(s, at, grid, dir))}
           onSplit={split}
-          onReset={steps && step && hasOwnTime(steps, lines[step.ln]) ? () => edit((s, line) => resetVocalTime(s, line)) : null}
+          onReset={step && hasSungTime(song, step.ln) ? () => edit((_, { ln }) => resetSungTime(song, ln)) : null}
           onNote={(midi) => {
             note(midi);
             if (step) go(1);

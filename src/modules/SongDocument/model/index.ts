@@ -4,6 +4,7 @@ export * from "./lanes";
 export * from "./cells";
 export * from "./staff";
 export * from "./sung";
+export * from "./sungTime";
 export * from "./vocal";
 export * from "./bars";
 export * from "./read";

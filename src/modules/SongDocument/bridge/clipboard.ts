@@ -19,8 +19,7 @@ export function selectedText(view: Editor, noPads = false): string | null {
     if (!piece) return "";
     const [start, end] = Range.edges(piece);
     const line = Node.string(Node.get(view, path));
-    const text = line.slice(start.offset, end.offset);
-    return noPads && textKind(line) === "words" ? withoutPads(text) : text;
+    return noPads && textKind(line) === "words" ? withoutPads(line, start.offset, end.offset) : line.slice(start.offset, end.offset);
   }).join("\n");
 }
 

@@ -5,13 +5,15 @@
  * з походженням `TYPING` (друк у Slate) чи `COMMAND` (усе інше, `undoable`).
  *
  * В історії — усе спільне: текст пісні з маркерами рядків (а на них клітинки
- * доріжок і примітки), доріжки (`lanes`), шапка (`meta`) і задуми (`plans`).
+ * доріжок і примітки), доріжки (`lanes`), час складів (`vocal`), шапка (`meta`)
+ * і задуми (`plans`).
  * Особистого (капо, сховані доріжки, масштаб, темп, порядок доріжок) — немає:
  * це вигляд, а не правка пісні.
  */
 import * as Y from "yjs";
 import { metaMapOf } from "./meta";
 import type { Song } from "./song";
+import { sungTimeMap } from "./sungTime";
 
 /** Походження правок цього учасника: друк у Slate (видиме вже його показало) і решта. */
 export const TYPING = Symbol("друк");
@@ -24,7 +26,7 @@ export function historyOf(song: Song): Y.UndoManager {
   let um = histories.get(song.doc);
   if (!um) {
     const { doc } = song;
-    um = new Y.UndoManager([song.text, doc.getMap("lanes"), metaMapOf(doc), doc.getMap("plans")], {
+    um = new Y.UndoManager([song.text, doc.getMap("lanes"), sungTimeMap(doc), metaMapOf(doc), doc.getMap("plans")], {
       trackedOrigins: new Set([TYPING, COMMAND]),
     });
     histories.set(doc, um);

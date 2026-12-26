@@ -2,14 +2,14 @@
  * Клавіатура редактора вокалу (`SONG-183`–`SONG-185`, `SONG-191`) — знизу, лише в правці.
  *
  *   Не ┃ бе ┃ са                                        ← вікно слова (`VocalWord`): поділ на склади
- *   [←] [→]  [−] [+]  [1/16]  [розспів] [з аркуша]      ← крок: коли й скільки
+ *   [←] [→]  [−] [+]  [1/16]  [розспів] [скинути час]   ← крок: коли й скільки
  *   ┌┬█┬█┬┬█┬█┬█┬┬█┬█┬┐                                 ← піаніно, гортається вбік
  *   ⌄  ↶  DEL  ←  →        ↻ ▶                          ← ▶ — під великим пальцем
  *
  * Крок рухають кнопками, а не пальцем по такту: 1/32 на телефоні — 10 px.
  */
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, FileText, Minus, MoveLeft, MoveRight, Plus, Spline, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Minus, MoveLeft, MoveRight, Plus, RotateCcw, Spline, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CURSOR } from "../staff/shared";
 import { ACTION, PAD_BG } from "../staff/StaffKeypad";
@@ -40,7 +40,7 @@ type Props = {
   onMove: (dir: 1 | -1) => void;
   onStretch: (dir: 1 | -1) => void;
   onSplit: () => void;
-  /** Рядок має свій час — його можна повернути до аркуша; `null` — і так з аркуша. */
+  /** Забути записаний час рядка: лишиться той, що видно в Аркуші; `null` — і так з Аркуша. */
   onReset: (() => void) | null;
   onNote: (midi: number) => void;
   /** `null` — стирати нічого. */
@@ -68,7 +68,7 @@ export function VocalKeypad(p: Props) {
             <Step label="довше" disabled={!p.picked} onClick={() => p.onStretch(1)} icon={<Plus className="size-5" />} />
             <Step label="крок" onClick={() => p.setGrid(next.ticks)} icon={<span className="text-base font-semibold">{GRIDS.find((g) => g.ticks === p.grid)?.name}</span>} />
             <Step label="розспів" disabled={!p.picked} onClick={p.onSplit} icon={<Spline className="size-5" />} />
-            <Step label="з аркуша" disabled={!p.onReset} onClick={() => p.onReset?.()} icon={<FileText className="size-5" />} />
+            <Step label="скинути час" disabled={!p.onReset} onClick={() => p.onReset?.()} icon={<RotateCcw className="size-5" />} />
           </div>
           <Piano midi={p.midi} before={p.before} chord={p.chord} flats={p.flats} onNote={p.onNote} />
         </>
@@ -104,7 +104,7 @@ function Step({ label, icon, disabled, onClick }: { label: string; icon: ReactNo
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex h-12 min-w-0 flex-1 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35"
+      className="flex h-12 min-w-0 flex-auto touch-manipulation flex-col items-center justify-center gap-0.5 rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35"
     >
       <span className="flex h-5 items-center">{icon}</span>
       <span className="w-full truncate text-center text-[10px] leading-3">{label}</span>

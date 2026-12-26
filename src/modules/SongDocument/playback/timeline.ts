@@ -90,7 +90,7 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
   const bars = songBars(song, timeSignature)[ln];
   if (!bars?.ticks) return null;
   const steps = vocalStepsOf(song.doc, lane);
-  const voice = (steps ? vocalLines(steps, timeSignature)[ln] : []).flatMap((s): Hit[] =>
+  const voice = (steps ? vocalLines(steps)[ln] : []).flatMap((s): Hit[] =>
     s.midi === null ? [] : [{ tick: s.from, lane, kind: "voice", midi: s.midi, length: s.to - s.from }],
   );
   const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: b.to - b.from }));

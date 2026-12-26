@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addLane,
   divideWords,
+  hasSungTime,
   layout,
   linesOf,
   mergeLine,
@@ -9,7 +10,8 @@ import {
   moveVocalStep,
   redo,
   removeVocalExtra,
-  resetVocalTime,
+  replaceIn,
+  resetSungTime,
   setVocalNote,
   shiftVocals,
   splitLine,
@@ -20,12 +22,15 @@ import {
   undo,
   undoable,
   untimedLines,
+  textLines,
   vocalLines,
   vocalStepsOf,
+  withoutPads,
   type LineInit,
   type Song,
 } from "../model";
 import { vocalBars } from "../editor/vocal/bars";
+import { transposeSong } from "../editor/header/transposeSong";
 import { vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
 
@@ -45,10 +50,15 @@ function vocal(seed = SEED) {
     divideWords(net.A);
   });
   const at = (song: Song) => vocalStepsOf(song.doc, id)!;
-  const lines = (song: Song = net.A) => vocalLines(at(song), TS);
+  const lines = (song: Song = net.A) => vocalLines(at(song));
   const show = (ln: number, song: Song = net.A) => lines(song)[ln].map((s) => `${s.text || "~"}@${s.from}-${s.to}${s.midi === null ? "" : `:${s.midi}`}`);
   const edit = (fn: (steps: ReturnType<typeof at>) => void) => undoable(net.A, () => fn(at(net.A)));
-  return { ...net, id, at, lines, show, edit };
+  /** Рядки тексту Аркуша; `sheet(tl, text)` — переписати рядок, як руками. */
+  const sheet = (tl?: number, text = "") => {
+    if (tl !== undefined) undoable(net.A, () => replaceIn(net.A, tl, text));
+    return textLines(net.A).map((t) => t.text);
+  };
+  return { ...net, id, at, lines, show, edit, sheet };
 }
 
 describe("вокал: час з аркуша (SONG-182)", () => {
@@ -89,9 +99,11 @@ describe("вокал: час з аркуша (SONG-182)", () => {
   });
 });
 
+type Vocal = ReturnType<typeof vocal>;
+const move = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => moveVocalStep(s, v.lines()[ln][i], grid, dir));
+const stretch = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => stretchVocalStep(s, v.lines()[ln][i], grid, dir));
+
 describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
-  const move = (v: ReturnType<typeof vocal>, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => moveVocalStep(s, v.lines()[ln], i, 768, grid, dir));
-  const stretch = (v: ReturnType<typeof vocal>, i: number, grid: number, dir: 1 | -1, ln = 0) => v.edit((s) => stretchVocalStep(s, v.lines()[ln], i, 768, grid, dir));
 
   it("«пізніше» рухає і склад, і рядок після нього; «раніше» — назад усе разом", () => {
     const v = vocal();
@@ -140,11 +152,13 @@ describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
     expect(v.show(0)).toEqual(["Не@0-48", "бе@48-96", "са@96-480"]);
   });
 
-  it("свій час рядка не йде за аркушем, повернутий — іде", () => {
+  it("«скинути час» лишає той, що видно в Аркуші", () => {
     const v = vocal();
-    v.edit((s) => moveVocalStep(s, v.lines()[0], 2, 768, 48, 1));
+    move(v, 2, 48, 1);
     expect(v.show(0)[2]).toBe("са@144-528");
-    v.edit((s) => resetVocalTime(s, v.lines()[0]));
+    expect(hasSungTime(v.A, 0)).toBe(true);
+    undoable(v.A, () => resetSungTime(v.A, 0));
+    expect(hasSungTime(v.A, 0)).toBe(false);
     expect(v.show(0)[2]).toBe("са@96-480");
   });
 
@@ -154,20 +168,36 @@ describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
     expect(v.show(0)[2]).toBe("са@96-432");
     stretch(v, 2, 48, 1);
     expect(v.show(0)[2]).toBe("са@96-480");
-    expect(v.at(v.A).get(v.lines()[0][2].key)?.len).toBeUndefined();
+    expect(v.A.doc.getMap<{ len?: number }>("vocal").get(v.lines()[0][2].key)?.len).toBeUndefined();
     for (let i = 0; i < 5; i++) stretch(v, 2, 96, 1);
     expect(v.show(0)[2]).toBe("са@96-768");
   });
 
   it("розспів — ще нота того самого складу, теж ділиться; прибрали — склад тягнеться, як був", () => {
     const v = vocal();
+    const split = () => v.edit((s) => void splitVocalStep(s, v.lines()[0][2]));
     v.edit((s) => setVocalNote(s, v.lines()[0][2], 60));
-    v.edit((s) => void splitVocalStep(s, v.lines()[0], 2));
-    expect(v.show(0).slice(2)).toEqual(["са@96-288:60", "~@288-672:60"]);
-    v.edit((s) => void splitVocalStep(s, v.lines()[0], 2));
-    expect(v.show(0).slice(2)).toEqual(["са@96-192:60", "~@192-288:60", "~@288-672:60"]);
+    split();
+    expect(v.show(0).slice(2)).toEqual(["са@96-288:60", "~@288-480:60"]);
+    split();
+    expect(v.show(0).slice(2)).toEqual(["са@96-192:60", "~@192-288:60", "~@288-480:60"]);
     v.lines()[0].filter((s) => s.extra).forEach((x) => v.edit((s) => removeVocalExtra(s, x.key)));
     expect(v.show(0)[2]).toBe("са@96-480:60");
+  });
+
+  it("розспів рухається лише в межах свого складу, а зі складом — весь", () => {
+    const v = vocal();
+    v.edit((s) => void splitVocalStep(s, v.lines()[0][2]));
+    move(v, 3, 96, 1);
+    expect(v.show(0).slice(2)).toEqual(["са@96-384", "~@384-480"]);
+    stretch(v, 2, 48, -1); // коротше перша нота — раніше починається друга
+    expect(v.show(0).slice(2)).toEqual(["са@96-336", "~@336-480"]);
+    for (let i = 0; i < 3; i++) move(v, 3, 96, 1);
+    expect(v.show(0).slice(2)).toEqual(["са@96-468", "~@468-480"]);
+    stretch(v, 3, 96, 1); // остання нота тягне кінець складу
+    expect(v.show(0).slice(2)).toEqual(["са@96-468", "~@468-576"]);
+    move(v, 2, 48, 1);
+    expect(v.show(0).slice(1)).toEqual(["бе@48-144", "са@144-516", "~@516-624"]);
   });
 });
 
@@ -255,19 +285,20 @@ describe("вокал: доріжка", () => {
     linesOf(v.A).forEach((line) => expect(line.has(v.id)).toBe(false));
   });
 
-  it("новий голос — з ритмом першого, без його нот; далі ритм у кожного свій (SONG-186)", () => {
+  it("час складів один на всі голоси, ноти й розспіви — у кожного свої (SONG-186)", () => {
     const v = vocal();
-    v.edit((s) => {
-      moveVocalStep(s, v.lines()[0], 2, 768, 48, 1);
-      setVocalNote(s, v.lines()[0][2], 60);
-    });
+    v.edit((s) => setVocalNote(s, v.lines()[0][2], 60));
+    v.edit((s) => void splitVocalStep(s, v.lines()[0][2]));
     let second = "";
     undoable(v.A, () => (second = addLane(v.A, "vocal", linesOf(v.A))));
-    const other = () => vocalLines(vocalStepsOf(v.A.doc, second)!, TS)[0][2];
-    expect(other()).toMatchObject({ from: 144, midi: null });
-    v.edit((s) => moveVocalStep(s, v.lines()[0], 2, 768, 48, 1));
-    expect(v.lines()[0][2].from).toBe(192);
-    expect(other().from).toBe(144);
+    const other = () => vocalLines(vocalStepsOf(v.A.doc, second)!)[0];
+    expect(other().map((s) => [s.from, s.midi])).toEqual([[0, null], [48, null], [96, null], [288, null]]);
+    move(v, 1, 48, 1);
+    expect(other().map((s) => s.from)).toEqual(v.lines()[0].map((s) => s.from));
+    undoable(v.A, () => removeVocalExtra(vocalStepsOf(v.A.doc, second)!, other()[3].key));
+    undoable(v.A, () => moveVocalStep(vocalStepsOf(v.A.doc, second)!, other()[2], 48, 1));
+    expect(other()).toHaveLength(3);
+    expect(v.show(0).slice(2)).toEqual(["са@192-384:60", "~@384-576:60"]);
   });
 });
 
@@ -300,7 +331,7 @@ describe("вокал: такти редактора (SONG-180)", () => {
   it("склад через риску — у двох тактах; назва частини — над її першим тактом", () => {
     const v = vocal([{ words: "/Куплет" }, { chords: "| Am | F |", words: "О" }]);
     const step = v.lines()[1][0];
-    v.edit((s) => stretchVocalStep(s, v.lines()[1], 0, 768, 192, 1));
+    stretch(v, 0, 192, 1, 1);
     const bars = vocalBars(v.A, v.lines(), TS, step.key).map((b) => b.view);
     expect(bars.map((b) => [b.label, b.section])).toEqual([["1", "Куплет"], ["2", null]]);
     expect(bars.map((b) => b.syllables.map(({ text, from, to, starts, picked }) => ({ text, from, to, starts, picked })))).toEqual([
@@ -315,5 +346,89 @@ describe("вокал: такти редактора (SONG-180)", () => {
     expect(bars).toHaveLength(1);
     expect(bars[0].view.chords).toEqual([{ name: "C", from: 0 }, { name: "G", from: 288 }]);
     expect(bars[0].view.syllables.map(({ text, from, to }) => [text, from, to])).toEqual([["Ти", 0, 192], ["Бог", 192, 384]]);
+  });
+});
+
+describe("Аркуш ↔ вокал — коло (SONG-18, SONG-192, ADR-0028)", () => {
+  const LONG: LineInit[] = [{ chords: "| G | G |", words: "Погляд здійми, бо вже йде наш Цар" }];
+  const at = (v: Vocal, text: string, ln = 0) => v.lines()[ln].findIndex((s) => s.text === text);
+
+  it("склад зсунули — акорди розсунулись над своїми складами, один крок скасування", () => {
+    const v = vocal(LONG);
+    move(v, at(v, "бо"), 48, 1);
+    expect(v.lines()[0][at(v, "бо")].from).toBe(384);
+    expect(v.sheet()).toEqual(["| G          | G              |", "Погляд здійми, бо вже йде наш Цар"]);
+    expect(textLines(v.B).map((t) => t.text)).toEqual(v.sheet());
+    expect(v.show(0, v.B)).toEqual(v.show(0));
+    undo(v.A);
+    expect(v.sheet()).toEqual([LONG[0].chords, LONG[0].words]);
+    expect(hasSungTime(v.A, 0)).toBe(false);
+  });
+
+  it("акорди над складом не влазять — слово розтягує `_`, між словами — пробіли", () => {
+    const v = vocal([{ chords: "| C D C  G/B |  Em |", words: "Співають Небеса" }, { chords: "| C . . G/B |", words: "Він - Цар" }]);
+    move(v, at(v, "са"), 96, 1);
+    expect(v.sheet().slice(0, 2)).toEqual(["| C D C  G/B | Em |", "Співають Небе__са"]);
+    move(v, at(v, "Цар", 1), 96, 1, 1);
+    expect(v.sheet().slice(2)).toEqual(["| C . . G/B |", "Він -   Цар"]);
+    move(v, at(v, "Цар", 1), 96, -1, 1);
+    expect(v.sheet()[3]).toBe("Він - Цар");
+  });
+
+  it("у межах свого акорду час міняється, а Аркуш стоїть; вирівняне руками теж", () => {
+    const text = ["D/F#|G  Am  G   D/F#|Em|Em..", "Од___не по__над у____се"];
+    const v = vocal([{ chords: ". . . " + text[0].slice(0, 0) + "|" }, { chords: "| C . . " }, { words: "а" }, { chords: text[0], words: text[1] }]);
+    const ln = v.lines().findIndex((l) => l.some((s) => s.text === "над"));
+    const before = v.sheet();
+    move(v, at(v, "над", ln), 24, 1, ln);
+    expect(v.lines()[ln][at(v, "над", ln)].from % 48).toBe(24);
+    expect(v.sheet()).toEqual(before);
+  });
+
+  it("літера, дописана в слові, точного часу не збиває; склад під іншим акордом бере час з Аркуша, повернули — знову точний", () => {
+    const v = vocal(LONG);
+    move(v, at(v, "вже"), 24, 1);
+    const exact = v.show(0);
+    const [chords, words] = v.sheet();
+    v.sheet(1, words.replace("Погляд", "Поглядд"));
+    expect(v.show(0).map((s) => s.split("@")[1])).toEqual(exact.map((s) => s.split("@")[1]));
+    // «здійми» — під другий акорд, руками.
+    v.sheet(1, words);
+    const wide = words.replace("здійми,", "здій" + "_".repeat(8) + "ми,");
+    v.sheet(1, wide);
+    expect(v.lines()[0][at(v, "ми")].from).toBeGreaterThanOrEqual(384);
+    v.sheet(1, words);
+    expect(v.show(0)).toEqual(exact);
+    expect(v.sheet()).toEqual([chords, words]);
+  });
+
+  it("акорд перенесли над інший склад — час іде за Аркушем", () => {
+    const v = vocal(LONG);
+    move(v, at(v, "бо"), 48, 1);
+    v.sheet(0, "| G              | G          |");
+    expect(v.lines()[0][at(v, "бо")].from).toBeLessThan(384);
+    expect(v.lines()[0][at(v, "йде")].from).toBeGreaterThan(384);
+  });
+
+  it("рядка без тактів не чіпає ніщо", () => {
+    const v = vocal([{ chords: "G      D", words: "Довільно  написані слова" }, ...LONG]);
+    move(v, 3, 48, 1, 1);
+    expect(v.sheet().slice(0, 2)).toEqual(["G      D", "Довільно  написані слова"]);
+    expect(v.lines()[0]).toEqual([]);
+  });
+
+  it("транспонували — склади під своїми акордами, час той самий", () => {
+    const v = vocal([{ chords: "| A . D . | E . A . | D |", words: "Ти мій Бог, Ти мій Цар, Ти мій Спас" }]);
+    move(v, 1, 48, 1);
+    const times = v.show(0);
+    undoable(v.A, () => transposeSong(v.A, "A", "Asharp"));
+    expect(v.sheet()[0]).toContain("Eb");
+    expect(v.show(0)).toEqual(times);
+  });
+
+  it("без акордів вирівнювання зайве — `_`, відступ і зайві пробіли (DISP-13)", () => {
+    expect(withoutPads("   Він -   Ца__рю")).toBe("Він - Царю");
+    expect(withoutPads("Він -   Царю", 3, 7)).toBe(" - ");
+    expect(withoutPads("Він мій")).toBe("Він мій");
   });
 });

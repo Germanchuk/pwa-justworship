@@ -39,10 +39,15 @@ export function textKind(text: string): TextKind {
   return /^[\s|.]*\.[\s|.]*$/.test(plain) || plain.split(/[\s|.]+/).some(isChord) ? "chords" : "words";
 }
 
-/** Символи вирівнювання `___` у словах — розтягують склад під акорд (`SONG-177`): проміжки `[від, до)`. */
-export const padsOf = (words: string): [number, number][] => Array.from(words.matchAll(/_+/g), (m) => [m.index, m.index + m[0].length]);
-/** Слова без символів вирівнювання — коли акордів не видно (`DISP-13`). */
-export const withoutPads = (words: string) => words.replace(/_+/g, "");
+/** Символи вирівнювання в словах — ставлять склад під акорд: `___` (`SONG-177`), відступ і пробіли, крім одного, між словами (`SONG-192`). Проміжки `[від, до)`. */
+export const padsOf = (words: string): [number, number][] =>
+  Array.from(words.matchAll(/_+|^ +| {2,}/g), (m) => [m.index + (m.index && m[0][0] === " " ? 1 : 0), m.index + m[0].length]);
+/** Слова `[from, to)` без символів вирівнювання — коли акордів не видно (`DISP-13`). */
+export function withoutPads(words: string, from = 0, to = words.length) {
+  let [out, at] = ["", from];
+  for (const [a, b] of padsOf(words)) if (b > at) [out, at] = [out + words.slice(at, Math.max(at, Math.min(a, to))), b];
+  return out + words.slice(at, Math.max(at, to));
+}
 
 /**
  * Рядки тексту по порядку: маркер, де він стоїть, текст і вид. Запам'ятовані

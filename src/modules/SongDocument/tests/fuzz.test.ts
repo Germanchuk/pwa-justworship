@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor, Node, Point, Transforms } from "slate";
 import { createLaneView, LaneDisplay, LaneView } from "../bridge/laneView";
-import { divideWords, sungLines, textLines, toggleBorder, undoable, type Song } from "../model";
+import { divideWords, moveSyllable, readMeta, resetSungTime, songBars, stretchSyllable, sungLines, sungTimeMap, sungTimes, textLines, toggleBorder, undoable, type Song } from "../model";
 import { ALL, CHORDS, doc, NONE, setup, shown, WORDS, deleteSelection } from "./testKit";
 
 const SONG = [
@@ -16,6 +16,15 @@ const SONG = [
   { words: "Твоє світло серед ночі", chords: "F    C      G     Am" },
   { words: "" },
   { words: "Алилуя", chords: "F G" },
+];
+/** Те саме з тактами: слова вужчі й ширші за акорди, такт крізь кінець рядка, рядок без тактів. */
+const TIMED = [
+  { words: "/Куплет" },
+  { words: "Ти свя__тий, Господь", chords: "| Am F | C . . G |" },
+  { words: "Твоє світло   серед ночі", chords: "F|C . G|Am . ." },
+  { words: "   Осанна", chords: ". G  |" },
+  { words: "Алилуя", chords: "F G" },
+  { words: "Твоя благодать навіки зі мною", chords: "| G | D/F# Em |" },
 ];
 const DISPLAYS = [ALL, ALL, WORDS, CHORDS, NONE];
 const TEXTS = ["а", "Ми ", "/", "Am ", "x", "  ", "/Міст"];
@@ -98,6 +107,38 @@ function divide(song: Song, r: () => number) {
   return `межа складу ${ln}:${at}`;
 }
 
+/** Зсунути, розтягнути випадковий склад чи скинути час рядка: записане одразу читається тим самим (`SONG-192`). */
+function retime(song: Song, r: () => number) {
+  const steps = sungTimes(song).flat();
+  if (!steps.length) return "нічого";
+  const { ln, key } = steps[Math.floor(r() * steps.length)];
+  const [grid, dir, roll] = [[96, 48, 24, 12][Math.floor(r() * 4)], r() < 0.6 ? 1 : -1, r()] as [number, 1 | -1, number];
+  if (roll < 0.1) {
+    undoable(song, () => resetSungTime(song, ln));
+    return `скинути час ${ln}`;
+  }
+  const name = `${roll < 0.75 ? "рух" : "довжина"} ${ln}:${key} ${grid * dir}`;
+  const before = JSON.stringify(sungTimes(song)[ln]);
+  undoable(song, () => (roll < 0.75 ? moveSyllable : stretchSyllable)(song, ln, key, grid, dir));
+  const line = sungTimes(song)[ln];
+  if (JSON.stringify(line) !== before) expect(line.map((s) => s.from), name).toEqual(line.map((s) => sungTimeMap(song.doc).get(s.key)?.t));
+  return name;
+}
+
+/** Час складів: за зростанням і в межах рядка, хоч би що сталося з текстом. */
+function timed(song: Song) {
+  const bars = songBars(song, readMeta(song.doc).timeSignature);
+  const lines = sungTimes(song);
+  lines.forEach((line, ln) =>
+    line.forEach((s, i) => {
+      expect(s.from).toBeGreaterThanOrEqual(line[i - 1]?.to ?? 0);
+      expect(s.to).toBeGreaterThan(s.from);
+      expect(s.to).toBeLessThanOrEqual(bars[ln].ticks);
+    }),
+  );
+  return lines;
+}
+
 /** Склади пісні з номерами — у тому ж вигляді в обох учасників; номер на пісню один. */
 function sung(song: Song) {
   const lines = sungLines(song).map((l) => l.steps.map((s) => `${s.key} ${l.words.slice(s.from, s.to)}`));
@@ -106,13 +147,13 @@ function sung(song: Song) {
   return lines;
 }
 
-function fuzz(seed: number, withUndo: boolean, syllables = false) {
+function fuzz(seed: number, withUndo: boolean, syllables = false, time = false) {
   const STEPS = 40;
   const known = withUndo && YJS_UNDO_BUG.has(seed);
   const r = rng(seed);
   const dA = DISPLAYS[Math.floor(r() * DISPLAYS.length)];
   const dB = DISPLAYS[Math.floor(r() * DISPLAYS.length)];
-  const { net, A, B } = setup(SONG, dA, dB);
+  const { net, A, B } = setup(time ? TIMED : SONG, dA, dB);
   const log: string[] = [];
   const check = (who: "A" | "B", h: LaneView, d: LaneDisplay) => {
     const fresh = createLaneView(net[who], d);
@@ -130,9 +171,13 @@ function fuzz(seed: number, withUndo: boolean, syllables = false) {
       log.push(net.online ? "мережа є" : "мережі немає");
     }
     const [who, h] = r() < 0.5 ? (["A", A] as const) : (["B", B] as const);
-    log.push(`${who}: ${syllables && r() < 0.3 ? divide(net[who], r) : act(h, r, withUndo)}`);
+    log.push(`${who}: ${syllables && r() < 0.3 ? (time && r() < 0.8 ? retime : divide)(net[who], r) : act(h, r, withUndo)}`);
     if (net.online && !known) expect(doc(net.A), `моделі розійшлися онлайн після:\n${log.join("\n")}`).toEqual(doc(net.B));
     if (net.online && syllables) expect(sung(net.A), `склади розійшлися після:\n${log.join("\n")}`).toEqual(sung(net.B));
+    if (time) {
+      const [a, b] = [timed(net.A), timed(net.B)];
+      if (net.online) expect(a, `час розійшовся після:\n${log.join("\n")}`).toEqual(b);
+    }
     check("A", A, dA);
     check("B", B, dB);
   }
@@ -161,4 +206,8 @@ describe("випадкові правки двох учасників (з undo/r
 
 describe("випадкові правки з поділом на склади", () => {
   for (let seed = 1; seed <= SEEDS / 2; seed++) it(`зерно ${seed}`, () => fuzz(seed, seed % 2 === 0, true));
+});
+
+describe("випадкові правки з часом складів", () => {
+  for (let seed = 1; seed <= SEEDS / 2; seed++) it(`зерно ${seed}`, () => fuzz(seed, seed % 2 === 0, true, true));
 });
