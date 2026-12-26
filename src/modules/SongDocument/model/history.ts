@@ -12,7 +12,6 @@
 import * as Y from "yjs";
 import { metaMapOf } from "./meta";
 import type { Song } from "./song";
-import { keepVocalLetters } from "./vocal";
 
 /** Походження правок цього учасника: друк у Slate (видиме вже його показало) і решта. */
 export const TYPING = Symbol("друк");
@@ -71,7 +70,6 @@ function safely(song: Song, step: (um: Y.UndoManager) => unknown) {
   const um = historyOf(song);
   try {
     step(um);
-    keepVocalLetters(song);
   } catch (error) {
     console.error("history: undo/redo впав усередині Yjs — історію скинуто", error);
     um.clear();

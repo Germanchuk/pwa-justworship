@@ -2,8 +2,9 @@
 import { textLine } from "./read";
 import { Pos, Song } from "./song";
 
+/** Вставлене з пробілом — уже інше слово, тож позначки складу (`sung.ts`) з місця, куди лягло, не бере; решта — бере. */
 export function insertIn(song: Song, at: Pos, text: string) {
-  song.text.insert(textLine(song, at.line).at + 1 + at.offset, text);
+  song.text.insert(textLine(song, at.line).at + 1 + at.offset, text, /\s/.test(text) ? {} : undefined);
 }
 
 export function eraseIn(song: Song, ln: number, from: number, to: number) {

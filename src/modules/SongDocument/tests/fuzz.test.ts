@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor, Node, Point, Transforms } from "slate";
 import { createLaneView, LaneDisplay, LaneView } from "../bridge/laneView";
-import { textLines } from "../model";
+import { divideWords, sungLines, textLines, toggleBorder, undoable, type Song } from "../model";
 import { ALL, CHORDS, doc, NONE, setup, shown, WORDS, deleteSelection } from "./testKit";
 
 const SONG = [
@@ -85,7 +85,28 @@ function act(h: LaneView, r: () => number, withUndo: boolean) {
   return "redo";
 }
 
-function fuzz(seed: number, withUndo: boolean) {
+/** Поділити чи об'єднати склади випадкового слова, зрідка — поділити всю пісню (`model/sung.ts`). */
+function divide(song: Song, r: () => number) {
+  if (r() < 0.1) {
+    undoable(song, () => divideWords(song));
+    return "поділити на склади";
+  }
+  const gaps = sungLines(song).flatMap((l, ln) => l.list.flatMap((w) => w.cells.slice(1).map((c) => ({ ln, at: c.at }))));
+  if (!gaps.length) return "нічого";
+  const { ln, at } = gaps[Math.floor(r() * gaps.length)];
+  undoable(song, () => void toggleBorder(song, ln, at));
+  return `межа складу ${ln}:${at}`;
+}
+
+/** Склади пісні з номерами — у тому ж вигляді в обох учасників; номер на пісню один. */
+function sung(song: Song) {
+  const lines = sungLines(song).map((l) => l.steps.map((s) => `${s.key} ${l.words.slice(s.from, s.to)}`));
+  const keys = sungLines(song).flatMap((l) => l.steps.map((s) => s.key));
+  expect(new Set(keys).size).toBe(keys.length);
+  return lines;
+}
+
+function fuzz(seed: number, withUndo: boolean, syllables = false) {
   const STEPS = 40;
   const known = withUndo && YJS_UNDO_BUG.has(seed);
   const r = rng(seed);
@@ -109,8 +130,9 @@ function fuzz(seed: number, withUndo: boolean) {
       log.push(net.online ? "мережа є" : "мережі немає");
     }
     const [who, h] = r() < 0.5 ? (["A", A] as const) : (["B", B] as const);
-    log.push(`${who}: ${act(h, r, withUndo)}`);
+    log.push(`${who}: ${syllables && r() < 0.3 ? divide(net[who], r) : act(h, r, withUndo)}`);
     if (net.online && !known) expect(doc(net.A), `моделі розійшлися онлайн після:\n${log.join("\n")}`).toEqual(doc(net.B));
+    if (net.online && syllables) expect(sung(net.A), `склади розійшлися після:\n${log.join("\n")}`).toEqual(sung(net.B));
     check("A", A, dA);
     check("B", B, dB);
   }
@@ -135,4 +157,8 @@ describe("випадкові правки двох учасників (без un
 
 describe("випадкові правки двох учасників (з undo/redo)", () => {
   for (let seed = 1; seed <= SEEDS; seed++) it(`зерно ${seed}`, () => fuzz(seed, true));
+});
+
+describe("випадкові правки з поділом на склади", () => {
+  for (let seed = 1; seed <= SEEDS / 2; seed++) it(`зерно ${seed}`, () => fuzz(seed, seed % 2 === 0, true));
 });

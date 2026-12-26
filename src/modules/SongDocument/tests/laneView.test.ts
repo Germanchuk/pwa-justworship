@@ -246,10 +246,8 @@ describe("копіювання й вставка — лише текст", () =>
     change(net.A, () => replaceIn(net.A, 2, "Ти свя___тий"));
     Transforms.select(A.view, Editor.range(A.view, []));
     expect(selectedText(A.view)).toContain("Ти свя___тий");
-    A.setDisplay(WORDS);
-    Transforms.select(A.view, Editor.range(A.view, []));
-    expect(A.copyText()).toContain("Ти святий");
-    expect(A.copyText()).not.toContain("_");
+    expect(selectedText(A.view, true)).toContain("Ти святий");
+    expect(selectedText(A.view, true)).not.toContain("_");
   });
 
   it("такти, порожній рядок, пара й акорди без слів — кожен рядок своїм видом", () => {

@@ -17,8 +17,6 @@ export type LaneDisplay = {
   readonly hidden?: readonly string[];
   /** Масштаб показу ударів — комірок у цілій ноті (`ZOOMS`, особисте, як капо). */
   readonly zoom?: number;
-  /** Поділ на склади видно весь (`SONG-189`) — лише у правці. */
-  readonly cuts?: boolean;
 };
 
 /** Чи видно рядок тексту за вибором людини. */

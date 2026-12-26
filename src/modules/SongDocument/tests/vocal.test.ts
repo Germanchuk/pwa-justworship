@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addLane,
+  divideWords,
   layout,
   linesOf,
   mergeLine,
@@ -8,13 +9,14 @@ import {
   moveVocalStep,
   redo,
   removeVocalExtra,
-  replaceIn,
   resetVocalTime,
   setVocalNote,
   shiftVocals,
   splitLine,
   splitVocalStep,
   stretchVocalStep,
+  sungLines,
+  toggleBorder,
   undo,
   undoable,
   untimedLines,
@@ -28,6 +30,7 @@ import { vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
 
 const TS = "4/4";
+/** `_` лише рівняє склади під акорди (`SONG-177`); ділить слова «Поділити на склади». */
 const SEED: LineInit[] = [
   { chords: "|  Am  . . . | F . . . |", words: "Не_бе_са" },
   { words: "без тактів" },
@@ -37,7 +40,10 @@ const SEED: LineInit[] = [
 function vocal(seed = SEED) {
   const net = makePair(seed);
   let id = "";
-  undoable(net.A, () => (id = addLane(net.A, "vocal", linesOf(net.A))));
+  undoable(net.A, () => {
+    id = addLane(net.A, "vocal", linesOf(net.A));
+    divideWords(net.A);
+  });
   const at = (song: Song) => vocalStepsOf(song.doc, id)!;
   const lines = (song: Song = net.A) => vocalLines(at(song), TS);
   const show = (ln: number, song: Song = net.A) => lines(song)[ln].map((s) => `${s.text || "~"}@${s.from}-${s.to}${s.midi === null ? "" : `:${s.midi}`}`);
@@ -155,7 +161,7 @@ describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
 
   it("розспів — ще нота того самого складу, теж ділиться; прибрали — склад тягнеться, як був", () => {
     const v = vocal();
-    v.edit((s) => setVocalNote(s, v.lines()[0][2].key, 60));
+    v.edit((s) => setVocalNote(s, v.lines()[0][2], 60));
     v.edit((s) => void splitVocalStep(s, v.lines()[0], 2));
     expect(v.show(0).slice(2)).toEqual(["са@96-288:60", "~@288-672:60"]);
     v.edit((s) => void splitVocalStep(s, v.lines()[0], 2));
@@ -168,7 +174,7 @@ describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
 describe("вокал: нота тримається за склад (SONG-187, ADR-0027)", () => {
   const noted = () => {
     const v = vocal();
-    v.edit((s) => v.lines()[0].forEach((x, i) => setVocalNote(s, x.key, 60 + i)));
+    v.edit((s) => v.lines()[0].forEach((x, i) => setVocalNote(s, x, 60 + i)));
     return v;
   };
   const notes = (v: ReturnType<typeof noted>, song: Song = v.A) => v.lines(song).flat().filter((s) => s.midi !== null).map((s) => `${s.text}:${s.midi}`);
@@ -180,17 +186,29 @@ describe("вокал: нота тримається за склад (SONG-187, A
     expect(notes(v, v.B)).toEqual(notes(v));
   });
 
-  it("слово поділили на склади — нота лишилась на першому, склеїли назад — на слові (SONG-181)", () => {
-    const v = vocal([{ chords: "| C |", words: "Небеса" }]);
-    v.edit((s) => setVocalNote(s, v.lines()[0][0].key, 60));
+  it("слово поділили на склади — нота лишилась на першому; об'єднали й поділили знову — у кожного своя (SONG-187)", () => {
+    const v = noted();
+    const cut = (at: number) => undoable(v.A, () => void toggleBorder(v.A, 0, at));
+    cut(3);
+    expect(notes(v)).toEqual(["Небе:60", "са:62"]);
+    cut(6);
     expect(notes(v)).toEqual(["Небеса:60"]);
-    change(v.A, () => replaceIn(v.A, 1, "Не_бе_са"));
-    expect(notes(v)).toEqual(["Не:60"]);
-    v.edit((s) => setVocalNote(s, v.lines()[0][2].key, 64));
-    change(v.A, () => replaceIn(v.A, 1, "Небеса"));
-    expect(notes(v)).toEqual(["Небеса:60"]);
-    change(v.A, () => replaceIn(v.A, 1, "Небе_са"));
-    expect(notes(v)).toEqual(["Небе:60", "са:64"]);
+    cut(4); // «Не_б|е_са» — нота «бе» на своїй голосній
+    expect(notes(v)).toEqual(["Неб:60", "еса:61"]);
+    [1, 2, 3].forEach(() => undo(v.A));
+    expect(notes(v)).toEqual(["Не:60", "бе:61", "са:62"]);
+  });
+
+  it("слову дали ноту — його склади закріплено, один крок скасування", () => {
+    const v = vocal([{ chords: "| C |", words: "Ти" }]);
+    const marked = () => (v.A.text.toDelta() as { attributes?: { syl?: string } }[]).some((d) => d.attributes?.syl);
+    expect(marked()).toBe(false);
+    v.edit((s) => setVocalNote(s, v.lines()[0][0], 60));
+    expect(marked()).toBe(true);
+    expect(sungLines(v.B)[0].steps[0].key).toBe(v.lines()[0][0].key);
+    undo(v.A);
+    expect(marked()).toBe(false);
+    expect(notes(v)).toEqual([]);
   });
 
   it("Enter і склеювання нот не гублять", () => {
@@ -212,13 +230,13 @@ describe("вокал: нота тримається за склад (SONG-187, A
     undo(v.A);
     expect(notes(v, v.B)).toEqual(["Не:60", "бе:61", "са:62"]);
     // Після повернення склад правиться далі тим самим записом.
-    v.edit((s) => setVocalNote(s, v.lines()[0][1].key, 70));
+    v.edit((s) => setVocalNote(s, v.lines()[0][1], 70));
     expect(notes(v)[1]).toBe("бе:70");
   });
 
   it("нова нота — один крок скасування", () => {
     const v = noted();
-    v.edit((s) => setVocalNote(s, v.lines()[0][0].key, 72));
+    v.edit((s) => setVocalNote(s, v.lines()[0][0], 72));
     undo(v.A);
     expect(notes(v)[0]).toBe("Не:60");
   });
@@ -241,7 +259,7 @@ describe("вокал: доріжка", () => {
     const v = vocal();
     v.edit((s) => {
       moveVocalStep(s, v.lines()[0], 2, 768, 48, 1);
-      setVocalNote(s, v.lines()[0][2].key, 60);
+      setVocalNote(s, v.lines()[0][2], 60);
     });
     let second = "";
     undoable(v.A, () => (second = addLane(v.A, "vocal", linesOf(v.A))));
@@ -257,8 +275,8 @@ describe("вокал: програвання (PLAY-68)", () => {
   it("ноти складів — голосом, акорди рядка — тихо; склад без ноти мовчить, `H` звучить як `B`", () => {
     const v = vocal([{ chords: "|  Am  . . . | H/D# . . . |", words: "Не_бе_са" }]);
     v.edit((s) => {
-      setVocalNote(s, v.lines()[0][0].key, 69);
-      setVocalNote(s, v.lines()[0][2].key, 71);
+      setVocalNote(s, v.lines()[0][0], 69);
+      setVocalNote(s, v.lines()[0][2], 71);
     });
     expect(vocalPlan(v.A, v.id, 0)).toEqual({
       length: 768,

@@ -1,18 +1,17 @@
 /**
- * Вокал (ADR-0027, JUS-63): доріжка, де крок — слово або його склад, поділений
- * `_` у словах (`pads.ts`). Слів вона не копіює: кроки виводяться з рядка
- * слів (`syllables.ts`), а в записі доріжки лежить лише те, що людина сказала
- * про крок:
+ * Вокал (ADR-0027, JUS-63): доріжка, де крок — склад слова (`sung.ts`). Слів
+ * вона не копіює: кроки виводяться з рядка слів, а в записі доріжки лежить
+ * лише те, що людина сказала про крок:
  *
- *   lanes[id].steps: Y.Map  «client:clock» літери → { t?, len?, midi? }
+ *   lanes[id].steps: Y.Map  номер складу → { t?, len?, midi? }
  *     t    — коли починається, тіки від початку рядка пісні;
  *     len  — скільки тягнеться; без нього — до наступного складу, але не довше цілої ноти;
  *     midi — нота; без неї склад не звучить.
- *   «client:clock#1» — розспів: ще одна нота того самого складу.
+ *   «номер#1» — розспів: ще одна нота того самого складу.
  *
- * Ключ — id Yjs самої літери, тож нота йде за своїм складом, хоч би що
- * дописали поруч, розрізали Enter чи склеїли; поділили слово — нота лишається
- * на першому складі; стерли голосну — нота зникла з нею, скасували стирання — повернулась (`keepVocalLetters`).
+ * Номер стоїть позначкою на літерах складу, тож нота йде за ним, хоч би що
+ * дописали поруч, розрізали Enter чи склеїли. Запис складу, якого вже немає
+ * (об'єднали з сусіднім, стерли), лишається й чекає, поки він повернеться.
  *
  * Час рядка, поки його в цій доріжці не правили, — з аркуша (`sheetTimes`) і
  * йде слідом за правками слів та акордів. Перша правка часу записує `t` усім
@@ -21,9 +20,9 @@
 import * as Y from "yjs";
 import { songBars, type LineBars } from "./bars";
 import { TICKS } from "./cells";
-import { layoutOf, lineKind } from "./read";
 import { songOf, type Song } from "./song";
-import { syllablesOf, syllableText, type Syllable } from "./syllables";
+import { markLine, sungLines, type Syllable } from "./sung";
+import { syllableText } from "./syllables";
 import { memoOnDoc } from "./memo";
 
 /** Найкоротший крок — 1/32. */
@@ -39,6 +38,9 @@ export type VocalSteps = Y.Map<Stored>;
 /** Крок: склад або його розспів (`extra`, без тексту). `from`–`to` — тіки рядка пісні `ln`. */
 export type VocalStep = { key: string; ln: number; from: number; to: number; text: string; extra: boolean; midi: number | null };
 
+/** Номер складу кроку: у розспіву — того, до якого він належить. */
+export const syllableOf = (key: string) => key.split("#")[0];
+
 /** Записане в доріжці `id`; `null` — доріжки немає чи вона не вокал. */
 export function vocalStepsOf(doc: Y.Doc, id: string): VocalSteps | null {
   const steps = doc.getMap<Y.Map<unknown>>("lanes").get(id)?.get("steps");
@@ -47,73 +49,10 @@ export function vocalStepsOf(doc: Y.Doc, id: string): VocalSteps | null {
 
 const allVocalSteps = (doc: Y.Doc): VocalSteps[] => [...doc.getMap("lanes").keys()].flatMap((id) => vocalStepsOf(doc, id) ?? []);
 
-/** Літера кроку — без номера розспіву. */
-const letterOf = (key: string) => key.split("#")[0];
-
-// ── Склади пісні ───────────────────────────────────────────────────────────
-
-type Sung = { words: string; syllables: (Syllable & { id: string })[] };
-
-/** Кроки рядків пісні з id їхніх літер, за номером рядка; структурні примітки не співаються. */
-const sungLines = memoOnDoc((text: Y.Text): Sung[] => {
-  const lines = layoutOf(text).map((l) => ({ at: l.at + 1, words: lineKind(l) === "segment" ? l.words : "" }));
-  const found = lines.map(({ words }) => syllablesOf(words));
-  const ids = charIds(text, lines.flatMap(({ at }, ln) => found[ln].map((s) => at + s.letter)));
-  let i = 0;
-  return lines.map(({ words }, ln) => ({ words, syllables: found[ln].map((s) => ({ ...s, id: ids[i++] })) }));
-});
-
-/** id літер на місцях `indexes` тексту (за зростанням) — одним проходом. */
-function charIds(text: Y.Text, indexes: readonly number[]): string[] {
-  const out: string[] = [];
-  let pos = 0;
-  for (let item = text._start; item && out.length < indexes.length; item = item.right) {
-    if (item.deleted || !item.countable) continue;
-    for (; out.length < indexes.length && indexes[out.length] < pos + item.length; ) out.push(`${item.id.client}:${item.id.clock + indexes[out.length] - pos}`);
-    pos += item.length;
-  }
-  return out;
-}
-
-/** Куди переїхали літери, які повернуло скасування: id із запису → теперішній. Спільне для всіх голосів. */
-const movedLetters = (doc: Y.Doc) => doc.getMap<string>("movedLetters");
-
-/**
- * Після undo чи redo: повернута літера має новий id, а з якого старого вона —
- * Yjs пам'ятає лише в себе й до перезавантаження (`redone`). Записати це в
- * документ, інакше нота складу зникла б у решти. Поза історією правок.
- */
-export function keepVocalLetters(song: Song) {
-  const { doc } = song;
-  const moved = movedLetters(doc);
-  const found = new Map<string, string>();
-  allVocalSteps(doc).forEach((steps) =>
-    steps.forEach((_, key) => {
-      const letter = letterOf(key);
-      const was = moved.get(letter) ?? letter;
-      const now = liveId(doc, was);
-      if (now && now !== was) found.set(letter, now);
-    }),
-  );
-  if (found.size) doc.transact(() => found.forEach((now, letter) => moved.set(letter, now)), "heal");
-}
-
-/** Літера, у яку перетворилась `id` після скасованих стирань; `null` — її немає. */
-function liveId(doc: Y.Doc, id: string): string | null {
-  let [client, clock] = id.split(":").map(Number);
-  while (Y.getState(doc.store, client) > clock) {
-    const item = Y.getItem(doc.store, Y.createID(client, clock)) as Y.Item | Y.GC;
-    if (!(item instanceof Y.Item)) return null;
-    if (!item.redone) return item.deleted ? null : `${client}:${clock}`;
-    [client, clock] = [item.redone.client, item.redone.clock + clock - item.id.clock];
-  }
-  return null;
-}
-
 /** Скільки рядків зі словами не мають тактів: часу в них немає, тож і в редакторі їх немає. */
 export function untimedLines(song: Song, timeSignature: string): number {
   const bars = songBars(song, timeSignature);
-  return sungLines(song.text).filter((l, ln) => l.syllables.length > 0 && !bars[ln].ticks).length;
+  return sungLines(song).filter((l, ln) => l.steps.length > 0 && !bars[ln].ticks).length;
 }
 
 // ── Час з аркуша ───────────────────────────────────────────────────────────
@@ -186,30 +125,20 @@ export const vocalLines = (steps: VocalSteps, timeSignature: string): VocalStep[
 const readLines = memoOnDoc((steps: VocalSteps, timeSignature: string): VocalStep[][] => {
   const song = songOf(steps.doc!);
   const bars = songBars(song, timeSignature);
-  const sung = sungLines(song.text);
-  const letters = new Set(sung.flatMap((l) => l.syllables.map((s) => s.id)));
-  // Записане — за літерою, на якій воно зараз: сам склад (0) і його розспіви за порядком.
-  const moved = movedLetters(song.doc);
-  const records = new Map<string, { n: number; key: string; at: Stored }[]>();
+  // Розспіви — за номером свого складу, по порядку.
+  const extras = new Map<string, { n: number; key: string; at: Stored }[]>();
   steps.forEach((at, key) => {
-    const [letter, n = "0"] = key.split("#");
-    const id = letters.has(letter) ? letter : moved.get(letter);
-    if (!id || !letters.has(id)) return;
-    if (!records.has(id)) records.set(id, []);
-    records.get(id)!.push({ n: Number(n), key, at });
+    const [syllable, n] = key.split("#");
+    if (n) extras.set(syllable, [...(extras.get(syllable) ?? []), { n: Number(n), key, at }].sort((a, b) => a.n - b.n));
   });
 
-  return sung.map(({ words, syllables }, ln) => {
+  return sungLines(song).map(({ words, steps: syllables }, ln) => {
     const { ticks } = bars[ln];
     if (!ticks || !syllables.length) return [];
-    const all = syllables.flatMap((s, i) => {
-      const own = (records.get(s.id) ?? []).sort((a, b) => a.n - b.n);
-      const base = own.find((r) => r.n === 0) ?? { key: s.id, at: {} as Stored };
-      return [
-        { key: base.key, at: base.at, text: syllableText(words, s), syllable: i },
-        ...own.filter((r) => r.n > 0).map((r) => ({ key: r.key, at: r.at, text: "", syllable: null })),
-      ];
-    });
+    const all = syllables.flatMap(({ key, from, to }, i) => [
+      { key, at: steps.get(key) ?? ({} as Stored), text: syllableText(words, from, to), syllable: i },
+      ...(extras.get(key) ?? []).map((r) => ({ key: r.key, at: r.at, text: "", syllable: null })),
+    ]);
     const own = all.some((s) => s.at.t !== undefined);
     const sheet = own ? [] : sheetTimes(words, bars[ln], syllables);
     const times = spread(fillGaps(all.map((s) => s.at.t ?? (own || s.syllable === null ? null : sheet[s.syllable])), ticks), ticks);
@@ -229,11 +158,16 @@ function put(steps: VocalSteps, key: string, patch: Stored) {
 }
 
 /** Дати складу ноту; `null` — забрати. */
-export const setVocalNote = (steps: VocalSteps, key: string, midi: number | null) => put(steps, key, { midi: midi ?? undefined });
+export function setVocalNote(steps: VocalSteps, { key, ln }: VocalStep, midi: number | null) {
+  if (midi !== null) markLine(songOf(steps.doc!), ln);
+  put(steps, key, { midi: midi ?? undefined });
+}
 
 /** Поставити кроки рядка на часи `times`. З першою правкою рядок бере час з аркуша собі: записують усі кроки. */
-const place = (steps: VocalSteps, line: readonly VocalStep[], times: readonly number[]) =>
+function place(steps: VocalSteps, line: readonly VocalStep[], times: readonly number[]) {
+  markLine(songOf(steps.doc!), line[0].ln);
   line.forEach(({ key }, j) => steps.get(key)?.t !== times[j] && put(steps, key, { t: times[j] }));
+}
 
 const timesOf = (line: readonly VocalStep[]) => line.map((s) => s.from);
 
@@ -296,9 +230,9 @@ export function splitVocalStep(steps: VocalSteps, line: readonly VocalStep[], i:
   const { key, from, to, midi } = line[i];
   const half = Math.round((to - from) / 2 / MIN_STEP) * MIN_STEP;
   if (half < MIN_STEP || to - from - half < MIN_STEP) return null;
-  const [letter, n = "0"] = key.split("#");
+  const [syllable, n = "0"] = key.split("#");
   const after = line[i + 1]?.extra ? Number(line[i + 1].key.split("#")[1]) : Number(n) + 2;
-  const added = `${letter}#${(Number(n) + after) / 2}`;
+  const added = `${syllable}#${(Number(n) + after) / 2}`;
   const { len } = steps.get(key) ?? {};
   place(steps, line, timesOf(line));
   put(steps, key, { len: undefined });

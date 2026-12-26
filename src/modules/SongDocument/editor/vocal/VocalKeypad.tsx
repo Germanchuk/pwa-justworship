@@ -1,6 +1,7 @@
 /**
- * Клавіатура редактора вокалу (`SONG-183`–`SONG-185`) — знизу, лише в правці.
+ * Клавіатура редактора вокалу (`SONG-183`–`SONG-185`, `SONG-191`) — знизу, лише в правці.
  *
+ *   Не ┃ бе ┃ са                                        ← вікно слова (`VocalWord`): поділ на склади
  *   [←] [→]  [−] [+]  [1/16]  [розспів] [з аркуша]      ← крок: коли й скільки
  *   ┌┬█┬█┬┬█┬█┬█┬┬█┬█┬┐                                 ← піаніно, гортається вбік
  *   ⌄  ↶  DEL  ←  →        ↻ ▶                          ← ▶ — під великим пальцем
@@ -47,6 +48,8 @@ type Props = {
   onLeft: () => void;
   onRight: () => void;
   onUndo: () => void;
+  /** Вікно слова. */
+  word: ReactNode;
   /** ↻ ▶. */
   play: ReactNode;
 };
@@ -57,6 +60,7 @@ export function VocalKeypad(p: Props) {
     <div className="shrink-0 border-t border-stone-300" style={{ background: PAD_BG, paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Клавіатура вокалу">
       {p.open && (
         <>
+          <div className="border-b border-stone-300/70">{p.word}</div>
           <div className="mx-auto flex max-w-xl gap-0.5 px-1 py-0.5">
             <Step label="раніше" disabled={!p.picked} onClick={() => p.onMove(-1)} icon={<MoveLeft className="size-5" />} />
             <Step label="пізніше" disabled={!p.picked} onClick={() => p.onMove(1)} icon={<MoveRight className="size-5" />} />

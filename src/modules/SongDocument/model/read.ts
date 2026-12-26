@@ -39,13 +39,18 @@ export function textKind(text: string): TextKind {
   return /^[\s|.]*\.[\s|.]*$/.test(plain) || plain.split(/[\s|.]+/).some(isChord) ? "chords" : "words";
 }
 
+/** Символи вирівнювання `___` у словах — розтягують склад під акорд (`SONG-177`): проміжки `[від, до)`. */
+export const padsOf = (words: string): [number, number][] => Array.from(words.matchAll(/_+/g), (m) => [m.index, m.index + m[0].length]);
+/** Слова без символів вирівнювання — коли акордів не видно (`DISP-13`). */
+export const withoutPads = (words: string) => words.replace(/_+/g, "");
+
 /**
  * Рядки тексту по порядку: маркер, де він стоїть, текст і вид. Запам'ятовані
  * на ревізію документа (`memo.ts`) і заморожені — не змінювати.
  */
 export const textLines = (song: Song): TextLine[] => textLinesOf(song.text);
 
-export const textLinesOf = memoOnDoc((text: Y.Text) => {
+const textLinesOf = memoOnDoc((text: Y.Text) => {
   const out: { line: Line; at: number; text: string; kind: TextKind }[] = [];
   let pos = 0;
   for (const { insert } of text.toDelta() as { insert: string | Line }[]) {

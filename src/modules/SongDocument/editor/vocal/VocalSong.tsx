@@ -1,14 +1,14 @@
 /**
- * Редактор вокалу (`SONG-179`–`SONG-187`, прототип JUS-63): партія одного
- * голосу. Крок — склад слів, його час спершу з аркуша; людина дає складу ноту
- * й, де треба, зсуває чи розтягує його.
+ * Редактор вокалу (`SONG-179`–`SONG-191`, прототип JUS-63): партія одного
+ * голосу. Крок — склад слів, його час спершу з аркуша; людина ділить слова на
+ * склади, дає складу ноту й, де треба, зсуває чи розтягує його.
  *
  *   [←] [Вокал · Оля ⌄]            [⋯] [📖|✏️]
  *   Приспів
  *   1  Am          F                              ← такти пісні підряд (`VocalBar`)
  *      ▐Ти▌  ▐свя▌▐тий▔▔▔▌
  *   2  C   …
- *   [клавіатура: крок, піаніно, ↻ ▶]              ← лише в правці (`VocalKeypad`)
+ *   [клавіатура: слово, крок, піаніно, ↻ ▶]       ← лише в правці (`VocalKeypad`)
  *
  * У читанні — як у табів: зверху сама пісня, ↻ ▶ — плитками екрана. ▶ грає
  * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора.
@@ -32,11 +32,14 @@ import {
   staffBarTicks,
   staffBeatTicks,
   stretchVocalStep,
+  syllableOf,
+  toggleBorder,
   undo,
   undoable,
   untimedLines,
   vocalLines,
   vocalStepsOf,
+  wordOfSyllable,
   type LaneDef,
   type Song,
   type VocalStep,
@@ -56,6 +59,7 @@ import { vocalBars } from "./bars";
 import { pitchWindow, usesFlats } from "./pitch";
 import { VocalBar } from "./VocalBar";
 import { VocalKeypad } from "./VocalKeypad";
+import { VocalWord } from "./VocalWord";
 
 const NOTHING_HIDDEN = () => [];
 
@@ -99,20 +103,27 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   /** Нота складу; під час програвання її й так чути. */
   const note = (midi: number) => {
     if (lanePlayer.getState() === "idle") soundNote(midi).catch((error) => console.warn("vocal note", error));
-    if (step) edit((s) => setVocalNote(s, step.key, midi));
+    if (step) edit((s) => setVocalNote(s, step, midi));
   };
   const erase = () => {
     if (!step) return;
     if (step.extra) {
       go(-1);
       edit((s) => removeVocalExtra(s, step.key));
-    } else edit((s) => setVocalNote(s, step.key, null));
+    } else edit((s) => setVocalNote(s, step, null));
   };
   const split = () =>
     edit((s, line, i) => {
       const added = splitVocalStep(s, line, i);
       if (added) setCursor(added);
     });
+  /** Межа складів у слові вибраного складу; об'єднали його з попереднім — вибрано спільний. */
+  const toggle = (letter: number) => {
+    if (!steps || !step) return;
+    let merged = "";
+    undoable(song, () => (merged = toggleBorder(song, step.ln, letter)));
+    if (!vocalLines(steps, ts)[step.ln].some((s) => s.key === step.key)) setCursor(merged);
+  };
   const move = (dir: 1 | -1) => edit((s, line, i, ticks) => moveVocalStep(s, line, i, ticks, grid, dir));
 
   // Клавіші на ПК: ← → склад, ↑ ↓ півтон, Shift+← → час; виглядів кілька — лише тому, якого торкались останнім.
@@ -185,7 +196,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
               <Button variant="outline" size="sm" onClick={() => undoable(song, () => divideWords(song))}>
                 Поділити на склади
               </Button>
-              <p className="text-xs text-stone-500">Поставить «_» у словах усієї пісні: Не_бе_са. Акорди лишаться над своїми словами.</p>
+              <p className="text-xs text-stone-500">Одразу всі слова пісні. Далі кожне можна поправити внизу, над кроком.</p>
             </div>
           )}
           {lane &&
@@ -230,6 +241,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           onLeft={() => go(-1)}
           onRight={() => go(1)}
           onUndo={() => undo(song)}
+          word={<VocalWord word={step && wordOfSyllable(song, step.ln, syllableOf(step.key))} picked={step ? syllableOf(step.key) : null} onToggle={toggle} />}
           play={play}
         />
       )}

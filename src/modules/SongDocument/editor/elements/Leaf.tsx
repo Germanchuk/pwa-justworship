@@ -4,9 +4,8 @@
  * будь-яке позначене — сірим якорем (`NOTE-15`); «/» структурної примітки —
  * приглушений; такти акордів, що займають час, — акцентним (`timed`,
  * `SONG-132`), такти з помилкою в правці — червоною хвилею (`barIssue`,
- * `SONG-36`); `_` у словах без акордів (`DISP-13`) і `_` між складами в читанні
- * разом із пробілом акордів над ним (`SONG-189`) — нульового розміру (`pad`); у
- * правці `_` між складами приглушений (`cut`).
+ * `SONG-36`); символ вирівнювання `___` без акордів — нульового розміру (`pad`,
+ * `DISP-13`).
  *
  * Капо в читанні (`KEY-20`): акорд, що транспонується, лишається текстом пісні,
  * лише нульового розміру (`capoHide`), а його нова назва (`capo`, на першому
@@ -42,7 +41,6 @@ export function Leaf({ attributes, children, leaf }: RenderLeafProps) {
   const capo = typeof props.capo === "string" ? props.capo : undefined;
   const style: React.CSSProperties = {};
   if (props.slash) style.opacity = 0.35;
-  if (props.cut) style.opacity = 0.5;
   if (props.timed) style.color = chordInk(true, !!props.transposed);
   if (colors.some(isStrike)) {
     style.textDecoration = "line-through";
