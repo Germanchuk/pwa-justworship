@@ -4,11 +4,12 @@
  * своїх тактах (`KEY-21`): позиція примітки прив'язана до символів, а
  * замінений акорд — це нові символи, тож межі приміток рядка перераховуються
  * через правки й прив'язуються наново. Примітка крізь рядки (ADR-0022) —
- * лише та межа, що в цьому рядку.
+ * лише та межа, що в цьому рядку. Ноти вокалу їдуть разом з акордами — у той
+ * бік, куди ближче (`KEY-22`).
  */
 import { chordEdits, type ChordEdit } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
-import { metaMapOf, notesOf, Song, textLines, type Line } from "../../model";
+import { metaMapOf, notesOf, shiftVocals, Song, textLines, type Line } from "../../model";
 import { isTimeRange, rel, type NoteRecord, type TextNote } from "../../model/notes/marks";
 import { textEnds } from "../../model/notes/time";
 
@@ -20,6 +21,16 @@ function shiftOffset(offset: number, edits: readonly ChordEdit[]) {
     else if (offset > e.start) out = e.start + Math.min(offset - e.start, e.text.length) + (out - offset);
   }
   return out;
+}
+
+const KEYS: readonly SongKeyValue[] = ["C", "Csharp", "D", "Dsharp", "E", "F", "Fsharp", "G", "Gsharp", "A", "Asharp", "B"];
+
+/** Півтонів від тональності до тональності найближчим шляхом; тритон — туди вгору, назад униз, щоб ноти вернулись на місце. */
+export function keyShift(fromKey: string, toKey: string): number {
+  const [from, to] = [fromKey, toKey].map((k) => KEYS.indexOf(k.replace("#", "sharp") as SongKeyValue));
+  if (from < 0 || to < 0) return 0;
+  const up = (to - from + 12) % 12;
+  return up > 6 || (up === 6 && to < from) ? up - 12 : up;
 }
 
 export function transposeSong(song: Song, fromKey: string, toKey: string) {
@@ -54,6 +65,7 @@ export function transposeSong(song: Song, fromKey: string, toKey: string) {
         });
       }
     });
+    shiftVocals(song, keyShift(fromKey, toKey));
     metaMapOf(song.doc).set("key", toKey);
   });
 }

@@ -9,7 +9,7 @@
 import { useCapoApplies } from "#modules/SingleSong/mode";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useBandMembers } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { CELL_KINDS, dynamicsLanes, readCapo, readHiddenLanes, readZoom, resolveNotes, Song, songLanes, type DynamicsLayer } from "../../model";
+import { dynamicsLanes, isTextKind, readCapo, readHiddenLanes, readZoom, resolveNotes, Song, songLanes, type DynamicsLayer } from "../../model";
 import { dynLaneId } from "./planGeometry";
 import { useStepPx } from "./stepSize";
 import { shownLanes } from "../../bridge/projection";
@@ -26,8 +26,9 @@ export function useStripView(song: Song) {
   const zoom = me ? readZoom(song.doc, me) : undefined;
   const stepPx = useStepPx();
   const hidden = me ? readHiddenLanes(song.doc, me) : [];
-  const cells = cellLanes(song);
-  const lanes = shownLanes(song, { words: !hidden.includes("words"), chords: !hidden.includes("chords"), hidden, zoom }).filter((id) => !cells.includes(id));
+  // У смузі — лише текст: клітинкові доріжки й вокал мають свої редактори.
+  const text = songLanes(song.doc).flatMap((l) => (isTextKind(l.kind) ? [l.id] : []));
+  const lanes = shownLanes(song, { words: !hidden.includes("words"), chords: !hidden.includes("chords"), hidden, zoom }).filter((id) => text.includes(id));
   const capo = me ? readCapo(song.doc, me) : { fret: 0, off: false };
   const notes = resolveNotes(song, viewers, (_, lane) => lanes.includes(lane));
   const dynamics = useDynamicsLanes(song, me).filter((layer) => !hidden.includes(dynLaneId(layer)));
@@ -39,6 +40,3 @@ export function useDynamicsLanes(song: Song, me: string | null): DynamicsLayer[]
   const members = useBandMembers().flatMap((m) => (m.username ? [m.username] : []));
   return dynamicsLanes(song, me, members);
 }
-
-/** Клітинкові доріжки пісні (таби, кахон, піаніно, прямокутники) — їх у смузі немає. */
-export const cellLanes = (song: Song) => songLanes(song.doc).flatMap((l) => ((CELL_KINDS as readonly string[]).includes(l.kind) ? [l.id] : []));

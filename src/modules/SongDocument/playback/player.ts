@@ -14,7 +14,8 @@
  *
  * Редактор для Акіма грає не рядками, а **послідовністю** проміжків (тактів,
  * `Sequence`): по черзі, раз чи по колу; що грати далі, міняє `setSequence` —
- * з кінця такту, що звучить.
+ * з кінця такту, що звучить. Редактор вокалу ще й сам каже, що звучить у
+ * рядку (`plan`): партію й акорди.
  *
  * Синглтон: звук один на пристрій, а кнопки й голка живуть у різних місцях.
  */
@@ -23,7 +24,7 @@ import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
 import { barTicks, readMeta, Song, TICKS } from "../model";
 import { createKit, loadSamples, type Kit } from "./instruments";
-import { linePlan, nextLine, Span, tickSeconds } from "./timeline";
+import { linePlan, nextLine, tickSeconds, type LinePlan, type Span } from "./timeline";
 
 export type PlayState = "idle" | "count" | "playing";
 /** Проміжки по черзі (такти редактора для Акіма); `cycle` — по колу, без нього — раз. */
@@ -42,6 +43,8 @@ type Start = {
   percent: () => number;
   /** Грати лише ці проміжки (`from` тоді — перший з них); повтор (↻) смуги їх не чіпає. */
   sequence?: Sequence;
+  /** Що звучить у рядку пісні (читається порядково); без нього — видимі доріжки (`linePlan`). */
+  plan?: (line: number) => LinePlan | null;
 };
 
 /** Скільки секунд наперед планувати. */
@@ -88,7 +91,8 @@ class LanePlayer {
     const generation = ++this.generation;
     const [, samples] = await Promise.all([
       Tone.start(),
-      loadSamples().catch((error) => (console.warn("lane playback: samples", error), null)),
+      // Семпли — гітара й кахон; свій план (вокал) їх не має, тож і не чекає.
+      start.plan ? null : loadSamples().catch((error) => (console.warn("lane playback: samples", error), null)),
     ]);
     if (generation !== this.generation) return;
     DronePlayer.getInstance().stop();
@@ -207,7 +211,7 @@ class LanePlayer {
     let skipped = 0;
     while (s.next && s.cursor < now + LOOKAHEAD) {
       const span = s.next;
-      const plan = linePlan(s.start.song, span.line, s.start.hidden());
+      const plan = s.start.plan ? s.start.plan(span.line) : linePlan(s.start.song, span.line, s.start.hidden());
       const to = plan ? Math.min(span.to, plan.length) : 0;
       if (!plan || to <= span.from) {
         // Рядок зник чи вкоротився під ногами — далі, а повтор без часу — кінець; послідовність, де часу немає ніде, — теж.
@@ -223,6 +227,7 @@ class LanePlayer {
         if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time, hit.length ? (to < plan.length ? Math.min(hit.length, to - hit.tick) : hit.length) * spt : 0);
         else if (hit.kind === "cajon") s.kit.cajon(hit.hit, time);
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
+        else if (hit.kind === "voice") s.kit.voice(hit.midi, time, Math.min(hit.length, this.runsTo(s, to) - hit.tick) * spt);
         else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);
       });
       const end = s.cursor + (to - span.from) * spt;
@@ -232,6 +237,14 @@ class LanePlayer {
       s.next = s.seq ? this.afterSeq(s) : (this.loopSpan ?? nextLine(s.start.song, span.line, s.start.hidden()));
     }
     if (!s.next && now >= s.cursor) this.stop(); // пісня скінчилась
+  }
+
+  /** Доки рядок звучить без розриву: проміжки послідовності (такти), що йдуть у ньому підряд, — склад тягнеться й через риску. */
+  private runsTo(s: { seq: Sequence | null; seqAt: number }, to: number): number {
+    const { spans } = s.seq ?? { spans: [] };
+    let end = to;
+    for (let i = s.seqAt + 1; spans[i]?.line === spans[s.seqAt]?.line && spans[i]?.from === end; i++) end = spans[i].to;
+    return end;
   }
 
   /** Наступний проміжок послідовності; скінчилась без кола — `null`. */

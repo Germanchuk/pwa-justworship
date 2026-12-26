@@ -35,7 +35,8 @@ const DURATIONS: { ticks: number; name: string }[] = [
   { ticks: QUINT, name: "1/16 квінтоль" },
 ];
 export const PAD_BG = "#e4e6f3";
-const ACTION = "flex h-11 flex-1 touch-manipulation items-center justify-center rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35";
+/** Кнопка нижнього ряду клавіатури. */
+export const ACTION = "flex h-11 flex-1 touch-manipulation items-center justify-center rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35";
 /** Рядок тривалостей з межею над ним. */
 const DURATIONS_PX = 45;
 

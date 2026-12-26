@@ -27,7 +27,7 @@
  */
 import * as Y from "yjs";
 import { writeRuns, type DynamicsStepKey } from "./dynamics";
-import { allLanes, isBuiltinKind, newSlot, type LaneDef } from "./lanes";
+import { allLanes, hasSlot, newSlot, type LaneDef } from "./lanes";
 import { layout } from "./read";
 
 /** Доріжка рядка пісні — її id: `words`, `chords` або id доданої (`lanes.ts`). */
@@ -70,7 +70,7 @@ export const songOf = (doc: Y.Doc): Song => ({ doc, text: doc.getText("song") })
 export function newLine(lanes: readonly LaneDef[] = []): Line {
   const line = new Y.Map<unknown>();
   line.set("words", newSlot("words"));
-  lanes.forEach((lane) => isBuiltinKind(lane.kind) || line.set(lane.id, newSlot(lane.kind)));
+  lanes.forEach((lane) => lane.kind !== "words" && hasSlot(lane.kind) && line.set(lane.id, newSlot(lane.kind)));
   return line;
 }
 

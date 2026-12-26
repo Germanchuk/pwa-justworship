@@ -27,7 +27,7 @@ import { AutoscrollScreen } from "../autoscroll/Autoscroll";
 import { START_BAR_CSS, type Where } from "../autoscroll/axes";
 import { SheetEditor } from "../editor/SongEditor";
 import { StripSong } from "../editor/strip/StripSong";
-import { StaffSong } from "../editor/staff/StaffSong";
+import { LaneEditor } from "../editor/LaneEditor";
 import { SongTopBar } from "../editor/header/SongTopBar";
 import { EditorPicker, useEditorName } from "../editor/header/EditorPicker";
 import { AudienceItems, useAudience } from "../editor/notes/NotesAudienceSelect";
@@ -168,7 +168,7 @@ function PaneView({ pane, index, count, column, song }: { pane: Pane; index: num
 }
 
 function PaneEditor({ format, song, narrow }: { format: SongFormat; song: Song; narrow: boolean }) {
-  if (format === "lane") return <StaffSong song={song} />;
+  if (format === "lane") return <LaneEditor song={song} />;
   if (format === "landscape" || format === "desktop") return <StripSong song={song} format={format} />;
   return <SheetEditor song={song} simple={format === "phone" || (format === "tablet" && narrow)} />;
 }

@@ -5,7 +5,7 @@
  */
 import { useRef, type PointerEvent } from "react";
 import * as Y from "yjs";
-import { allLanes, barRhythm, isStaffKind, songLanes, TICKS, type LaneDef, type StaffKind } from "../../model";
+import { allLanes, barRhythm, isStaffKind, songLanes, TICKS, type LaneDef, type LaneKind, type StaffKind } from "../../model";
 
 /** Такт: поле назв ліній ліворуч; час — від нього до правого краю, клітинка 1/32 — від риски до риски. */
 export const GUT = 18;
@@ -116,15 +116,19 @@ export function tupletMarks(notes: ReturnType<typeof barRhythm>["notes"], groups
   ];
 }
 
+/** Види доріжок, що мають свій редактор: таби (`SONG-135`), кахон (`SONG-155`), вокал (`SONG-179`). */
+export type EditorKind = StaffKind | "vocal";
+export const hasOwnEditor = (kind: LaneKind): kind is EditorKind => isStaffKind(kind) || kind === "vocal";
+
 /**
  * Яку доріжку правити в редакторі доріжки (`SONG-136`, `SONG-155`): вибрану
  * (`chosen`), а її прибрали чи не вибрано — першу того ж виду. Вид — вибраної
  * доріжки (і прибраної теж); нічого не вибрано — таби, як до 2.15. Доріжки цього
  * виду немає — `lane` порожня: перша нота її додасть.
  */
-export function staffLane(doc: Y.Doc, chosen: string | null): { lane: LaneDef | null; kind: StaffKind } {
+export function editedLane(doc: Y.Doc, chosen: string | null): { lane: LaneDef | null; kind: EditorKind } {
   const picked = chosen ? allLanes(doc).find((l) => l.id === chosen) : undefined;
-  const kind: StaffKind = picked && isStaffKind(picked.kind) ? picked.kind : "tab";
+  const kind: EditorKind = picked && hasOwnEditor(picked.kind) ? picked.kind : "tab";
   const same = songLanes(doc).filter((l) => l.kind === kind);
   return { lane: same.find((l) => l.id === chosen) ?? same[0] ?? null, kind };
 }

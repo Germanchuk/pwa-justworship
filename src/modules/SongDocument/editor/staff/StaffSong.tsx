@@ -68,6 +68,7 @@ import {
   writeRest,
   type BarClip,
   type BarPart,
+  type LaneDef,
   type Line,
   type LineAt,
   type StaffColumn,
@@ -79,15 +80,16 @@ import { usePane, usePaneScroller } from "../../views/pane";
 import { leadPane } from "../../views/place";
 import { CompanionPane, PaneTiles } from "../../views/SongScreen";
 import { lanePlayer } from "../../playback/player";
-import type { Span } from "../../playback/timeline";
-import { chooseSongEditor, useChosenLane } from "../useSongFormat";
+import { chooseSongEditor } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
 import { DrumGrid } from "./DrumGrid";
 import { DrumPads } from "./DrumPads";
 import { drumPadsPx, kitOf, type Kit } from "./kits";
-import { barsWord, GRID_STEP, PAPER, SELECTED_BLEED, staffLane } from "./shared";
+import { barsPlan, spotOf } from "./bars";
+import { BarFrame } from "./parts";
+import { barsWord, GRID_STEP, PAPER, SELECTED_BLEED } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
-import { StaffPlay, type StaffPlan } from "./StaffPlay";
+import { StaffPlay } from "./StaffPlay";
 import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
 
@@ -109,24 +111,13 @@ type Cursor = { line: Line; pos: number; string: number | null };
 /** Скопійовані такти — на весь застосунок, до перезавантаження: вставляються й в іншу пісню (у доріжку того ж виду). */
 let copiedBars: BarClip[] | null = null;
 const NO_REPEATS = { start: false, end: false };
-/** Проміжки програвача для такту, з тіку `from` у ньому: по одному на рядок. */
-const spansOf = (b: Bar, from = 0): Span[] => b.parts.filter((p) => p.to > from).map((p) => ({ line: p.ln, from: p.at + Math.max(0, from - p.from), to: p.at + p.to - p.from }));
-/** Такт, у якому тік `tick` рядка `ln`, і тік від його початку. */
-function spotOf(bars: readonly Bar[], ln: number, tick: number): { bar: Bar; i: number; time: number } | null {
-  for (let i = 0; i < bars.length; i++) {
-    const p = bars[i].parts.find((x) => x.ln === ln && tick >= x.at && tick < x.at + x.to - x.from);
-    if (p) return { bar: bars[i], i, time: p.from + tick - p.at };
-  }
-  return null;
-}
-
 /** Що редактор каже про вид доріжки: як назвати те, що пишуть, і що грає. */
 const WORDS: Record<StaffKind, { what: string; empty: string; first: string; keypad: string }> = {
   tab: { what: "таби", empty: "Табів у пісні ще немає", first: "Торкніться такту й виберіть лад — доріжка табів з'явиться в пісні.", keypad: "Клавіатура табів" },
   cajon: { what: "кахон", empty: "Кахона в пісні ще немає", first: "Торкніться такту й виберіть удар — доріжка кахона з'явиться в пісні.", keypad: "Клавіатура кахона" },
 };
 
-export function StaffSong({ song }: { song: Song }) {
+export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | null; kind: StaffKind }) {
   const canEdit = useCanEditContent();
   const me = useCurrentUsername() ?? null;
   useDocVersion(song.doc);
@@ -138,8 +129,6 @@ export function StaffSong({ song }: { song: Song }) {
   const perBar = staffBarTicks(ts);
   const beat = staffBeatTicks(ts);
 
-  // Яку доріжку правити — з вибору редактора (`SONG-136`, `SONG-155`); не вибрано чи її прибрали — першу того ж виду.
-  const { lane, kind } = staffLane(song.doc, useChosenLane());
   const kit = kitOf(kind);
   const words = WORDS[kind];
   // Програвач читає доріжку на кожному такті — бере ту, що на екрані зараз.
@@ -330,30 +319,7 @@ export function StaffSong({ song }: { song: Song }) {
     onRepeat: (side: "start" | "end") => cursorBar && writeAll((slotOf) => toggleRepeat(slotOf(cursorBar.row.at.line), cursorBar.index, side)),
   };
 
-  /** Такт згори вигляду — звідки грати в читанні (чи без курсора). */
-  const barUnderZone = () => {
-    const key = topBar(scroller.current);
-    const [ln, from] = (key ?? "").split(":").map(Number);
-    return key ? (spotOf(bars, ln, from)?.i ?? -1) : -1;
-  };
-  /** Програвання (`SONG-150`): від курсора чи такту під зоною; по колу — виділені чи такт, що звучить. */
-  const plan: StaffPlan = {
-    toEnd: () => {
-      const i = at >= 0 ? at : Math.max(0, barUnderZone());
-      return bars.slice(i).flatMap((b, k) => spansOf(b, k === 0 && i === at ? time : 0));
-    },
-    loop: (last) => {
-      if (selected.length) return selected.flatMap((b) => spansOf(b));
-      const i = last ? (spotOf(bars, last.line, last.from)?.i ?? -1) : at >= 0 ? at : barUnderZone();
-      return bars[i] ? spansOf(bars[i]) : [];
-    },
-    after: (last) => {
-      const s = spotOf(bars, last.line, last.from);
-      if (!s) return [];
-      // Такт із двох рядків: грає перша частина — решта такту теж попереду.
-      return [...spansOf(s.bar, s.time + last.to - last.from), ...bars.slice(s.i + 1).flatMap((b) => spansOf(b))];
-    },
-  };
+  const plan = barsPlan(bars, { at, time, selected, box: () => scroller.current });
   const hidden = () => songLanes(song.doc).filter((l) => l.id !== laneRef.current).map((l) => l.id);
 
   // Клавіші на ПК: стрілки й стирання (undo/redo — `useSongSession`); виглядів кілька — лише тому, якого торкались останнім.
@@ -500,42 +466,17 @@ type StaveProps = {
   onSelect: () => void;
 };
 
-/**
- * Такт — стан на всю ширину, без слів: їх показує вигляд пісні згори
- * (`SONG-173`). `data-staff-bar` — «рядок:тік» початку такту, `data-staff-part` —
- * частини по рядках (`staffSpot`): за ними програвач і автоскрол знаходять мить.
- */
+/** Такт — стан на всю ширину, без слів: їх показує вигляд пісні згори (`SONG-173`). */
 function Stave({ bar, label, kit, perBar, beat, dur, cursor, onPick, selected, selecting, onSelect }: StaveProps) {
   const { row, ticks, columns, parts, index } = bar;
   const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), selected, selecting, onSelect };
-  const place = (p: BarPart) => ({ "data-staff-part": `${p.ln}:${p.at}`, "data-from": p.from });
   return (
-    <div className="relative" data-staff-bar={`${parts[0].ln}:${bar.from}`} data-ticks={ticks} {...(parts.length === 1 && place(parts[0]))}>
+    <BarFrame parts={parts} ticks={ticks}>
       {kit ? (
         <DrumGrid {...props} kit={kit} cursor={cursor && cursor.time} onPick={onPick && ((time) => onPick(time, null))} />
       ) : (
         <TabStaff {...props} dur={dur} cursor={cursor} onPick={onPick} />
       )}
-      {/* Такт із двох рядків: частка кожного — смугою по висоті, щоб місце в пісні (`views/place.ts`) ішло крізь такт рівно. */}
-      {parts.length > 1 &&
-        parts.map((p) => (
-          <div key={p.ln} aria-hidden {...place(p)} className="pointer-events-none absolute inset-x-0" style={{ top: `${(p.from / ticks) * 100}%`, height: `${((p.to - p.from) / ticks) * 100}%` }} />
-        ))}
-    </div>
+    </BarFrame>
   );
-}
-
-/** Перший такт, що здебільшого видно згори вигляду: його `data-staff-bar`. Такти йдуть згори вниз — двійковий пошук. */
-function topBar(box: HTMLElement | null): string | null {
-  if (!box) return null;
-  const bottom = box.getBoundingClientRect().top;
-  const staves = box.querySelectorAll<HTMLElement>("[data-staff-bar]");
-  let [lo, hi] = [0, staves.length];
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const r = staves[mid].getBoundingClientRect();
-    if (r.top + r.height / 2 > bottom) hi = mid;
-    else lo = mid + 1;
-  }
-  return staves[Math.min(lo, staves.length - 1)]?.dataset.staffBar ?? null;
 }

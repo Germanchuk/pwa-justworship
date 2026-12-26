@@ -13,6 +13,7 @@
  *  - піаніно — нота без тривалості клавішним синтом (згасає сама), з
  *    тривалістю — м'яким тягучим голосом, що тримається, поки звучить нота
  *    (заспіваний вокал);
+ *  - вокал — голос на пилці з фільтром, помітно гучніший за пад акордів під ним;
  *  - відлік — дерев'яний клац.
  */
 import * as Tone from "tone";
@@ -70,6 +71,7 @@ export type Kit = {
   chord: (name: string, seconds: number, time: number) => void;
   /** `seconds` — скільки тримати; 0 — ваншот, згасає сам. */
   note: (midi: number, time: number, seconds: number) => void;
+  voice: (midi: number, time: number, seconds: number) => void;
   click: (time: number) => void;
   dispose: () => void;
 };
@@ -79,14 +81,41 @@ const pitchClass = (name: string) => {
   return midi == null ? null : ((midi % 12) + 12) % 12;
 };
 
-/** Ноти акорду за назвою (`Am7`, `F/A`); не акорд і не нота — нічого. */
-function chordNotes(name: string, prevUpper: number[] | null) {
+/** Висоти акорду за назвою (`Am7`, `F/A`; 0 — до) і бас; не акорд і не нота — `null`. */
+export function chordPitches(name: string): { pcs: number[]; bass: number } | null {
   const [symbol, slash] = name.split("/");
   const parsed = Chord.get(symbol);
   const pcs = (parsed.notes.length ? parsed.notes : [Note.get(symbol).name].filter(Boolean)).map(pitchClass).filter((pc): pc is number => pc != null);
   if (!pcs.length) return null;
-  const bassPc = (slash ? pitchClass(Note.get(slash).name) : null) ?? pcs[0];
-  return voiceChord({ chordPcs: pcs, bassPc, prevUpper });
+  return { pcs, bass: (slash ? pitchClass(Note.get(slash).name) : null) ?? pcs[0] };
+}
+
+function chordNotes(name: string, prevUpper: number[] | null) {
+  const chord = chordPitches(name);
+  return chord && voiceChord({ chordPcs: chord.pcs, bassPc: chord.bass, prevUpper });
+}
+
+const hz = (midi: number) => Tone.Frequency(midi, "midi").toFrequency();
+
+/**
+ * Голос редактора вокалу: співуча пилка без різких верхів. Одноголосий — нова
+ * нота починається там, де скінчилась попередня.
+ */
+const singer = () =>
+  new Tone.MonoSynth({
+    oscillator: { type: "sawtooth" },
+    filter: { type: "lowpass", Q: 1, rolloff: -24 },
+    filterEnvelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.15, baseFrequency: 500, octaves: 1.8 },
+    envelope: { attack: 0.03, decay: 0.15, sustain: 0.8, release: 0.08 },
+    volume: -4,
+  });
+
+let sample: Tone.MonoSynth | null = null;
+/** Нота, яку щойно вибрали на клавіатурі, — коротко, тим самим голосом. */
+export async function soundNote(midi: number) {
+  await Tone.start();
+  sample ??= singer().connect(new Tone.Volume(-10).toDestination());
+  sample.triggerAttackRelease(hz(midi), 0.35);
 }
 
 /** `samples` — з `loadSamples`; без них таби й кахон мовчать. */
@@ -173,7 +202,7 @@ export function createKit(samples: Samples | null): Kit {
   const clickFilter = add(new Tone.Filter({ type: "bandpass", frequency: 2200, Q: 2.5 }).connect(out));
   const tick = add(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.015, sustain: 0 }, volume: -2 }).connect(clickFilter));
 
-  const hz = (midi: number) => Tone.Frequency(midi, "midi").toFrequency();
+  const lead = add(singer().connect(out));
 
   return {
     tab: (string, fret, time, seconds = 0) =>
@@ -201,6 +230,7 @@ export function createKit(samples: Samples | null): Kit {
       }),
     note: (midi, time, seconds) =>
       safely(() => (seconds > 0 ? voice.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.01), time) : keys.triggerAttackRelease(hz(midi), 0.5, time))),
+    voice: (midi, time, seconds) => safely(() => lead.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.02), at(lead, time))),
     click: (time) => safely(() => tick.triggerAttackRelease(0.015, at(tick, time))),
     dispose: () => nodes.forEach((n) => safely(() => n.dispose())),
   };

@@ -2,21 +2,27 @@
  * Доріжки пісні (ADR-0008) — список, як треки в DAW. Доріжка, додана в пісню,
  * є в кожному рядку: її слот лежить на маркері рядка під її id.
  *
- *   lanes: Y.Map  id → Y.Map { kind, name, order, removed? }
+ *   lanes: Y.Map  id → Y.Map { kind, name, order, removed?, steps? }
  *
  * Слова (`words`) і акорди (`chords`) — завжди, рівно по одній, правляться в
  * Slate; не прибираються й не перейменовуються. Їхній запис у `lanes` (id =
  * вид, лише `kind` і `order`) з'являється, коли їх уперше перетягнули; без
  * запису — внизу: акорди, під ними слова. Решта — додані, по скільки
  * завгодно; порядок усіх — `order` (з 2026-10-22 перетягується будь-яка).
+ *
+ * Вокал (`vocal`, ADR-0027) слотів у рядках не має: він тримається за склади
+ * слів, а записане про них лежить у самому записі доріжки (`steps`, `vocal.ts`).
  */
 import * as Y from "yjs";
 import type { Line, Song } from "./song";
 import { gridOf, staleCajon, staleGrid, upgradeCajon, upgradeGrid } from "./cells";
+import { newVocalSteps, vocalStepsOf } from "./vocal";
 
 /** `text` — додана текстова доріжка (вигуки, бек-вокал): правиться як акорди, текстом у Slate. */
-export type LaneKind = "words" | "chords" | "text" | "blocks" | "tab" | "cajon" | "piano";
+export type LaneKind = "words" | "chords" | "text" | "vocal" | "blocks" | "tab" | "cajon" | "piano";
 export type CellKind = "blocks" | "tab" | "cajon" | "piano";
+/** Види, які додають у пісню. */
+export type AddedKind = Exclude<LaneKind, "words" | "chords">;
 export type LaneDef = { id: string; kind: LaneKind; name: string; order: number; removed: boolean };
 
 /** Види, які можна додати в пісню (слова й акорди є завжди). */
@@ -25,6 +31,7 @@ export const KIND_NAMES: Record<LaneKind, string> = {
   words: "Слова",
   chords: "Акорди",
   text: "Вигуки",
+  vocal: "Вокал",
   blocks: "Прямокутники",
   tab: "Таби",
   cajon: "Кахон",
@@ -32,6 +39,8 @@ export const KIND_NAMES: Record<LaneKind, string> = {
 };
 /** Текстові доріжки правляться в Slate: слова, акорди й додані `text`. */
 export const isTextKind = (kind: LaneKind) => kind === "words" || kind === "chords" || kind === "text";
+/** Чи має доріжка слот на маркері рядка: акорди — самі рядки тексту (ADR-0013), вокал — на складах слів (ADR-0027). */
+export const hasSlot = (kind: LaneKind) => kind !== "chords" && kind !== "vocal";
 /** Слова й акорди — є завжди, не прибираються й не перейменовуються. */
 export const isBuiltinKind = (kind: LaneKind) => kind === "words" || kind === "chords";
 
@@ -109,8 +118,7 @@ export const clearCells = (line: Line, id: string) => cellsOf(line, id)?.clear()
  * кахон однією лінією (`upgradeCajon`).
  */
 export const missingSlots = (song: Song, lines: readonly Line[]) => [
-  // Акорди — рядки тексту, слота не мають (ADR-0013).
-  ...allLanes(song.doc).filter((lane) => lane.kind !== "chords").flatMap((lane) => lines.filter((line) => !line.has(lane.id)).map((line) => ({ line, lane }))),
+  ...allLanes(song.doc).filter((lane) => hasSlot(lane.kind)).flatMap((lane) => lines.filter((line) => !line.has(lane.id)).map((line) => ({ line, lane }))),
   ...staleSlots(song, lines),
 ];
 
@@ -137,10 +145,10 @@ const newId = () => `l-${Math.random().toString(36).slice(2, 8)}`;
 
 /**
  * Додати доріжку виду `kind` — одразу над акордами (де б вони не стояли), з
- * порожнім слотом у кожному рядку. Назва за замовчуванням — вид з номером («Таби 2»). Повертає id.
- * Викликати в транзакції.
+ * порожнім слотом у кожному рядку; новий голос бере ритм першого. Назва за
+ * замовчуванням — вид з номером («Таби 2»). Повертає id. Викликати в транзакції.
  */
-export function addLane(song: Song, kind: CellKind | "text", lines: readonly Line[], name?: string): string {
+export function addLane(song: Song, kind: AddedKind, lines: readonly Line[], name?: string): string {
   const added = addedLanes(song.doc);
   const id = newId();
   const same = added.filter((l) => l.kind === kind).length;
@@ -150,8 +158,12 @@ export function addLane(song: Song, kind: CellKind | "text", lines: readonly Lin
   rec.set("kind", kind);
   rec.set("name", name ?? (same ? `${KIND_NAMES[kind]} ${same + 1}` : KIND_NAMES[kind]));
   rec.set("order", between(all[chords - 1]?.order, all[chords].order));
+  if (kind === "vocal") {
+    const first = added.find((l) => l.kind === "vocal" && !l.removed);
+    rec.set("steps", newVocalSteps(first ? vocalStepsOf(song.doc, first.id) : null));
+  }
   lanesMap(song.doc).set(id, rec);
-  lines.forEach((line) => line.set(id, newSlot(kind)));
+  if (hasSlot(kind)) lines.forEach((line) => line.set(id, newSlot(kind)));
   return id;
 }
 

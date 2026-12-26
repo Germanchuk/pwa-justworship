@@ -19,7 +19,7 @@ import { Crosshair, Play, Repeat, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { readTempo, Song } from "../../model";
 import { lanePlayer } from "../../playback/player";
-import type { Span } from "../../playback/timeline";
+import type { LinePlan, Span } from "../../playback/timeline";
 import { TempoMenu } from "../playback/Transport";
 import { STRIP_BUTTON } from "../header/SongTopBar";
 import { staffSpot } from "../../autoscroll/axes";
@@ -49,11 +49,13 @@ type Props = {
   selectionKey: string;
   /** Доріжки, що не звучать: усі, крім тієї, що на екрані. */
   hidden: () => readonly string[];
+  /** Що звучить у рядку, коли це не сама доріжка (вокал — з акордами, `vocalPlan`). */
+  sound?: (line: number) => LinePlan | null;
   /** Коробка вигляду табів: такти шукаю лише в ній (зміна `song-views`). */
   scroller: RefObject<HTMLElement | null>;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, scroller: box }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, scroller: box }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -67,7 +69,7 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, scroller
     const spans = loop ? plan.loop(null) : plan.toEnd();
     if (!spans.length) return;
     setFollow(true);
-    lanePlayer.start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop } }).catch((error) => console.error("lane playback", error));
+    lanePlayer.start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound }).catch((error) => console.error("lane playback", error));
   };
 
   /** ↻ — і до старту; на ходу — з кінця такту, що звучить: коло тут чи далі до кінця. */

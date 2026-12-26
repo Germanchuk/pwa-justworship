@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { addNote, appendLines, layout, readMeta, resolveNotes, songOf, writeMeta } from "../../model";
-import { transposeSong } from "./transposeSong";
+import { keyShift, transposeSong } from "./transposeSong";
 
 describe("зміна тональності гри (KEY-2, KEY-21)", () => {
   it("перетоновує акорди на своїх місцях, примітка на акорді лишається на ньому", () => {
@@ -31,4 +31,15 @@ describe("зміна тональності гри (KEY-2, KEY-21)", () => {
     const [note] = resolveNotes(song, ["Оля"], () => true);
     expect(text.slice(note.at!.from, note.at!.to)).toBe("F#   G#");
   });
+});
+
+describe("вокал їде за тональністю (KEY-22)", () => {
+  it.each([
+    ["C", "D", 2],
+    ["C", "A", -3],
+    ["C", "Fsharp", 6],
+    ["Fsharp", "C", -6],
+    ["A", "C", 3],
+    ["C#", "Csharp", 0],
+  ])("%s → %s: %i", (from, to, by) => expect(keyShift(from, to)).toBe(by));
 });

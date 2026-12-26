@@ -90,7 +90,8 @@ export function SongHeader({ song, me, canEdit, capoApplies, simple = false, dyn
   // Вертикальна правка показує слова й акорди завжди (`MODE-30`) — їхніх перемикачів там немає.
   // У смузі клітинкових доріжок немає (з 2026-12-18) — і перемикачів їм там немає.
   const textFixed = canEdit && !strip;
-  const showLanes = songLanes(doc).filter((l) =>
+  // Вокал видно лише в його редакторі — ховати нічого.
+  const showLanes = songLanes(doc).filter((l) => l.kind !== "vocal").filter((l) =>
     isBuiltinKind(l.kind) ? !textFixed : !simple && !(strip && (CELL_KINDS as readonly string[]).includes(l.kind)),
   );
   const showDynamics = dynamicsLanes ?? [];

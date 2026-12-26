@@ -4,18 +4,37 @@
  * і сітки ударних (`DrumGrid`). Такт дає їм свою геометрію (де стан, куди
  * штилі).
  */
-import type { CSSProperties } from "react";
-import type { RhythmNote } from "../../model";
+import type { CSSProperties, ReactNode } from "react";
+import type { BarPart, RhythmNote } from "../../model";
 import { GRID_LINE, GRID_STEP, GUT, INK, mid, SHADE, shadedParts, w, x } from "./shared";
+
+/**
+ * Рамка такту. `data-staff-bar` — «рядок:тік» початку такту, `data-staff-part` —
+ * частини по рядках (`staffSpot`): за ними програвач і автоскрол знаходять мить.
+ */
+export function BarFrame({ parts, ticks, children }: { parts: readonly Omit<BarPart, "bar">[]; ticks: number; children: ReactNode }) {
+  const place = (p: Omit<BarPart, "bar">) => ({ "data-staff-part": `${p.ln}:${p.at}`, "data-from": p.from });
+  return (
+    <div className="relative" data-staff-bar={`${parts[0].ln}:${parts[0].at}`} data-ticks={ticks} {...(parts.length === 1 && place(parts[0]))}>
+      {children}
+      {/* Такт із двох рядків: частка кожного — смугою по висоті, щоб місце в пісні (`views/place.ts`) ішло крізь такт рівно. */}
+      {parts.length > 1 &&
+        parts.map((p) => (
+          <div key={p.ln} aria-hidden {...place(p)} className="pointer-events-none absolute inset-x-0" style={{ top: `${(p.from / ticks) * 100}%`, height: `${((p.to - p.from) / ticks) * 100}%` }} />
+        ))}
+    </div>
+  );
+}
 
 /**
  * Сітка такту табів (`SONG-154`), завжди — і в правці, і в читанні: бліді лінії на
  * кожну 1/32 від початку такту (на краях — риски такту) і кожна друга доля
  * тонованим фоном, щоб око ловило, де в такті нота. `top`/`height` — стан;
  * фон виходить за крайні лінії на `BLEED`, щоб підкладки ладів на них не
- * стирчали латками. Іде першою в такті — під курсором і знаками.
+ * стирчали латками. Іде першою в такті — під курсором і знаками. У вокалу ліній
+ * удвічі менше (`step`) і крайніх ладів немає (`bleed` 0).
  */
-export function BarGrid({ ticks, beat, top, height }: { ticks: number; beat: number; top: number; height: number }) {
+export function BarGrid({ ticks, beat, top, height, step = GRID_STEP, bleed = BLEED }: { ticks: number; beat: number; top: number; height: number; step?: number; bleed?: number }) {
   return (
     <>
       {shadedParts(ticks, beat).map(({ from, to }) => (
@@ -24,21 +43,21 @@ export function BarGrid({ ticks, beat, top, height }: { ticks: number; beat: num
           aria-hidden
           data-staff-shade=""
           className="pointer-events-none absolute"
-          style={{ left: x(from, ticks), ...(to < ticks ? { width: w(to - from, ticks) } : { right: 0 }), top: top - BLEED, height: height + 2 * BLEED, background: SHADE }}
+          style={{ left: x(from, ticks), ...(to < ticks ? { width: w(to - from, ticks) } : { right: 0 }), top: top - bleed, height: height + 2 * bleed, background: SHADE }}
         />
       ))}
-      {ticks > GRID_STEP && (
+      {ticks > step && (
         // Візерунок — з першої межі: лінія на початку кожної клітинки, а остання межа (кінець такту) за краєм.
         <div
           aria-hidden
           data-staff-grid=""
           className="pointer-events-none absolute"
           style={{
-            left: x(GRID_STEP, ticks),
-            width: w(ticks - GRID_STEP, ticks),
+            left: x(step, ticks),
+            width: w(ticks - step, ticks),
             top,
             height,
-            backgroundImage: `repeating-linear-gradient(to right, ${GRID_LINE} 0 1px, transparent 1px ${(100 * GRID_STEP) / (ticks - GRID_STEP)}%)`,
+            backgroundImage: `repeating-linear-gradient(to right, ${GRID_LINE} 0 1px, transparent 1px ${(100 * step) / (ticks - step)}%)`,
           }}
         />
       )}

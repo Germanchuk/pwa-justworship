@@ -37,7 +37,7 @@ import {
   type StaffColumn,
 } from "../model";
 import { linePlan } from "../playback/timeline";
-import { GRID_STEP, inShade, shadedParts, staffLane } from "../editor/staff/shared";
+import { GRID_STEP, inShade, shadedParts, editedLane } from "../editor/staff/shared";
 
 const TS = "4/4";
 
@@ -507,7 +507,7 @@ describe("кахон сіткою кроків (редактор ударних)
       ids.c2 = addLane(net.A, "cajon", linesOf(net.A));
     });
     const pick = (chosen: string | null) => {
-      const { lane, kind } = staffLane(net.A.doc, chosen);
+      const { lane, kind } = editedLane(net.A.doc, chosen);
       return [kind, lane?.id];
     };
     expect(pick(ids.c2)).toEqual(["cajon", ids.c2]);
