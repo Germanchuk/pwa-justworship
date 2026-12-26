@@ -9,7 +9,7 @@ export type Cell = { at: number; letter: number; text: string };
 /** Слово рядка: символи `[from, to)` і його літери. */
 export type Word = { from: number; to: number; cells: Cell[] };
 
-const APOSTROPHE = "'’ʼ`‘";
+export const APOSTROPHE = "'’ʼ`‘";
 /** `_` розтягує склад під акорд (`SONG-177`) — він усередині слова, але не літера. */
 const WORD = new RegExp(`[\\p{L}\\p{M}${APOSTROPHE}_]+`, "gu");
 /** Апостроф — з літерою після нього, а в кінці слова — з літерою перед ним. */

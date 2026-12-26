@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { Editor, Node, Point, Transforms } from "slate";
 import { createLaneView, LaneDisplay, LaneView } from "../bridge/laneView";
 import { markLine, moveSyllable, readMeta, resetSungTime, songBars, stretchSyllable, sungLines, sungTimeMap, sungTimes, textLines, toggleBorder, undoable, type Song } from "../model";
+import { transposeSong } from "../editor/header/transposeSong";
 import { ALL, CHORDS, doc, NONE, setup, shown, WORDS, deleteSelection } from "./testKit";
 
 const SONG = [
@@ -126,6 +127,22 @@ function retime(song: Song, r: () => number) {
   return name;
 }
 
+/** Змінити тональність: кожен акорд лишається над своєю літерою, а записаний час — той самий (`KEY-23`). */
+function transpose(song: Song, r: () => number) {
+  const { key } = readMeta(song.doc);
+  const to = ["C", "Csharp", "D", "Fsharp", "A", "Asharp"][Math.floor(r() * 6)];
+  const over = () =>
+    textLines(song).map(({ kind, text }, tl, all) => {
+      const words = kind === "chords" && all[tl + 1]?.kind === "words" ? all[tl + 1].text.trimEnd() : "";
+      return Array.from(text.matchAll(/[^\s|.]+/g), (m) => m.index).flatMap((at) => (at < words.length ? [words.slice(0, at).replace(/[\s_]/g, "").length] : []));
+    });
+  const times = () => sungTimes(song).map((line) => (line.some((s) => sungTimeMap(song.doc).has(s.key)) ? line.map((s) => s.from) : []));
+  const before = [over(), times()];
+  undoable(song, () => transposeSong(song, key, to));
+  expect([over(), times()], `${key} → ${to}`).toEqual(before);
+  return `тональність ${key} → ${to}`;
+}
+
 /** Час складів: за зростанням і в межах рядка, хоч би що сталося з текстом. */
 function timed(song: Song) {
   const bars = songBars(song, readMeta(song.doc).timeSignature);
@@ -147,6 +164,8 @@ function sung(song: Song) {
   expect(new Set(keys).size).toBe(keys.length);
   return lines;
 }
+
+const pickAct = (roll: number) => (roll < 0.7 ? retime : roll < 0.85 ? transpose : divide);
 
 function fuzz(seed: number, withUndo: boolean, syllables = false, time = false) {
   const STEPS = 40;
@@ -172,7 +191,7 @@ function fuzz(seed: number, withUndo: boolean, syllables = false, time = false) 
       log.push(net.online ? "мережа є" : "мережі немає");
     }
     const [who, h] = r() < 0.5 ? (["A", A] as const) : (["B", B] as const);
-    log.push(`${who}: ${syllables && r() < 0.3 ? (time && r() < 0.8 ? retime : divide)(net[who], r) : act(h, r, withUndo)}`);
+    log.push(`${who}: ${syllables && r() < 0.3 ? (!time ? divide : pickAct(r()))(net[who], r) : act(h, r, withUndo)}`);
     if (net.online && !known) expect(doc(net.A), `моделі розійшлися онлайн після:\n${log.join("\n")}`).toEqual(doc(net.B));
     if (net.online && syllables) expect(sung(net.A), `склади розійшлися після:\n${log.join("\n")}`).toEqual(sung(net.B));
     if (time) {

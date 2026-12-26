@@ -58,10 +58,6 @@ export function layOut(chords: string, words: string, spans: readonly ChordSpan[
   const under = times.map((t) => chordAtTick(spans, t));
   const now = chordsOver(syllables, spans);
   const fresh = new Set(under.flatMap((n, i) => (n === now[i] ? [] : [n, now[i]])));
-  // Акорд став посеред складу (транспонували — назви інакші завширшки) і поділив би його.
-  spans.forEach(({ col }, n) => {
-    if (n && /[^\s|]/.test(chords[col] ?? " ") && syllables.some((s) => s.first < col && col <= s.last)) fresh.add(n - 1).add(n);
-  });
   const edits: { chords: SpaceEdit[]; words: SpaceEdit[] } = { chords: [], words: [] };
   if (!fresh.size) return edits;
 

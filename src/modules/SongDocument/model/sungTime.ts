@@ -324,18 +324,13 @@ export function stretchSyllable(song: Song, ln: number, key: string, grid: numbe
 export const resetSungTime = (song: Song, ln: number) => sungLines(song)[ln].steps.forEach((s) => sungTimeMap(song.doc).delete(s.key));
 
 /**
- * Застосунок сам міняє акорди (`transposeSong`): назви стають довші чи
- * коротші, і склади з'їхали б під сусідні. Викликати до заміни; повернене —
- * після: розкладає рядки із записаним часом під той самий час. Слів заміна не
- * чіпає, тож склади — на тих самих місцях, хоч би як акорди над ними поїхали.
+ * Застосунок сам переписує акорди (`transposeSong`), а записаний час тримається
+ * за їхні літери. Викликати до заміни; повернене — після: прив'язує той самий
+ * час до нових літер.
  */
 export function holdSungTime(song: Song): () => void {
   const stored = sungTimeMap(song.doc);
   const times = sungTimes(song);
-  const held = timedLines(song).flatMap((line, ln) => (line?.steps.some((s) => stored.has(s.key)) ? [{ ln, steps: line.steps, times: times[ln].map((s) => s.from) }] : []));
-  return () =>
-    held.forEach(({ ln, steps, times }) => {
-      laySheet(song, ln, songBars(song, readMeta(song.doc).timeSignature)[ln], steps, times);
-      record(song, ln, times);
-    });
+  const held = timedLines(song).flatMap((line, ln) => (line?.steps.some((s) => stored.has(s.key)) ? [{ ln, times: times[ln].map((s) => s.from) }] : []));
+  return () => held.forEach(({ ln, times }) => record(song, ln, times));
 }
