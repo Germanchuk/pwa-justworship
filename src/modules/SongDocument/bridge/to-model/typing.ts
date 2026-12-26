@@ -3,7 +3,7 @@
  * сама правка тексту — без перемальовування рядка. Будь-яка інша операція
  * Slate, що прийшла в обхід правил, відкочується: видиме збирається з моделі.
  */
-import { eraseIn, followPads, insertIn, textLine, TYPING, undoable } from "../../model";
+import { dropPads, eraseIn, insertIn, textLine, TYPING, undoable } from "../../model";
 import { rebuild } from "../from-model/align";
 import type { History } from "../history";
 import { toModel } from "../positions";
@@ -25,8 +25,8 @@ export function interceptTyping(s: ViewState, history: History) {
         if (op.type === "insert_text") insertIn(song, at, op.text);
         else eraseIn(song, at.line, at.offset, at.offset + op.text.length);
       }, TYPING);
-      // `_` тягне за собою пробіл в акордах — окремою правкою, бо свій друк видиме з моделі не перечитує; крок undo один.
-      if (op.text.includes("_")) undoable(song, () => followPads(song, at.line, was), { merge: true });
+      // Разом із поділом від кнопки зникає його пробіл в акордах — окремою правкою, бо свій друк видиме з моделі не перечитує; крок undo один.
+      if (op.type === "remove_text" && op.text.includes("_")) undoable(song, () => dropPads(song, at.line, was), { merge: true });
       history.after();
       return;
     }

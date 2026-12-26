@@ -48,7 +48,7 @@ import {
   padsOf,
   readMeta,
   replaceIn,
-  followPads,
+  dropPads,
   hiddenCuts,
   resolvePlans,
   stepsPerBeat,
@@ -522,7 +522,7 @@ function writeLineText(song: Song, target: Line, text: string) {
   const was = textLines(song)[ln].text;
   undoable(song, () => {
     replaceIn(song, ln, text);
-    followPads(song, ln, was);
+    dropPads(song, ln, was);
   });
 }
 
@@ -791,8 +791,9 @@ function StripGrid({ ctx, cols, sections, className }: { ctx: Ctx; cols: Column[
       out = lanes.map((lane): TextLook => {
         const raw = lane === "words" ? c.at.words : lane === "chords" ? c.at.chords : (laneText(c.at.line, lane)?.toString() ?? "");
         const transposed = lane === "chords" && capo > 0;
-        const cut = edit || transposed ? [] : [...(lane === "words" && !lanes.includes("chords") ? padsOf(raw) : []), ...cutsIn(c.at, lane)];
-        return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(raw, key as SongKeyValue, capo) : without(raw, cut), transposed, cut };
+        const cut = edit ? [] : [...(lane === "words" && !lanes.includes("chords") ? padsOf(raw) : []), ...cutsIn(c.at, lane)];
+        const text = without(raw, cut);
+        return { lane, kind: kindOf(lane), raw, shown: transposed ? transposeChordTextForCapo(text, key as SongKeyValue, capo) : text, transposed, cut: transposed ? [] : cut };
       });
       looksOf.set(c.ln, out);
     }

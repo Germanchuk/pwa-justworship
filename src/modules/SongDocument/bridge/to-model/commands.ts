@@ -4,7 +4,7 @@
  * Поводиться як звичайний текст: попереджень немає, страховка — undo (ADR-0013).
  */
 import { Node, Range, Transforms } from "slate";
-import { backspaceAtLineStart, deleteAtLineEnd, deleteRange, followPads, insertPlainText, insertText, Pos, slashAllowed, splitLine, textLine, textLines, undoable } from "../../model";
+import { backspaceAtLineStart, deleteAtLineEnd, deleteRange, dropPads, insertPlainText, insertText, Pos, slashAllowed, splitLine, textLine, textLines, undoable } from "../../model";
 import type { History } from "../history";
 import { toModel, toView } from "../positions";
 import { quietly, ViewState } from "../state";
@@ -22,8 +22,8 @@ export function installCommands(s: ViewState, history: History) {
     undoable(song, () => {
       const [was, lines] = [textLine(song, anchor.line).text, textLines(song).length];
       caret = run(anchor, focus);
-      // Правка в межах рядка: пробіли акордів — за `_`, які в ньому з'явились чи зникли (`SONG-189`).
-      if (focus.line === anchor.line && textLines(song).length === lines) followPads(song, anchor.line, was);
+      // Правка в межах рядка: разом із поділом від кнопки зникає його пробіл в акордах (`SONG-189`).
+      if (focus.line === anchor.line && textLines(song).length === lines) dropPads(song, anchor.line, was);
     });
     const at = caret && toView(s, caret);
     if (at) quietly(s, () => Transforms.select(view, at));

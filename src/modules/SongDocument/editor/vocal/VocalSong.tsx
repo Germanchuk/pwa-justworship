@@ -185,7 +185,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
               <Button variant="outline" size="sm" onClick={() => undoable(song, () => divideWords(song))}>
                 Поділити на склади
               </Button>
-              <p className="text-xs text-stone-500">Поставить «_» у словах усієї пісні. Межу можна пересунути в Аркуші: Не_бе_са.</p>
+              <p className="text-xs text-stone-500">Поставить «_» у словах усієї пісні: Не_бе_са. Акорди лишаться над своїми словами.</p>
             </div>
           )}
           {lane &&

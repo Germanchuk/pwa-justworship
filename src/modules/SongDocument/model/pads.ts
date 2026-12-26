@@ -2,11 +2,12 @@
  * `_` у словах (`SONG-177`, `SONG-189`). Один між літерами ділить слово на
  * склади — кроки вокалу: «Не_бе_са»; кілька поспіль розтягують склад: «Ім___ʼя».
  *
- * `_` займає колонку, а аркуш моноширинний, тож буквально над кожним новим
- * стоїть новий пробіл у рядку акордів: слова праворуч зсунулись — акорди з ними.
- * Прибрали `_` — зник і пробіл (`followPads`). Часу пробіл не змінює.
+ * Аркуш моноширинний, тож `_` зсуває слова відносно акордів. Поставлений руками
+ * лишається як є: рядок акордів він не змінює ніколи. «Поділити на склади» нічого
+ * зсувати не має, тому сама ставить над кожним своїм `_` пробіл в акордах — `PAD`.
+ * Часу пробіл не змінює.
  *
- * У читанні поділ сховано разом з його пробілом (`hiddenCuts`), розтягнуте видно:
+ * У читанні такий поділ сховано разом з його пробілом (`hiddenCuts`):
  *
  *   правка   |  Am  . . . | F     читання   | Am . . . | F
  *            Не_бе_са                       Небеса
@@ -14,7 +15,7 @@
 import * as Y from "yjs";
 import { memoOnDoc } from "./memo";
 import { textLines, textLinesOf } from "./read";
-import type { Song, TextLine } from "./song";
+import type { Song } from "./song";
 import { bordersOf } from "./syllables";
 
 /** Символи рядка `[від, до)`. */
@@ -31,6 +32,9 @@ export const cutsOf = (words: string): number[] =>
 
 // ── Пробіл над `_` ─────────────────────────────────────────────────────────
 
+/** Пробіл від «Поділити на склади»: нерозривний — завширшки як звичайний, але не сплутати з тим, що набрала людина. */
+const PAD = "\u00a0";
+
 /** Символ запису рядка акордів (акорд, крапка), а не проміжок чи риска. */
 const inToken = (char: string | undefined) => !!char && !/[\s|]/.test(char);
 
@@ -42,66 +46,66 @@ function placeOver(chords: string, col: number): number | null {
   return at < end ? at : null;
 }
 
-/** Пробіл над стовпчиком `col`, крім уже зайнятих `taken`. `null` — там не пробіл або він останній між двома записами: без нього вони злиплися б. */
-function spaceOver(chords: string, col: number, taken: readonly number[] = []): number | null {
-  let at = placeOver(chords, col);
-  if (at === null) return null;
-  while (taken.includes(at)) at++;
-  if (chords[at] !== " ") return null;
-  let [a, b] = [at, at];
-  while (chords[a - 1] === " ") a--;
-  while (chords[b] === " ") b++;
-  const needed = inToken(chords[a - 1]) && inToken(chords[b]) ? 1 : 0;
-  return b - a - taken.filter((i) => i >= a && i < b).length > needed ? at : null;
+/** Чи злипнуться два записи без пробілу `at`, коли `gone` уже немає. */
+function glues(chords: string, at: number, gone: readonly number[]): boolean {
+  let [a, b] = [at - 1, at + 1];
+  while (gone.includes(a)) a--;
+  while (gone.includes(b)) b++;
+  return inToken(chords[a]) && inToken(chords[b]);
 }
 
-/** Рядок акордів, який рухають `_` слів під ним; над словами не акорди — рухати нічого. */
-function chordsOver(song: Song, line: TextLine | undefined) {
-  if (line?.kind !== "chords") return null;
-  let { text } = line;
-  const start = line.at + 1;
-  return {
-    add(col: number) {
-      const at = placeOver(text, col);
-      if (at === null) return;
-      song.text.insert(start + at, " ");
-      text = `${text.slice(0, at)} ${text.slice(at)}`;
-    },
-    drop(col: number) {
-      const at = spaceOver(text, col);
-      if (at === null) return;
-      song.text.delete(start + at, 1);
-      text = text.slice(0, at) + text.slice(at + 1);
-    },
-  };
+/** Для кожного з `few` — своє місце з `many`, по порядку й разом найближчі. */
+function nearest(few: readonly number[], many: readonly number[]): number[] {
+  type Pick = { far: number; to: number[] };
+  // `row[j]` — найкраще для вже пройдених `few` серед перших `j` місць.
+  let row = Array.from({ length: many.length + 1 }, (): Pick => ({ far: 0, to: [] }));
+  for (const from of few) {
+    const next: Pick[] = [{ far: Infinity, to: [] }];
+    many.forEach((to, j) => {
+      const far = row[j].far + Math.abs(to - from);
+      next.push(far < next[j].far ? { far, to: [...row[j].to, to] } : next[j]);
+    });
+    row = next;
+  }
+  return row[many.length].to;
 }
 
-/** Рядок слів `tl` щойно змінився з `was`: над кожним новим `_` — пробіл в акордах, над прибраним — його більше немає. */
-export function followPads(song: Song, tl: number, was: string) {
-  const { kind, text: now } = textLines(song)[tl];
-  if (kind !== "words" && kind !== "empty") return;
+/**
+ * Поділ від кнопки: `_` і його пробіл в акордах, `[стовпчик слів, стовпчик
+ * акордів]`. Після правок рядка пробіл уже не рівно над своїм `_`, тож пари —
+ * по порядку й найближчі; `_` без пари поставила людина.
+ */
+function pairsOf(chords: string, words: string): [number, number][] {
+  const pads = chords.includes(PAD) ? Array.from(chords.matchAll(/\u00a0/g), (m) => m.index) : [];
+  if (!pads.length) return [];
+  const cuts = cutsOf(words);
+  // Де пробілові кожного `_` стояти: два під одним довгим акордом — один за одним.
+  const places: number[] = [];
+  cuts.forEach((col, i) => places.push(Math.max(placeOver(chords, col) ?? col, (places[i - 1] ?? -1) + 1)));
+  return pads.length <= cuts.length
+    ? nearest(pads, places).map((place, i) => [cuts[places.indexOf(place)], pads[i]])
+    : nearest(places, pads).map((pad, i) => [cuts[i], pad]);
+}
+
+/** Рядок слів `tl` щойно змінився з `was`: де людина прибрала поділ від кнопки, зникає і його пробіл в акордах. */
+export function dropPads(song: Song, tl: number, was: string) {
+  const [over, line] = [textLines(song)[tl - 1], textLines(song)[tl]];
+  if (over?.kind !== "chords" || (line.kind !== "words" && line.kind !== "empty")) return;
+  const now = line.text;
   let a = 0;
   while (a < was.length && a < now.length && was[a] === now[a]) a++;
   let b = 0;
   while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
-  const [gone, added] = [was.slice(a, was.length - b), now.slice(a, now.length - b)];
-  if (!gone.includes("_") && !added.includes("_")) return;
-  const chords = chordsOver(song, textLines(song)[tl - 1]);
-  if (!chords) return;
-  if (gone.replace(/_/g, "") !== added.replace(/_/g, "")) {
-    // Змінились і самі слова: `_` старих прибираємо, `_` нових ставимо.
-    for (let i = gone.length - 1; i >= 0; i--) if (gone[i] === "_") chords.drop(a + i);
-    for (let i = 0; i < added.length; i++) if (added[i] === "_") chords.add(a + i);
-    return;
-  }
-  for (let i = 0, j = 0; i < gone.length || j < added.length; ) {
-    if (gone[i] === added[j]) {
-      i++;
-      j++;
-    } else if (gone[i] === "_") {
-      chords.drop(a + j);
-      i++;
-    } else chords.add(a + j++);
+  const kept = now.slice(a, now.length - b).split("_").length - 1;
+  const lost = pairsOf(over.text, was)
+    .filter(([cut]) => cut >= a && cut < was.length - b)
+    .slice(kept)
+    .map(([, pad]) => pad);
+  const gone: number[] = [];
+  for (const pad of lost.reverse()) {
+    song.text.delete(over.at + 1 + pad, 1);
+    if (glues(over.text, pad, gone)) song.text.insert(over.at + 1 + pad, " ");
+    else gone.push(pad);
   }
 }
 
@@ -112,9 +116,10 @@ export const canDivide = (song: Song): boolean => dividable(song.text);
 const dividable = memoOnDoc((text: Y.Text) => textLinesOf(text).some((l) => l.kind === "words" && bordersOf(l.text).length > 0));
 
 /**
- * Поставити `_` між складами в усій пісні; слів, де `_` уже є, не чіпає. Від
- * кінця пісні до початку, а в парі рядків — спершу слова: місця ще не
- * поділеного лишаються чинні.
+ * Поставити `_` між складами в усій пісні й `PAD` буквально над кожним: акорди
+ * лишаються над своїми літерами. Слів, де `_` уже є, не чіпає. Від кінця пісні
+ * до початку, а в парі рядків — спершу слова: місця ще не поділеного лишаються
+ * чинні.
  */
 export function divideWords(song: Song) {
   const lines = textLines(song);
@@ -122,8 +127,12 @@ export function divideWords(song: Song) {
     if (lines[tl].kind !== "words") continue;
     const cols = bordersOf(lines[tl].text).reverse();
     cols.forEach((col) => song.text.insert(lines[tl].at + 1 + col, "_"));
-    const chords = chordsOver(song, lines[tl - 1]);
-    cols.forEach((col) => chords?.add(col));
+    const over = lines[tl - 1];
+    if (over?.kind !== "chords") continue;
+    cols.forEach((col) => {
+      const at = placeOver(over.text, col);
+      if (at !== null) song.text.insert(over.at + 1 + at, PAD);
+    });
   }
 }
 
@@ -131,7 +140,11 @@ export function divideWords(song: Song) {
 
 const each = (at: readonly number[]): Chars[] => at.map((i) => [i, i + 1]);
 
-/** Що сховати в читанні, за номером рядка тексту: `_` між складами і пробіл акордів над кожним. */
+/**
+ * Що сховати в читанні, за номером рядка тексту: `_` між складами, який там
+ * нічого не зсуне, — у парі з пробілом акордів над ним або там, де праворуч
+ * акордів немає. Решта стоїть, як у правці.
+ */
 export const hiddenCuts = (song: Song): readonly Chars[][] => hiddenCutsOf(song.text);
 
 const hiddenCutsOf = memoOnDoc((text: Y.Text): Chars[][] => {
@@ -140,14 +153,18 @@ const hiddenCutsOf = memoOnDoc((text: Y.Text): Chars[][] => {
   lines.forEach((l, tl) => {
     const cuts = l.kind === "words" ? cutsOf(l.text) : [];
     if (!cuts.length) return;
-    out[tl] = each(cuts);
-    if (lines[tl - 1]?.kind !== "chords") return;
-    const spaces: number[] = [];
-    for (const col of cuts) {
-      const at = spaceOver(lines[tl - 1].text, col, spaces);
-      if (at !== null) spaces.push(at);
+    const chords = lines[tl - 1]?.kind === "chords" ? lines[tl - 1].text : "";
+    const hidden = new Set(cuts.filter((col) => placeOver(chords, col) === null));
+    const pads: number[] = [];
+    for (const [cut, pad] of pairsOf(chords, l.text)) {
+      if (glues(chords, pad, pads)) hidden.delete(cut);
+      else {
+        hidden.add(cut);
+        pads.push(pad);
+      }
     }
-    out[tl - 1] = each(spaces.sort((a, b) => a - b));
+    out[tl] = each(cuts.filter((col) => hidden.has(col)));
+    if (pads.length) out[tl - 1] = each(pads);
   });
   return out;
 });

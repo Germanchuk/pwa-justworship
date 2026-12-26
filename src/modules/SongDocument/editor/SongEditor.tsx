@@ -145,7 +145,7 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   };
   // `_` рівняє слова з акордами — без акордів його не видно (`DISP-13`).
   const noPads = !display.chords;
-  // `_` між складами й пробіл акордів над ним у читанні сховано (`SONG-189`); пробіл залежить від сусіднього рядка, тож — у ключі.
+  // Поділ на склади, що нічого не зсуває, у читанні сховано разом із пробілом акордів (`SONG-189`); пробіл залежить від сусіднього рядка, тож — у ключі.
   const cuts = canEdit ? null : hiddenCuts(song);
   const cutsKey = JSON.stringify(cuts?.map((c) => (c.length ? c : 0)));
   const decorate = useCallback(
