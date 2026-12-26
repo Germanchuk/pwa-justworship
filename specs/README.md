@@ -81,4 +81,4 @@
 - [note-edges-by-grid](changes/note-edges-by-grid/proposal.md) — межі примітки: є сітка — час, немає — текст; в аркуші крайні рядки обрізані за місцем межі (ADR-0023)
 - [song-views](changes/song-views/proposal.md) — кілька виглядів пісні на одному екрані: одне місце в пісні на всі, Аркуш чи Смуга над табами й кахоном замість «де ми», спливаючі картки приміток
 - [bars-across-lines](changes/bars-across-lines/proposal.md) — такт через кінець рядка, помилки тактів хвилею, два кольори акордів, `___` для вирівнювання слів (ADR-0026)
-- [vocal-editor](changes/vocal-editor/proposal.md) — редактор вокалу: нота на кожен склад, ▶ з тихими акордами (прототип на препроді, ADR-0027)
+- [vocal-editor](changes/vocal-editor/proposal.md) — редактор вокалу: нота на кожен склад, ▶ з тихими акордами (2.37.0, ADR-0027)
