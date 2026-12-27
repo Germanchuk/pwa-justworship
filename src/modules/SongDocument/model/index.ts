@@ -8,6 +8,7 @@ export * from "./sungTime";
 export * from "./vocal";
 export * from "./bars";
 export * from "./read";
+export { rowBefore } from "./rowBreak";
 export * from "./write";
 export * from "./meta";
 export * from "./personal";

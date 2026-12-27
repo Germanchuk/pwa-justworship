@@ -10,8 +10,12 @@
  * Міняються лише пробіли в акордах, а в словах — пробіли між словами й `_`
  * всередині слова (`SONG-177`): він потрібен там, де акорди над словом не
  * влазять. Літер і акордів розкладка не чіпає, тож і тактів теж.
+ *
+ * Слова починаються з першої позиції рядка (`SONG-197`). Коли перший склад — не
+ * під першим акордом, рядок має починатися далі: `layOut` каже, з якого символу
+ * (`cut`), а розрізає там `rowBreak.ts`.
  */
-import type { LineBars } from "./bars";
+import { tickCols, type LineBars } from "./bars";
 import { lineAt, textLine } from "./read";
 import type { Song } from "./song";
 import type { Syllable } from "./sung";
@@ -26,9 +30,7 @@ export type ChordSpan = { tick: number; col: number };
  */
 export function chordSpans(chords: string, { ticks, knots, blocks }: LineBars): ChordSpan[] | null {
   if (!ticks || /[^\s|]/.test(chords.slice(0, knots[0].char))) return null;
-  const cols = new Map<number, number>();
-  // На одному тіку — кінець акорду, риска й наступний акорд; його початок — найправіший.
-  knots.forEach(({ tick, char }) => cols.set(tick, Math.max(char, cols.get(tick) ?? 0)));
+  const cols = tickCols(knots);
   // Такт не закрито в цьому рядку — під останнім акордом усе до кінця рядка.
   if (!chords.slice(0, cols.get(ticks)).endsWith("|")) cols.set(ticks, Infinity);
   return [...new Set([0, ...blocks.flatMap((b) => [b.from, b.to]), ticks])].sort((a, b) => a - b).map((tick) => ({ tick, col: cols.get(tick)! }));
@@ -53,13 +55,15 @@ const resize = (at: number, was: number, now: number, char: string): SpaceEdit[]
  * там — нічого. Розкладаються заново лише акорди, у яких склади змінились:
  * перший склад акорду стає рівно під ним, решта йдуть за ним, а зайві пробіли
  * зникають. Інші акорди лишаються, як їх набрали.
+ *
+ * `cut` — символ розкладеного рядка, з якого він має починатися: риска чи акорд, під
+ * яким перший склад. З нього ж починаються й слова, а все ліворуч — без слів.
  */
 export function layOut(chords: string, words: string, spans: readonly ChordSpan[], syllables: readonly Syllable[], times: readonly number[]) {
   const under = times.map((t) => chordAtTick(spans, t));
   const now = chordsOver(syllables, spans);
   const fresh = new Set(under.flatMap((n, i) => (n === now[i] ? [] : [n, now[i]])));
-  const edits: { chords: SpaceEdit[]; words: SpaceEdit[] } = { chords: [], words: [] };
-  if (!fresh.size) return edits;
+  const edits: { chords: SpaceEdit[]; words: SpaceEdit[]; cut: number } = { chords: [], words: [], cut: 0 };
 
   // Вирівнювання перед складом: перед першим — від початку рядка, далі — пробіли, крім одного, чи `_`.
   const pads = syllables.map(({ from }, i) => {
@@ -67,6 +71,10 @@ export function layOut(chords: string, words: string, spans: readonly ChordSpan[
     const run = /( +|_+)$/.exec(words.slice(0, from))?.[0] ?? "";
     return run.startsWith(" ") ? { at: from, char: " ", size: run.length - 1 } : { at: from, char: "_", size: run.length };
   });
+  /** Акорд, з якого рядок почнеться. */
+  const start = under[0];
+  if (start || pads[0].size) fresh.add(start);
+  if (!fresh.size) return edits;
   /** Місце, яке займає написане між вирівнюваннями складів `i` і `i + 1`. */
   const width = (i: number) => (i + 1 < syllables.length ? syllables[i + 1].from - pads[i + 1].size : words.length) - syllables[i].from;
 
@@ -83,19 +91,21 @@ export function layOut(chords: string, words: string, spans: readonly ChordSpan[
   for (let n = 0; n + 1 < spans.length; n++) {
     const open = spans[n + 1].col === Infinity; // край незакритого такту: розсувати нема чого
     const piece = chords.slice(spans[n].col, spans[n + 1].col);
-    let room = fresh.has(n) ? squeezed(piece).length : piece.length;
+    const tight = fresh.has(n) || n < start; // акорди перед початком рядка слів над собою не мають
+    let room = tight ? squeezed(piece).length : piece.length;
+    // Риска перед першим акордом рядка — теж його початок.
+    if (n + 1 === start) edits.cut = col + room - (/\|\s*$/.exec(squeezed(piece))?.[0].length ?? 0);
     while (under[i] === n) {
       const was = syllables[i].from - spans[n].col;
-      // Рядок починається, де й починався: перший акорд стоїть за рискою, а слова — зазвичай ні.
-      const at = !i && !n ? (fresh.has(n) && was > 0 ? end : syllables[0].from) : Math.max(end, fresh.has(n) ? (n ? col : 0) : col + was);
+      const at = i ? Math.max(end, fresh.has(n) ? (n > start ? col : 0) : col + was) : edits.cut + end;
       room = Math.max(room, at - col + 1);
       put(at);
     }
     // Наступний акорд — не раніше, ніж скінчиться склад; починається з ним свій — і пробіл перед тим.
-    const starts = under[i] === n + 1 && (fresh.has(n) || fresh.has(n + 1) || syllables[i].from === spans[n + 1].col);
+    const starts = n >= start && under[i] === n + 1 && (fresh.has(n) || fresh.has(n + 1) || syllables[i].from === spans[n + 1].col);
     if (starts) room = Math.max(room, end - col);
-    else if (fresh.has(n) && n + 2 < spans.length) room = Math.max(room, letters - col);
-    if (!open) edits.chords.push(...respace(piece, room, fresh.has(n)).map((e) => ({ ...e, at: e.at + spans[n].col })));
+    else if (fresh.has(n) && n >= start && n + 2 < spans.length) room = Math.max(room, letters - col);
+    if (!open) edits.chords.push(...respace(piece, room, tight).map((e) => ({ ...e, at: e.at + spans[n].col })));
     col += room;
   }
   return edits;
@@ -117,15 +127,21 @@ function respace(piece: string, room: number, fresh: boolean): SpaceEdit[] {
   });
 }
 
-/** Розкласти рядок пісні `ln` під часи його складів (у транзакції). Рядків без тактів і набраних довільно не чіпає: там місце нічого не означає. */
-export function laySheet(song: Song, ln: number, bars: LineBars, syllables: readonly Syllable[], times: readonly number[]) {
+/**
+ * Розкласти рядок пісні `ln` під часи його складів (у транзакції). Рядків без
+ * тактів і набраних довільно не чіпає: там місце нічого не означає. Повертає,
+ * з якого символу рядок має починатися (`layOut`).
+ */
+export function laySheet(song: Song, ln: number, bars: LineBars, syllables: readonly Syllable[], times: readonly number[]): number {
   const { chords, words, first, texts } = lineAt(song, ln);
   const spans = chordSpans(chords, bars);
-  if (!spans || !syllables.length || texts < 2) return;
+  // «  /Приспів»: без відступу це вже структурна примітка, а не слова.
+  if (!spans || !syllables.length || texts < 2 || /^\s+\//.test(words)) return 0;
   const edits = layOut(chords, words, spans, syllables, times);
   // Знизу вгору і справа наліво — решта місць лишається чинною.
   respell(song, first + 1, edits.words);
   respell(song, first, edits.chords);
+  return edits.cut;
 }
 
 function respell(song: Song, tl: number, edits: readonly SpaceEdit[]) {

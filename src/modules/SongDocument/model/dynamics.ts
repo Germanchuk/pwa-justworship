@@ -506,6 +506,30 @@ export function mergePlans(song: Song, into: Line, gone: Line, shift: number) {
   });
 }
 
+/**
+ * Межу сусідніх рядків `left` і `right` пересунули на `by` тіків (`rowBreak.ts`):
+ * усе, що мало межі в часі, лишається, де звучало, — міняється лише, від
+ * котрого рядка його лічать. `length` — скільки тривав `left`. Викликати в транзакції.
+ */
+export function movePlansBorder(song: Song, left: Line, right: Line, length: number, by: number) {
+  const border = length + by;
+  const lines = layout(song).map((l) => l.line);
+  // Рядки між ними часу не мають: межа на такому — кінець `left`.
+  const between = lines.slice(lines.indexOf(left) + 1, lines.indexOf(right));
+  const moved = (edge: PlanEdge, side: "start" | "end"): PlanEdge => {
+    const on = (line: Line) => pointsTo(song.doc, edge.line, line);
+    const onRight = on(right);
+    if (!onRight && !on(left) && !between.some(on)) return edge;
+    const at = onRight ? length + edge.tick : on(left) ? Math.min(edge.tick, length) : length;
+    if (side === "start" ? at < border : at <= border) return { line: markerId(left), tick: side === "end" && at === border ? LINE_END : at };
+    return { line: markerId(right), tick: onRight && edge.tick === LINE_END ? LINE_END : at - border };
+  };
+  spans(song).forEach(({ start, end, set }) => {
+    const [a, b] = [moved(start, "start"), moved(end, "end")];
+    if (a !== start || b !== end) set(a, b);
+  });
+}
+
 // ── Записане до 2026-12-05 ─────────────────────────────────────────────────
 
 /** Колір на маркері рядка — так динаміку зберігали до задумів. */

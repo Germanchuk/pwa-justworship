@@ -109,7 +109,22 @@ function divide(song: Song, r: () => number) {
   return `межа складу ${ln}:${at}`;
 }
 
-/** Зсунути, розтягнути випадковий склад чи скинути час рядка: пораховане до запису читається з пісні тим самим (`SONG-192`, `SONG-196`). */
+/** Акорди й склади від початку пісні: межа рядків, яку рухає перший склад (`SONG-197`), часу не міняє. */
+function inSong(song: Song) {
+  const bars = songBars(song, readMeta(song.doc).timeSignature);
+  const start = (ln: number) => bars.slice(0, ln).reduce((sum, b) => sum + b.ticks, 0);
+  return {
+    start,
+    chords: bars.flatMap((b, ln) => b.blocks.filter((x) => !x.tail).map((x) => `${x.name}@${start(ln) + x.from}`)),
+    sung: new Map(sungTimes(song).flatMap((line, ln) => line.map((s) => [s.key, [start(ln) + s.from, start(ln) + s.to]]))),
+  };
+}
+
+/**
+ * Зсунути, розтягнути випадковий склад чи скинути час рядка: пораховане до
+ * запису читається з пісні тим самим (`SONG-192`, `SONG-196`), а решта пісні
+ * звучить, де й звучала.
+ */
 function retime(song: Song, r: () => number) {
   const steps = sungTimes(song).flat();
   if (!steps.length) return "нічого";
@@ -122,11 +137,15 @@ function retime(song: Song, r: () => number) {
   const name = `${roll < 0.75 ? "рух" : "довжина"} ${ln}:${key} ${by}`;
   const next = roll < 0.75 ? movedSyllable(song, ln, key, from + by) : stretchedSyllable(song, ln, key, to + by);
   if (!next) return `${name} — нікуди`;
+  const was = inSong(song);
+  const want = new Map(was.sung);
+  next.forEach((s) => want.set(s.key, [was.start(ln) + s.from, was.start(ln) + s.to]));
   undoable(song, () => placeSungLine(song, ln, next));
-  const line = sungTimes(song)[ln];
+  const now = inSong(song);
+  expect(now.chords, name).toEqual(was.chords);
   // Склад без голосної, на який став акорд («на-в-і»), входить у сусідній (`SONG-194`); час решти — той самий.
-  if (line.length === next.length) expect(line, name).toEqual(next);
-  else expect(line.map((s) => s.from), name).toEqual(next.filter((s) => line.some(({ key }) => key === s.key)).map((s) => s.from));
+  if (now.sung.size === want.size) expect(now.sung, name).toEqual(want);
+  else now.sung.forEach(([from], key) => expect(from, name).toBe(want.get(key)?.[0]));
   return name;
 }
 

@@ -176,5 +176,15 @@ const byLine = memoOnDoc((text: Y.Text, timeSignature: string) => {
   return new Map(layoutOf(text).map((l, ln) => [l.line, bars[ln]] as const));
 });
 
+/**
+ * Стовпчик, з якого починається кожен тік рядка акордів. На одному тіку стоять
+ * кінець слота, риска й наступний слот; початок останнього — найправіший.
+ */
+export function tickCols(knots: readonly ChordKnot[]): Map<number, number> {
+  const cols = new Map<number, number>();
+  knots.forEach(({ tick, char }) => cols.set(tick, Math.max(char, cols.get(tick) ?? 0)));
+  return cols;
+}
+
 /** Частина такту, на яку припадає тік рядка `tick`; за кінцем — остання, рядок без тактів — `undefined`. */
 export const partAt = (parts: readonly BarPart[], tick: number): BarPart | undefined => parts.find((p) => tick < p.at + p.to - p.from) ?? parts[parts.length - 1];

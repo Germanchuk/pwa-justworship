@@ -44,8 +44,10 @@
  */
 import * as Y from "yjs";
 import { rowsOf, scaleOf, staleCajon, staleGrid, stepsPerBeat, TICKS, timedCells, upgradeCajon, upgradeGrid } from "./cells";
-import { newSlot } from "./lanes";
-import type { Line } from "./song";
+import type { LineBars } from "./bars";
+import { allLanes, newSlot } from "./lanes";
+import { readMeta } from "./meta";
+import type { Line, Song } from "./song";
 
 /** Доріжки редактора доріжок: таби — на нотному стані, кахон — сіткою кроків (ADR-0019). */
 export type StaffKind = "tab" | "cajon";
@@ -457,6 +459,40 @@ export function joinClips(kind: StaffKind, clips: readonly BarClip[]): BarClip {
     out.ticks += c.ticks;
   }
   return out;
+}
+
+/**
+ * Межу сусідніх рядків `left` і `right` пересунули на `by` тіків (`rowBreak.ts`):
+ * ноти, паузи й повтори їхніх табів і ударних лишаються, де звучали. `was` — такти
+ * обох рядків до того. Викликати в транзакції.
+ */
+export function moveStaffBorder(song: Song, [left, right]: readonly [Line, Line], was: readonly [LineBars, LineBars], by: number) {
+  const { timeSignature } = readMeta(song.doc);
+  const length = was[0].ticks;
+  const border = length + by;
+  /** Де починаються такти обох рядків: за ними лічать повтори. */
+  const bars = was.map(({ parts }, i) => parts.filter((p) => !p.from).map((p) => p.at + (i ? length : 0)));
+  const rows = [
+    { line: left, ticks: length, bars: bars[0], from: 0, to: border },
+    { line: right, ticks: was[1].ticks, bars: bars[1], from: border, to: length + was[1].ticks },
+  ];
+  for (const { id, kind } of allLanes(song.doc)) {
+    if (!isStaffKind(kind)) continue;
+    const clip = joinClips(kind, rows.map(({ line, ticks }) => readRange(kind, line.get(id), timeSignature, 0, ticks)));
+    const repeats = new Map(rows.flatMap(({ line, bars }) => Array.from(barRepeats(line.get(id)), ([n, sides]) => [bars[n], sides] as const)));
+    for (const { line, ticks, from, to } of rows) {
+      const slot = staffSlotForWrite(kind, line, id);
+      clearRange(kind, slot, timeSignature, 0, ticks);
+      writeRange(slot, timeSignature, 0, to - from, sliceClip(clip, from, to));
+      if (!repeats.size) continue;
+      mapOf(slot, "repeats").clear();
+      bars.flat().filter((at) => at >= from && at < to).forEach((at, n) => {
+        const { start, end } = repeats.get(at) ?? {};
+        if (start) toggleRepeat(slot, n, "start");
+        if (end) toggleRepeat(slot, n, "end");
+      });
+    }
+  }
 }
 
 /** Чи вміщається такт `clip` у такт завдовжки `ticks`: усе, що в ньому записано, — раніше за кінцем. */
