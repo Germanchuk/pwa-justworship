@@ -12,21 +12,22 @@
  *  - **Аркуш → час.** Під яким акордом склад, каже лише Аркуш (`chordsOver`).
  *    Нічого не записано — звідти ж і місце в межах акорду.
  *  - **Час → Аркуш.** Зсунули склад — час записано, а Аркуш розсунуто так, щоб
- *    кожен склад стояв під своїм акордом (`sheetLayout.ts`), а рядок починався з
- *    акорду першого складу (`rowBreak.ts`), — однією правкою.
+ *    кожен склад стояв під своїм акордом (`sheetLayout.ts`), а рядок починався,
+ *    де вступає перший склад, і був записаний найкоротше (`rowBreak.ts`), —
+ *    однією правкою.
  *  - **Знову Аркуш** (`SONG-195`). Записане місце чинне, поки склад стоїть під
  *    своїм акордом, хоч би скільки тактів чи слів додали поруч. Дописаний склад
  *    стає між сусідами. Переставили під інший акорд — час з Аркуша; повернули —
  *    знову записаний. Аркуш при цьому нічого не пише: усе вирішує читання.
  */
 import * as Y from "yjs";
-import { songBars, tickCols, type LineBars } from "./bars";
+import { barsOfTexts, songBars, tickCols, type LineBars } from "./bars";
 import { TICKS } from "./cells";
 import { memoOnDoc } from "./memo";
 import { readMeta } from "./meta";
-import { layout, lineAt, textLine } from "./read";
-import { roomAtEnd, rowBefore, startEarlier, startLater } from "./rowBreak";
-import { chordAtTick, chordsOver, chordSpans, laySheet, type ChordSpan } from "./sheetLayout";
+import { layout, lineAt, lineKind, textLine } from "./read";
+import { padded, roomAtEnd, rowBefore, spellRows, writeRows } from "./rowBreak";
+import { chordAtTick, chordsOver, chordSpans, isLaidOut, layOut, respellWords, type ChordSpan } from "./sheetLayout";
 import { songOf, type Line, type Song } from "./song";
 import { charIds, markLine, sungLines, type SungLine } from "./sung";
 import { syllableText } from "./syllables";
@@ -253,7 +254,7 @@ function roomBefore(song: Song, ln: number): number {
 }
 
 /** Коли доспівано рядок `ln`; слів у ньому немає — 0. */
-const sungUntil = (song: Song, ln: number) => sungTimes(song)[ln].slice(-1)[0]?.to ?? 0;
+const sungUntil = (song: Song, ln: number) => sungTimes(song)[ln]?.slice(-1)[0]?.to ?? 0;
 
 /**
  * Рядок, де склад `key` починається о `tick`, а решта після нього йде слідом
@@ -307,13 +308,11 @@ export function nearGrid(tick: number, grid: number, home: number) {
 
 // ── Правки (у транзакції) ──────────────────────────────────────────────────
 
-/** Записати час рядка `ln` — усім його складам. */
-function record(song: Song, ln: number, line: readonly SungStep[]) {
-  markLine(song, ln);
+/** Записати час рядка `ln` складам з номерами `keys`. */
+function record(song: Song, ln: number, line: readonly SungStep[], keys: readonly string[]) {
   const stored = sungTimeMap(song.doc);
-  const { steps, spans } = timedLines(song)[ln]!;
-  // Номери — щойно закріплені: склад без голосної міг дістати новий.
-  steps.forEach(({ key }, k) => {
+  const { spans } = timedLines(song)[ln]!;
+  keys.forEach((key, k) => {
     const { from: t, len } = line[k];
     const was = stored.get(key);
     const chord = spans?.[chordAtTick(spans, t)];
@@ -322,60 +321,67 @@ function record(song: Song, ln: number, line: readonly SungStep[]) {
   });
 }
 
-/**
- * Записати рядок `ln` таким, як його порахували `movedSyllable` чи
- * `stretchedSyllable`, і розкласти під нього Аркуш. Слова починаються з першої позиції,
- * тож рядок починається з акорду, під яким перший склад (`SONG-197`): решта
- * акордів переходить у попередній рядок чи з нього (`rowBreak.ts`).
- */
-export function placeSungLine(song: Song, ln: number, line: readonly SungStep[]) {
-  const early = -line[0].from;
-  if (early > 0) {
-    const prev = rowBefore(song, ln);
-    const { line: marker } = lineAt(song, ln);
-    let taken = 0;
-    keepSung(song, prev, () => (taken = startEarlier(song, prev, ln, early, sungUntil(song, prev))));
-    const at = rowOf(song, marker);
-    return laySungLine(song, at, line.map((s) => ({ ...s, from: s.from + taken, to: s.to + taken })));
-  }
-  laySungLine(song, ln, line);
+/** Закріпити склади рядка `ln` — і повернути їхні номери: склад без голосної міг дістати новий. */
+function pinned(song: Song, ln: number, leaves?: Parameters<typeof markLine>[2]): string[] {
+  markLine(song, ln, leaves);
+  return timedLines(song)[ln]!.steps.map((s) => s.key);
 }
 
-function laySungLine(song: Song, ln: number, line: readonly SungStep[]) {
-  const { steps, spans } = timedLines(song)[ln]!;
+/**
+ * Записати рядок `ln` таким, як його порахували `movedSyllable` чи
+ * `stretchedSyllable`, і узгодити з ним Аркуш (`SONG-192`, `SONG-197`,
+ * `SONG-198`): рядок починається, де вступає перший склад, акорди записано
+ * найкоротше й розсунуто рівно настільки, щоб кожен склад стояв під своїм.
+ */
+export function placeSungLine(song: Song, ln: number, line: readonly SungStep[]) {
+  const { steps, spans, words } = timedLines(song)[ln]!;
   const times = line.map((s) => s.from);
-  const chord = (k: number) => spans && chordAtTick(spans, times[k]);
+  const laid = isLaidOut(song, ln, spans);
+  const prev = laid ? rowBefore(song, ln) : -1;
+  const above = prev < 0 ? null : timedLines(song)[prev];
+  const sung = above ? sungTimes(song)[prev] : [];
+  const next = laid ? spellRows(song, prev, ln, times[0], sungUntil(song, prev)) : null;
+
   // Склад, який відділив акорд, відсунули від нього — він лишається складом.
-  const parted = new Set(steps.filter((_, k) => k && chord(k) === chord(k - 1)).map((s) => s.from));
-  markLine(song, ln, (turn) => parted.has(turn.at));
-  record(song, ln, line);
-  const cut = laySheet(song, ln, songBars(song, readMeta(song.doc).timeSignature)[ln], steps, times);
-  if (!cut) return;
-  const { line: marker } = lineAt(song, ln);
-  const by = spans![chord(0)!].tick;
-  let moved = false;
-  keepSung(song, rowBefore(song, ln), () => (moved = startLater(song, ln, cut, by)));
-  if (moved) record(song, rowOf(song, marker), line.map((s) => ({ ...s, from: s.from - by, to: s.to - by })));
+  const chord = (t: number) => (t < 0 ? `<${above?.spans ? chordAtTick(above.spans, t + above.bars.ticks) : 0}` : spans && chordAtTick(spans, t));
+  const parted = new Set(steps.filter((_, k) => k && chord(times[k]) === chord(times[k - 1])).map((s) => s.from));
+  const keys = pinned(song, ln, (turn) => parted.has(turn.at));
+  if (!next) return record(song, ln, line, keys);
+
+  const { by, left, right } = next;
+  const chords = layout(song).map((l) => (lineKind(l) === "note" ? "" : l.chords));
+  if (left) chords.splice(prev < 0 ? ln : prev, prev < 0 ? 0 : 1, left.text);
+  const at = ln + (left && prev < 0 ? 1 : 0);
+  chords[at] = right.text;
+  const bars = barsOfTexts(chords, readMeta(song.doc).timeSignature);
+
+  const own = layOut(right.text, words, chordSpans(right.text, bars[at])!, steps, times.map((t) => t - by));
+  const under = left && above?.spans && isLaidOut(song, prev, above.spans) ? chordSpans(left.text, bars[prev])! : null;
+  // Попередній рядок записано заново з такту на межі, а його останній склад має лишитись під своїм акордом.
+  const upper = under && layOut(left!.text, above!.words, under, above!.steps, sung.map((s) => s.from), under.findIndex((s) => s.tick >= left!.since));
+  respellWords(song, ln, own.words);
+  if (upper) respellWords(song, prev, upper.words);
+  const [marker, aboveMarker] = [lineAt(song, ln).line, prev < 0 ? null : lineAt(song, prev).line];
+  const aboveKeys = above && left ? above.steps.map((s) => s.key) : [];
+  writeRows(song, { ...next, left: left && upper ? padded(left, upper.chords) : left, right: padded(right, own.chords) });
+  if (aboveKeys.length) holdLine(song, rowOf(song, aboveMarker!), sung);
+  record(song, rowOf(song, marker), line.map((s) => ({ ...s, from: s.from - by, to: s.to - by })), keys);
 }
 
 /** Номер рядка пісні за його маркером. */
 const rowOf = (song: Song, marker: Line) => layout(song).findIndex((l) => l.line === marker);
 
-/** Акорди рядка `ln` міняються (`change`), а його склади звучать, де й звучали: сусідні рядки не рухаються (`SONG-183`). */
-function keepSung(song: Song, ln: number, change: () => unknown) {
-  const was = ln < 0 ? [] : sungTimes(song)[ln];
-  const marker = was.length ? lineAt(song, ln).line : null;
-  change();
-  if (!marker) return;
-  const at = rowOf(song, marker);
-  const now = sungTimes(song)[at];
-  if (was.every((s, i) => s.from === now[i].from && s.to === now[i].to)) return;
-  const own = ended(was.map((s) => ({ ...s, len: undefined })), songBars(song, readMeta(song.doc).timeSignature)[at].ticks);
-  record(song, at, was.map((s, i) => ({ ...s, len: own[i].to === s.to ? undefined : s.to - s.from })));
+/** Акорди рядка `ln` записано заново, а його склади звучать, де й звучали (`was`): сусідні рядки не рухаються (`SONG-183`). */
+function holdLine(song: Song, ln: number, was: readonly SungStep[]) {
+  const now = sungTimes(song)[ln];
+  const stored = sungTimeMap(song.doc);
+  if (was.every((s, i) => s.from === now[i]?.from && s.to === now[i].to && !stored.has(s.key))) return;
+  const own = ended(was.map((s) => ({ ...s, len: undefined })), songBars(song, readMeta(song.doc).timeSignature)[ln].ticks);
+  record(song, ln, was.map((s, i) => ({ ...s, len: own[i].to === s.to ? undefined : s.to - s.from })), pinned(song, ln));
 }
 
 /** Закріпити рядок `ln` таким, як він зараз звучить: складу дають ноту, і далі правки в Аркуші її ритму не зсувають (`SONG-195`). */
-export const pinSungTime = (song: Song, ln: number) => record(song, ln, sungTimes(song)[ln]);
+export const pinSungTime = (song: Song, ln: number) => record(song, ln, sungTimes(song)[ln], pinned(song, ln));
 
 /** Забути записаний час рядка: далі він — той, що видно в Аркуші. */
 export const resetSungTime = (song: Song, ln: number) => sungLines(song)[ln].steps.forEach((s) => sungTimeMap(song.doc).delete(s.key));
@@ -388,5 +394,5 @@ export const resetSungTime = (song: Song, ln: number) => sungLines(song)[ln].ste
 export function holdSungTime(song: Song): () => void {
   const stored = sungTimeMap(song.doc);
   const held = sungTimes(song).filter((line) => line.some((s) => stored.has(s.key)));
-  return () => held.forEach((line) => record(song, line[0].ln, line));
+  return () => held.forEach((line) => record(song, line[0].ln, line, pinned(song, line[0].ln)));
 }

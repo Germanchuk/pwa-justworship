@@ -12,17 +12,18 @@ export function eraseIn(song: Song, ln: number, from: number, to: number) {
 }
 
 /**
- * Замінити текст рядка тексту `ln` на `text` — лише різницю: спільний початок
- * і кінець лишаються на місці, тож позначки приміток на них не зсуваються.
+ * Замінити текст рядка тексту `ln` (чи його символи `[from, to)`) на `text` — лише
+ * різницю: спільний початок і кінець лишаються на місці, тож позначки приміток
+ * на них не зсуваються.
  */
-export function replaceIn(song: Song, ln: number, text: string) {
-  const old = textLine(song, ln).text;
+export function replaceIn(song: Song, ln: number, text: string, from = 0, to?: number) {
+  const old = textLine(song, ln).text.slice(from, to);
   let a = 0;
   while (a < old.length && a < text.length && old[a] === text[a]) a++;
   let b = 0;
   while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
-  eraseIn(song, ln, a, old.length - b);
-  if (text.length - b > a) insertIn(song, { line: ln, offset: a }, text.slice(a, text.length - b));
+  eraseIn(song, ln, from + a, from + old.length - b);
+  if (text.length - b > a) insertIn(song, { line: ln, offset: from + a }, text.slice(a, text.length - b));
 }
 
 /**

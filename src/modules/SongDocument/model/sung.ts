@@ -116,12 +116,15 @@ function read(text: Y.Text, marks: readonly Mark[], divide: Divide): SungLine[] 
       const syllables = starts.map((from, i): Syllable => {
         const to = starts[i + 1] ?? word.to;
         const inside = cells.filter((c) => c.at >= from && c.at < to);
-        const vowels = inside.filter(isVowel);
+        // Акорд посеред складу ділить його й далі (`markLine`): номер — від частини з голосною, а не від сусідньої.
+        const cuts = [from, ...turns.map((t) => t.at).filter((t) => t > from && t < to), to];
+        const core = cuts.slice(1).map((end, k) => inside.filter((c) => c.at >= cuts[k] && c.at < end)).find((part) => part.some(isVowel)) ?? inside;
+        const main = core.find(isVowel);
         const syllable = { key: "", from, to, first: inside[0].letter, last: inside[inside.length - 1].letter };
         const step = { ...syllable, from: i ? from : (waiting ?? from) };
-        const own = markOf(vowels[0] ?? inside[0]).syl ?? inside.map((c) => markOf(c).syl).find(Boolean) ?? null;
+        const own = markOf(main ?? core[0]).syl ?? core.map((c) => markOf(c).syl).find(Boolean) ?? null;
         steps.push(step);
-        drafts.push({ syllable, step, own, id: markOf(vowels[0] ?? inside[0]).id, vowel: vowels.length > 0 });
+        drafts.push({ syllable, step, own, id: markOf(main ?? core[0]).id, vowel: !!main });
         return syllable;
       });
       list.push({ ...word, syllables, turns });

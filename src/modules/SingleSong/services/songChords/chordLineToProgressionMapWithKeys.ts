@@ -158,7 +158,7 @@ export function isCleanDivision(slots: number, pulsesPerBar: number): boolean {
  * Запис, що в такті нічого не важить і слота не займає (`SONG-30`): повтор
  * (`x2`, `(x2)`), самі дужки чи невидимі символи.
  */
-const isWeightless = (token: string) => /^\(?[xх×]\d+\)?$/i.test(token) || /^[()\u200B-\u200D\uFEFF]+$/.test(token);
+export const isWeightless = (token: string) => /^\(?[xх×]\d+\)?$/i.test(token) || /^[()\u200B-\u200D\uFEFF]+$/.test(token);
 
 /**
  * Розбирає на такти кілька рядків акордів, що йдуть поспіль (`SONG-174`): такт

@@ -20,6 +20,15 @@ export function moveWordsNote(from: Line, to: Line, note: NoteRecord) {
   notesOf(to, "words").set(note.id, note);
 }
 
+/** Межі приміток, що тримаються за текст: стерти символ під межею — зсунути чи загубити позначене. `end` — за останнім позначеним. */
+export const markedEdges = (song: Song): { at: Pos; end: boolean }[] =>
+  textLines(song).flatMap(({ line }) =>
+    Array.from(notesOf(line, "words")?.values() ?? []).flatMap((note) => {
+      const ends = isTimeRange(note) || note.lead === "time" ? null : textEnds(song, note);
+      return ends ? [{ at: ends.a, end: false }, { at: ends.f, end: true }] : [];
+    }),
+  );
+
 /**
  * Акорди переписують в інший рядок, а це нові символи, тож позначки на них
  * прив'язуються наново. Викликати до правки; повернене — після: `where` каже, де тепер

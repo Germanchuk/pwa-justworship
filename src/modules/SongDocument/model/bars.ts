@@ -15,15 +15,19 @@
  * хвоста після нього (`SONG-46`) та тактів, де нічого не звучить (`SONG-45`).
  */
 import * as Y from "yjs";
-import { analyzeChain, isBarOff, type ChainBar, type ChainToken } from "#modules/SingleSong/services/songChords/chordLineToProgressionMapWithKeys";
+import { analyzeChain, isBarOff, isCleanDivision, type ChainBar, type ChainToken } from "#modules/SingleSong/services/songChords/chordLineToProgressionMapWithKeys";
 import { SILENCE_MARK } from "#utils/chordSyntax";
 import { pulseTicks } from "./cells";
 import { memoOnDoc } from "./memo";
 import { isChordToken, layoutOf, lineKind } from "./read";
 import type { Line, Song } from "./song";
 
-/** Такт пісні: скільки триває (тіки позначок) і його частини по рядках — зазвичай одна. */
-export type SongBar = { ticks: number; parts: BarPart[] };
+/**
+ * Такт пісні: скільки триває (тіки позначок) і його частини по рядках — зазвичай
+ * одна. `even` — ділиться чисто й звучить увесь: той самий такт можна записати
+ * іншою кількістю слотів (`rowBreak.ts`).
+ */
+export type SongBar = { ticks: number; parts: BarPart[]; even: boolean };
 /** Частина такту в рядку пісні `ln`: від тіку рядка `at`; у самому такті — `[from, to)`. */
 export type BarPart = { bar: SongBar; ln: number; at: number; from: number; to: number };
 
@@ -65,7 +69,7 @@ export type LineBars = {
 };
 
 /** Долей у такті — чисельник розміру (`4/4` → 4, `6/8` → 6). */
-const pulsesPerBar = (timeSignature: string) => {
+export const pulsesPerBar = (timeSignature: string) => {
   const n = Number(timeSignature.split("/")[0]);
   return n > 0 ? n : 4;
 };
@@ -108,15 +112,15 @@ function readChain(chain: readonly number[], texts: readonly string[], timeSigna
       // Риска, що стоїть у рядку сама, — межа сусіднього такту, а не частина помилки.
       extents([bar.opener, ...slots, bar.closer]).forEach((span, i) => (!slots.length || written.has(i)) && out[chain[i]].issues.push(span));
     }
-    if (bar.closed && bar.length > 0) addTimed(bar, chain, pulseTicks(timeSignature), out);
+    if (bar.closed && bar.length > 0) addTimed(bar, chain, pulseTicks(timeSignature), !bar.marked && isCleanDivision(bar.slotCount, pulses), out);
   }
 }
 
-function addTimed(bar: ChainBar, chain: readonly number[], perPulse: number, out: LineBars[]) {
+function addTimed(bar: ChainBar, chain: readonly number[], perPulse: number, even: boolean, out: LineBars[]) {
   const tickOf = (slot: number) => Math.round(slot * bar.slotSize * perPulse);
   const { tokens, opener } = bar;
   const closer = bar.marked ? null : bar.closer;
-  const songBar: SongBar = { ticks: tickOf(tokens.length), parts: [] };
+  const songBar: SongBar = { ticks: tickOf(tokens.length), parts: [], even };
   const chars = extents([opener, ...tokens, closer]);
   chars.forEach((span, i) => out[chain[i]].timed.push(span));
 
