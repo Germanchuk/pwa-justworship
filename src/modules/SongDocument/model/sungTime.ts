@@ -18,7 +18,8 @@
  *  - **Знову Аркуш** (`SONG-195`). Записане місце чинне, поки склад стоїть під
  *    своїм акордом, хоч би скільки тактів чи слів додали поруч. Дописаний склад
  *    стає між сусідами. Переставили під інший акорд — час з Аркуша; повернули —
- *    знову записаний. Аркуш при цьому нічого не пише: усе вирішує читання.
+ *    знову записаний. Акорд пересунули на наступний склад — той починається з ним.
+ *    Аркуш при цьому нічого не пише: усе вирішує читання.
  */
 import * as Y from "yjs";
 import { barsOfTexts, songBars, tickCols, type LineBars } from "./bars";
@@ -51,8 +52,8 @@ export function untimedLines(song: Song, timeSignature: string): number {
   return sungLines(song).filter((l, ln) => l.steps.length > 0 && !bars[ln].ticks).length;
 }
 
-/** Рядок слів у тактах. `spans` — акорди з id їхніх літер; `null` — їх набрано довільно (`chordSpans`). */
-type TimedLine = SungLine & { bars: LineBars; spans: (ChordSpan & { id?: string })[] | null };
+/** Рядок слів у тактах. `ids` — id його символів; `spans` — акорди з id їхніх літер; `null` — їх набрано довільно (`chordSpans`). */
+type TimedLine = SungLine & { bars: LineBars; spans: (ChordSpan & { id?: string })[] | null; ids: readonly string[] };
 
 /** Рядки пісні в тактах, за номером рядка; без тактів чи без слів — `null`. */
 const timedLines = (song: Song): (TimedLine | null)[] => timedLinesOf(song.text, readMeta(song.doc).timeSignature);
@@ -68,7 +69,7 @@ const timedLinesOf = memoOnDoc((text: Y.Text, timeSignature: string): (TimedLine
     const at = textLine(song, row.first).at + 1;
     // Рядок старої пісні тримає акорди не в тексті — id у них немає.
     const spans = chordSpans(row.chords, bars)?.map((s) => ({ ...s, id: row.texts > 1 ? ids[at + s.col] : undefined })) ?? null;
-    return { ...line, bars, spans };
+    return { ...line, bars, spans, ids: ids.slice(line.at, line.at + line.words.length) };
   });
 });
 
@@ -85,8 +86,10 @@ const edgesOf = ({ spans, bars }: TimedLine) => spans?.map((s) => s.tick) ?? [0,
  */
 function sheetTimes(line: TimedLine): number[] {
   const { words, steps, spans } = line;
-  const { ticks, knots } = line.bars;
+  const { ticks } = line.bars;
   const edges = edgesOf(line);
+  // Крапки, притиснуті до свого акорду (`SONG-198`), місця не міряють: інакше все, що правіше, збилось би в його останню долю.
+  const knots = line.bars.knots.filter((k, _, all) => edges.includes(k.tick) || all.filter((o) => o.tick === k.tick && o.char === k.char).length < 2);
   // Слова ширші за акорди — останній тягнеться до кінця слів, а його крапки місця вже не міряють.
   const wide = spans && steps[steps.length - 1].from >= knots[knots.length - 1].char;
   const last = edges[edges.length - 2];
@@ -186,7 +189,7 @@ const readTimes = memoOnDoc((text: Y.Text): SungStep[][] => {
   const written = new Set(charIds(text));
   return timedLines(song).map((line, ln) => {
     if (!line) return [];
-    const times = timesOf(line, line.steps.map((s) => stored.get(s.key)), written);
+    const times = timesOf(line, stored, written);
     return ended(
       line.steps.map(({ key, from, to }, i) => ({ key, ln, from: times[i], len: stored.get(key)?.len, text: syllableText(line.words, from, to) })),
       line.bars.ticks,
@@ -198,17 +201,31 @@ const readTimes = memoOnDoc((text: Y.Text): SungStep[][] => {
 const ended = (line: readonly Omit<SungStep, "to">[], ticks: number): SungStep[] =>
   line.map((s, i) => ({ ...s, to: Math.min(s.from + (s.len ?? HOLD), line[i + 1]?.from ?? ticks) }));
 
-/** Часи складів рядка: записані `own`, поки Аркуш їм не суперечить, решта — з Аркуша. `written` — id усіх символів пісні. */
-function timesOf(line: TimedLine, own: readonly (Stored | undefined)[], written: ReadonlySet<string>): number[] {
-  const { spans, bars } = line;
+/** Часи складів рядка: записані (`stored`), поки Аркуш їм не суперечить, решта — з Аркуша. `written` — id усіх символів пісні. */
+function timesOf(line: TimedLine, stored: Y.Map<Stored>, written: ReadonlySet<string>): number[] {
+  const { steps, spans, bars, ids } = line;
   const sheet = sheetTimes(line);
   const [under, edges] = [chordsOf(line), edgesOf(line)];
-  const kept = own.map((rec, i) => {
+  const placeOf = (key: string) => {
+    const rec = stored.get(key);
     if (!rec) return null;
     // Акорд, під яким його записали, — у рядку: місце — від його початку. Акорд стерли чи переписали — за тіком рядка.
-    const [n, home] = [under[i], spans?.findIndex((s) => s.id !== undefined && s.id === rec.chord) ?? -1];
-    const t = home >= 0 ? edges[home] + rec.at! : spans && rec.chord && written.has(rec.chord) ? -1 : rec.t;
-    return t >= edges[n] && t < edges[n + 1] ? t : null;
+    const home = spans?.findIndex((s) => s.id !== undefined && s.id === rec.chord) ?? -1;
+    return home >= 0 ? edges[home] + rec.at! : spans && rec.chord && written.has(rec.chord) ? -1 : rec.t;
+  };
+  const places = steps.map((s) => placeOf(s.key));
+  const kept = places.map((t, i) => (t !== null && t >= edges[under[i]] && t < edges[under[i] + 1] ? t : null));
+  // Акорд пересунули через склад: записаний під ним, той стоїть уже перед ним (а «ш», яке акорд відділяв, — знову в «пиш»).
+  // Наступний тепер починає акорд, а цей — так само задовго до нього, як і був.
+  under.forEach((n, i) => {
+    if (!i || n === under[i - 1]) return;
+    const before = [steps[i - 1].key, ...ids.slice(steps[i - 1].first, steps[i].first)].filter((key) => key !== steps[i].key);
+    if (!before.some((key) => (placeOf(key) ?? -1) >= edges[n])) return;
+    kept[i] = edges[n];
+    const [prev, t] = [places[i - 1], places[i]];
+    if (prev === null || t === null || prev < edges[n]) return;
+    const early = edges[n] - (t - prev);
+    if (early < edges[n] && early >= Math.max(edges[under[i - 1]], (kept[i - 2] ?? -MIN_STEP) + MIN_STEP)) kept[i - 1] = early;
   });
   if (kept.every((t) => t === null)) return sheet;
   return spread(
@@ -319,6 +336,14 @@ function record(song: Song, ln: number, line: readonly SungStep[], keys: readonl
     const now: Stored = { t, ...(chord?.id && { chord: chord.id, at: t - chord.tick }), ...(len !== undefined && { len }) };
     if (was?.t !== now.t || was.chord !== now.chord || was.at !== now.at || was.len !== now.len) stored.set(key, now);
   });
+  forget(song, ln, keys);
+}
+
+/** Стерти записаний час рядка, крім складів `keep`, — і тих, що вже злилися з сусідніми: інакше за ними здавалося б, що акорд щойно пересунули (`timesOf`). */
+function forget(song: Song, ln: number, keep: readonly string[] = []) {
+  const stored = sungTimeMap(song.doc);
+  const { at, words, steps } = sungLines(song)[ln];
+  [...steps.map((s) => s.key), ...charIds(song.text).slice(at, at + words.length)].forEach((key) => stored.has(key) && !keep.includes(key) && stored.delete(key));
 }
 
 /** Закріпити склади рядка `ln` — і повернути їхні номери: склад без голосної міг дістати новий. */
@@ -384,7 +409,7 @@ function holdLine(song: Song, ln: number, was: readonly SungStep[]) {
 export const pinSungTime = (song: Song, ln: number) => record(song, ln, sungTimes(song)[ln], pinned(song, ln));
 
 /** Забути записаний час рядка: далі він — той, що видно в Аркуші. */
-export const resetSungTime = (song: Song, ln: number) => sungLines(song)[ln].steps.forEach((s) => sungTimeMap(song.doc).delete(s.key));
+export const resetSungTime = (song: Song, ln: number) => forget(song, ln);
 
 /**
  * Застосунок сам переписує акорди (`transposeSong`), а записаний час тримається

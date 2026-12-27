@@ -631,6 +631,50 @@ describe("партія відкрита до правок Аркуша (SONG-195
     expect(v.lines()[0].map((s) => [s.text, s.midi])).toEqual([["Ти", null], ["свя", null], ["ю", 67]]);
   });
 
+  it("акорд пересунули на наступний склад — той починається з ним, а попередній — так само задовго до нього; повернули — як було", () => {
+    // Записано: під `Eb` співають «го», а за 1/16 — «ри».
+    const v = vocal([{ chords: "|Gm F            |Eb |Gm|", words: "Є Ім'я, що рушить гори" }]);
+    const find = (text: string) => v.lines()[0].findIndex((s) => s.text === text);
+    const eb = () => v.sheet()[0].indexOf("|Eb");
+    edited(v, find("го"), () => ({ from: 384 }));
+    edited(v, find("ри"), () => ({ from: 408 }));
+    const was = starts(v);
+    expect(was.slice(-2)).toEqual(["го@384", "ри@408"]);
+    type(v, 0, eb(), "  ");
+    expect(v.sheet()[0].indexOf("Eb")).toBe(v.sheet()[1].indexOf("ри"));
+    expect(starts(v)).toEqual([...was.slice(0, -2), "го@360", "ри@384"]);
+    cut(v, 0, eb() - 2, eb());
+    expect(starts(v)).toEqual(was);
+    // Акорд стерли й набрали над «ри» заново.
+    cut(v, 0, eb(), eb() + 3);
+    type(v, 0, v.sheet()[1].indexOf("ри") - 1, "|Eb");
+    expect(v.sheet()[0].indexOf("Eb")).toBe(v.sheet()[1].indexOf("ри"));
+    expect(starts(v).slice(-2)).toEqual(["го@360", "ри@384"]);
+  });
+
+  it("акорд посеред слова пересунули на наступне — воно починається з ним; зсунуте потім у вокалі лишається, де поставили", () => {
+    const v = vocal([{ chords: "|D4          |D2      |D|", words: "Ти не відступиш, Бог" }]);
+    const from = (text: string) => v.lines()[0].find((s) => s.text === text)!.from;
+    type(v, 0, v.sheet()[0].indexOf("|D2"), " ".repeat(v.sheet()[1].indexOf("ш") - v.sheet()[0].indexOf("D2")));
+    expect(v.lines()[0].map((s) => s.text)).toContain("ш");
+    edited(v, v.lines()[0].findIndex((s) => s.text === "Бог"), () => ({ from: 576 }));
+    type(v, 0, v.sheet()[0].indexOf("|D2"), " ".repeat(v.sheet()[1].indexOf("Бог") - v.sheet()[0].indexOf("D2")));
+    expect(v.lines()[0].map((s) => s.text)).not.toContain("ш");
+    expect(from("Бог")).toBe(384);
+    edited(v, v.lines()[0].findIndex((s) => s.text === "Бог"), () => ({ from: 408 }));
+    expect(from("Бог")).toBe(408);
+  });
+
+  it("крапки, притиснуті до акорду, складів у кінець такту не збивають", () => {
+    const wide = vocal([{ chords: "|G            D/F#|", words: "Вклоняються серця" }]);
+    const dots = vocal([{ chords: "|G..          D/F#|", words: "Вклоняються серця" }]);
+    // `G..` — три долі з чотирьох, `G` — дві: склади стоять так само рівно, лише в довшому акорді.
+    expect(dots.lines()[0][1].from).toBeLessThanOrEqual(96);
+    expect(wide.lines()[0][1].from).toBeLessThanOrEqual(96);
+    // Крапки, розставлені над словами, — людина показала, де долі.
+    expect(starts(vocal([{ chords: "|G   .  .    D/F#|", words: "Вклоняються серця" }]))[1]).toBe("ня@96");
+  });
+
   it("склад, який відділив акорд, відсунули від нього в редакторі вокалу — він лишається складом", () => {
     const v = vocal([{ chords: "| C G |", words: "Мій Бог" }, { chords: "| C     G |", words: "Мій Бог" }]);
     expect(starts(v, 1).map((s) => s.split("@")[0])).toEqual(["Мій", "Бог"]);
