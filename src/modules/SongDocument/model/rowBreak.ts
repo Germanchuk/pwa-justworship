@@ -12,7 +12,8 @@
  * рискою, тож усе, що звучить перед першим складом, — кінець попереднього рядка акордів.
  * Межа рядків — завжди акорд, а не точна доля (`SONG-200`, ADR-0039): акорд
  * стоїть над складом, чий початок до нього найближчий (ADR-0040). Склад вступає посеред
- * акорду, під яким уже співав попередній рядок, — це затакт: такт лишається
+ * акорду, під яким уже співав попередній рядок, чи в його другій половині
+ * (ADR-0041), — це затакт: такт лишається
  * відкритим, а слова починаються перед першою рискою.
  *
  *   |G            |G
@@ -276,11 +277,16 @@ export function spellRows(song: Song, prev: number, ln: number, times: readonly 
   const least = prev >= 0 && lineAt(song, prev).words.trim() ? Math.max(busy, 1) : busy;
   // Акорд ближчий до останнього складу попереднього рядка — він там і лишається, якщо цьому є з чого початись.
   const taken = last !== undefined && over[0] === under && last < under! && next !== undefined;
-  const own = under !== undefined && under >= least && !taken ? spellAt(rows, under) : null;
-  if (own) return own;
+  // Рядок вступає в другій половині акорду — той лишається вгорі, а рядок починається затактом (`SONG-200`, ADR-0041).
+  const late = under !== undefined && next !== undefined && 2 * (next - entry) < next - under;
+  const own = () => (under !== undefined && under >= least && !taken ? spellAt(rows, under) : null);
+  const kept = late ? null : own();
+  if (kept) return kept;
   const timed = rows.left && chordSpans(rows.left.chords, barsOf(song)[prev]);
-  const pickup = timed && under !== undefined && (under < least || taken) && next !== undefined ? spellAt(rows, next, true) : null;
+  const pickup = timed && under !== undefined && (under < least || taken || late) && next !== undefined ? spellAt(rows, next, true) : null;
   if (pickup) return pickup;
+  const only = late ? own() : null; // нагорі дописати нікуди
+  if (only) return only;
   // Більше в рядку акордів немає чи верхній набрано довільно — рядок починається з крапок.
   for (const border of startsOf(rows).filter((t) => t >= (start < 0 ? least : rows.length) && t <= entry).reverse()) {
     const spelled = spellAt(rows, border);
