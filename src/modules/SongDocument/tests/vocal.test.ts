@@ -44,7 +44,7 @@ import {
   type VocalChange,
   type VocalStep,
 } from "../model";
-import { vocalBars } from "../editor/vocal/bars";
+import { pieceKey, vocalBars } from "../editor/vocal/bars";
 import { inWindow, KEYS, noteColor, pitchWindow, rowsOf } from "../editor/vocal/pitch";
 import { transposeSong } from "../editor/header/transposeSong";
 import { vocalPlan } from "../playback/timeline";
@@ -1040,5 +1040,13 @@ describe("слова починаються з першої позиції ря�
     const bars = vocalBars(v.A, [[], line], TS, null).map((b) => b.view.syllables.map((s) => `${s.text}@${s.from}`));
     expect(bars.slice(0, 2)).toEqual([[], ["Бо@288"]]);
     expect(bars[2][0]).toBe("Бо@0"); // тягнеться через риску
+  });
+
+  it("такт спільний для двох рядків — у ньому обидві частини складу, який тягнуть через межу, і ключі в них різні", () => {
+    const v = vocal([{ chords: "|G . . " }, { chords: "D/F#|G|", words: "Одне" }]);
+    const line = vocalEdit(v.at(v.A), v.lines()[1][0], { from: -24 })!.line;
+    const [bar] = vocalBars(v.A, [[], line], TS, line[0].key).map((b) => b.view.syllables);
+    expect(bar.slice(0, 2).map((s) => [s.key === line[0].key, s.from, s.past, s.picked])).toEqual([[true, 264, 0, true], [true, 288, 24, true]]);
+    expect(new Set(bar.map(pieceKey)).size).toBe(bar.length);
   });
 });

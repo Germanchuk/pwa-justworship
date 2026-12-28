@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { BarFrame } from "../staff/parts";
 import { CURSOR, INK } from "../staff/shared";
 import { sameProps } from "../strip/sameProps";
-import type { BarSyllable, BarView } from "./bars";
+import { pieceKey, type BarSyllable, type BarView } from "./bars";
 import { noteColor, noteName } from "./pitch";
 import { across, atPitch, gridOf, HEAD_PX, NUMBER_PX, SECTION_PX, widthOf } from "./roll";
 
@@ -61,9 +61,9 @@ export const VocalBar = memo(function VocalBar({ view, beat, flats, onPick }: Pr
           ))}
         </div>
         <div data-pitch-field="" className="relative min-h-0 flex-1 overflow-y-clip" style={{ background: gridOf(beat) }}>
-          {syllables.map((s) => s.picked && <div key={s.key} aria-hidden className="absolute inset-y-0 opacity-30" style={{ ...across(s.from, s.to, ticks), background: CURSOR }} />)}
+          {syllables.map((s) => s.picked && <div key={pieceKey(s)} aria-hidden className="absolute inset-y-0 opacity-30" style={{ ...across(s.from, s.to, ticks), background: CURSOR }} />)}
           {syllables.map((s) => (
-            <Block key={s.key} s={s} ticks={ticks} flats={flats} grab={!!onPick} />
+            <Block key={pieceKey(s)} s={s} ticks={ticks} flats={flats} grab={!!onPick} />
           ))}
           {/* Голка — частку такту `--at` їй дає програвач (`showNeedle`). */}
           <div data-needle="" aria-hidden className="absolute inset-y-0 z-[1] hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: "calc(100% * var(--at, 0))" }} />

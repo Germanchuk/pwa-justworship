@@ -3,6 +3,12 @@ import { barNumber, layout, lineKind, rowBefore, songBars, type BarPart, type So
 
 /** Склад (чи його частина) в такті: `from`–`to` — від початку такту; `past` — скільки з усіх `whole` тіків складу минуло до цієї частини; `ends` — тут він і закінчується. */
 export type BarSyllable = Omit<VocalStep, "ln" | "len"> & { past: number; whole: number; ends: boolean; picked: boolean };
+/**
+ * Ключ частини складу в її такті. Самого складу замало: коли такт спільний для
+ * двох рядків, а перший склад тягнуть за початок свого, у такті обидві його
+ * частини, — і з однаковими ключами React лишав у такті зайві підсвітки.
+ */
+export const pieceKey = ({ key, past }: BarSyllable) => (past ? `${key}+` : key);
 export type BarView = {
   parts: Omit<BarPart, "bar">[];
   ticks: number;

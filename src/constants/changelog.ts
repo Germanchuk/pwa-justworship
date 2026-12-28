@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.54.1",
+    date: "2026-12-28",
+    changes: [
+      "Вокал: коли склад перетягували за початок рядка, у такті більше не лишається зайвих помаранчевих смуг.",
+    ],
+  },
+  {
     version: "2.54.0",
     date: "2026-12-28",
     changes: [
