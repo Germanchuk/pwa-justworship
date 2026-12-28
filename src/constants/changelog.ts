@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.59.2",
+    date: "2026-12-29",
+    changes: [
+      "Вокал: акорд стоїть у рядку, лише коли рядок займає більше за половину цього акорду. Рівно половина чи менше — акорд у кінці рядка вище.",
+    ],
+  },
+  {
     version: "2.59.1",
     date: "2026-12-29",
     changes: [
