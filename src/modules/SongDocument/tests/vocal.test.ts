@@ -467,6 +467,14 @@ describe("вокал: програвання (PLAY-68)", () => {
     expect(vocalPlan(six.A, six.id, 0)!.beats).toEqual([0, 48, 96, 144, 192, 240]);
   });
 
+  it("такт іде в наступний рядок: акорд звучить крізь розрив цілим, а не береться вдруге (PLAY-68)", () => {
+    const v = vocal([{ chords: "| C .", words: "Ти" }, { chords: ". . | G |", words: "Ми" }]);
+    const chords = (ln: number) => vocalPlan(v.A, v.id, ln)!.hits.filter((h) => h.kind === "chord");
+    expect(chords(0)).toMatchObject([{ tick: 0, name: "C", length: 384 }]);
+    expect(chords(1)).toMatchObject([{ tick: 0, name: "C", length: 192, tail: true }, { tick: 192, name: "G", length: 384 }]);
+    expect([...chords(0), chords(1)[1]].some((h) => "tail" in h)).toBe(false);
+  });
+
   it("старт посеред акорду й складу: обоє звучать від нього, а не мовчать до наступних (PLAY-72)", () => {
     const v = vocal([{ chords: "| Am | F |", words: "О" }]);
     const plan = vocalPlan(v.A, v.id, 0)!;

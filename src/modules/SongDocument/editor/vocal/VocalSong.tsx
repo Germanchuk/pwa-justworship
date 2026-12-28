@@ -58,7 +58,7 @@ import {
 import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { focusStart } from "../../autoscroll/axes";
 import { timedLines } from "../../autoscroll/run";
-import { chordPitches, soundChord, soundNote } from "../../playback/instruments";
+import { chordPitches, loadPiano, soundChord, soundNote } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
 import { soundName, takePlan, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
@@ -117,6 +117,9 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   }, []);
   const tonic = tonicNote(key);
   const range = pitchWindow(sung.flat().map((s) => s.midi ?? tonic), fit);
+
+  // Рояль — наперед: ні ▶, ні перший дотик до акорду на нього не чекають. Не вийшло — спробує сам дотик.
+  useEffect(() => void loadPiano().catch(() => {}), []);
 
   /** Дати почути ноту; під час програвання її й так чути. */
   const sound = (midi: number) => {

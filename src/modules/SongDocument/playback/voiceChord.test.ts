@@ -1,58 +1,43 @@
+import { Midi } from "@tonaljs/tonal";
 import { describe, expect, it } from "vitest";
-import { voiceChord } from "./voiceChord";
+import { chordPitches } from "./instruments";
+import { voiceChord, type Hands } from "./voiceChord";
 
-// Pitch classes: C=0 D=2 E=4 F=5 G=7 A=9 B=11
-const C = { chordPcs: [0, 4, 7], bassPc: 0 };
-const G = { chordPcs: [7, 11, 2], bassPc: 7 };
-const Am = { chordPcs: [9, 0, 4], bassPc: 9 };
-const F = { chordPcs: [5, 9, 0], bassPc: 5 };
+const names = (notes: number[]) => notes.map((n) => Midi.midiToNoteName(n, { sharps: true })).join(" ");
+/** Руки для послідовності акордів, як їх зіграють підряд. */
+const play = (chords: string): Hands[] => {
+  let hands: Hands | null = null;
+  return chords.split(" ").map((name) => (hands = voiceChord(chordPitches(name)!, hands)));
+};
+const shown = (chords: string) => play(chords).map(({ left, right }) => `${names(left)} | ${names(right)}`);
 
-const pcsOf = (midis: number[]) => new Set(midis.map((m) => m % 12));
-
-describe("voiceChord", () => {
-  it("перший акорд лягає біля середини клавіатури, бас — октавою нижче", () => {
-    const { bass, upper } = voiceChord({ ...C, prevUpper: null });
-    expect(bass).toBe(48); // C3
-    expect(upper).toEqual([60, 64, 67]); // C4 E4 G4
+describe("voiceChord — акорд двома руками", () => {
+  it("ліва — бас октавою, права — тісно біля середини; далі — найкоротшим шляхом", () => {
+    expect(shown("C G Am F")).toEqual(["C2 C3 | C4 E4 G4", "G2 G3 | B3 D4 G4", "A1 A2 | C4 E4 A4", "F2 F3 | C4 F4 A4"]);
   });
 
-  it("наступний акорд обирає обернення з мінімальним рухом голосів", () => {
-    const c = voiceChord({ ...C, prevUpper: null });
-    const g = voiceChord({ ...G, prevUpper: c.upper });
-    // Перше обернення B3 D4 G4, а не стрибок у root position G4 B4 D5.
-    expect(g.upper).toEqual([59, 62, 67]);
-    expect(g.bass).toBe(55); // G3
+  it("що веде бас, права не повторює: терція слеш-акорду, тоніка септакорду; у нонакорді — ще й квінта", () => {
+    expect(shown("D/F#")).toEqual(["F#2 F#3 | A3 D4 A4"]);
+    expect(shown("Am7")).toEqual(["A1 A2 | C4 E4 G4"]);
+    expect(shown("C9")).toEqual(["C2 C3 | D4 E4 A#4"]);
+    expect(shown("Am/G")).toEqual(["G2 G3 | C4 E4 A4"]); // бас поза акордом — права бере його весь
   });
 
-  it("C→G→Am→F веде голоси плавно: жоден не рухається більше ніж на терцію", () => {
-    let prev: number[] | null = null;
-    for (const chord of [C, G, Am, F]) {
-      const { upper } = voiceChord({ ...chord, prevUpper: prev });
-      // голоси впорядковані й тримаються середини клавіатури
-      expect([...upper].sort((a, b) => a - b)).toEqual(upper);
-      expect(upper[0]).toBeGreaterThanOrEqual(57);
-      if (prev) {
-        upper.forEach((n, i) =>
-          expect(Math.abs(n - prev![i])).toBeLessThanOrEqual(4),
-        );
-      }
-      prev = upper;
-    }
+  it("дві ноти правій замало — нижня ще й октавою", () => {
+    expect(shown("C5")).toEqual(["C2 C3 | C4 G4 C5"]);
   });
 
-  it("слеш-бас іде в бас, верхні голоси лишаються акордом", () => {
-    const { bass, upper } = voiceChord({ ...G, bassPc: 11, prevUpper: null }); // G/B
-    expect(bass).toBe(47); // B2
-    expect(pcsOf(upper)).toEqual(new Set([7, 11, 2]));
+  it("на довгій послідовності права не сповзає з середини, а руки не налазять", () => {
+    const hands = play("G D/F# Em C G/B Am7 D G Bb F/A Gm Eb F A B E F#m G#m C# F# B E A D ".repeat(4).trim());
+    hands.forEach(({ left, right }, i) => {
+      expect(right[0] - left[1]).toBeGreaterThanOrEqual(3);
+      expect(right[0]).toBeGreaterThanOrEqual(55);
+      expect(right[right.length - 1]).toBeLessThanOrEqual(76);
+      if (i) expect(Math.abs(right[right.length - 1] - hands[i - 1].right[hands[i - 1].right.length - 1])).toBeLessThanOrEqual(7);
+    });
   });
 
-  it("у септакорді тоніку зверху не дублює — її веде бас", () => {
-    const { bass, upper } = voiceChord({
-      chordPcs: [0, 4, 7, 11],
-      bassPc: 0,
-      prevUpper: null,
-    }); // Cmaj7
-    expect(bass).toBe(48);
-    expect(pcsOf(upper)).toEqual(new Set([4, 7, 11]));
+  it("`D4` — це `Dsus4`", () => {
+    expect(shown("D4 D4/F#")).toEqual(shown("Dsus4 Dsus4/F#"));
   });
 });

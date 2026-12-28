@@ -11,7 +11,7 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart } from "../model";
+import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart, type ChordBlock, type LineBars } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
@@ -31,8 +31,11 @@ export type Hit = { tick: number; lane: string } & (
    * `open` — ноти ще не вибрали, звучить тоніка (`SONG-201`).
    */
   | { kind: "voice"; midi: number; length: number; key: string; open: boolean }
-  /** Акорд звучить до наступного акорду або до кінця такту. */
-  | { kind: "chord"; name: string; length: number }
+  /**
+   * Акорд звучить до наступного акорду або до кінця такту — і в наступному рядку, як такт іде туди. `tail` — там
+   * його продовження: беруть його, лише коли звідти починають слухати.
+   */
+  | { kind: "chord"; name: string; length: number; tail?: boolean }
 );
 
 /**
@@ -93,7 +96,8 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
  */
 export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null {
   const { timeSignature, key } = readMeta(song.doc);
-  const bars = songBars(song, timeSignature)[ln];
+  const rows = songBars(song, timeSignature);
+  const bars = rows[ln];
   if (!bars?.ticks) return null;
   const steps = vocalStepsOf(song.doc, lane);
   const voice = (steps ? vocalLines(steps)[ln] : []).map((s): Hit => ({
@@ -105,8 +109,15 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
     key: s.key,
     open: s.midi === null,
   }));
-  const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: b.to - b.from }));
+  const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: ringsFor(rows, ln, b), ...(b.tail && { tail: true }) }));
   return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick), beats: beatsOf(bars.parts, pulseTicks(timeSignature)) };
+}
+
+/** Скільки тягнеться акорд `block` рядка `ln` — разом із продовженнями в наступних рядках. */
+function ringsFor(rows: readonly LineBars[], ln: number, block: ChordBlock): number {
+  const length = block.to - block.from;
+  const next = block.runs ? rows.findIndex((row, i) => i > ln && row.blocks[0]?.tail) : -1;
+  return next < 0 ? length : length + ringsFor(rows, next, rows[next].blocks[0]);
 }
 
 /** Під що записують ритм тапами (`SONG-203`): ті самі акорди й долі, без партії — її старий ритм збивав би. */

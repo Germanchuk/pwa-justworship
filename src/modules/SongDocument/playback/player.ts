@@ -9,8 +9,8 @@
  * порядково: зміна діє з наступного рядка.
  *
  * Перед стартом — відлік в один такт, якщо його не вимкнули (`countIn`); перший
- * ▶ ще й чекає семпли гітари й кахона (`loadSamples`), без них таби й кахон
- * мовчать. Програвання глушить мій локальний дрон (у навушниках був би другий
+ * ▶ ще й чекає семпли (`loadSamples`, вокал — лише рояль), без них доріжка
+ * мовчить. Програвання глушить мій локальний дрон (у навушниках був би другий
  * клік); хоста звуку не чіпає.
  *
  * Редактор для Акіма грає не рядками, а **послідовністю** проміжків (тактів,
@@ -24,7 +24,7 @@ import * as Tone from "tone";
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
 import { barTicks, readMeta, Song, TICKS } from "../model";
-import { createKit, loadSamples, type Kit } from "./instruments";
+import { createKit, loadPiano, loadSamples, type Kit, type Samples } from "./instruments";
 import { joinedAt, linePlan, nextLine, tickSeconds, type LinePlan, type Span } from "./timeline";
 
 export type PlayState = "idle" | "count" | "playing";
@@ -65,6 +65,10 @@ const LOOKAHEAD = 0.25;
 const TICK_MS = 25;
 
 type Played = { span: Span; at: number; end: number; spt: number };
+
+/** `next` звучить одразу після `played` і в пісні: далі в рядку або з початку одного з наступних (повтор — ні). */
+const follows = (played: Span | null, next: Span) =>
+  !!played && (next.line === played.line ? next.from === played.to : next.line > played.line && next.from === 0);
 
 class LanePlayer {
   private state: PlayState = "idle";
@@ -108,8 +112,8 @@ class LanePlayer {
     const generation = ++this.generation;
     const [, samples] = await Promise.all([
       Tone.start(),
-      // Семпли — гітара й кахон; свій план (вокал) їх не має, тож і не чекає.
-      start.plan ? null : loadSamples().catch((error) => (console.warn("lane playback: samples", error), null)),
+      // Свій план (вокал) — голос і акорди: гітари й кахона не чекає.
+      (start.plan ? loadPiano : loadSamples)().catch((error): Samples => (console.warn("lane playback: samples", error), {})),
     ]);
     if (generation !== this.generation) return;
     DronePlayer.getInstance().stop();
@@ -258,6 +262,7 @@ class LanePlayer {
         continue;
       }
       const spt = this.spt(s.start);
+      const flows = follows(this.lastSpan(), span);
       plan.hits.forEach((hit) => {
         if (hit.tick < span.from || hit.tick >= to) return;
         const time = s.cursor + (hit.tick - span.from) * spt;
@@ -266,11 +271,12 @@ class LanePlayer {
         else if (hit.kind === "cajon") s.kit.cajon(hit.hit, time);
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else if (hit.kind === "voice") {
-          const seconds = Math.min(hit.length, this.runsTo(s, to) - hit.tick) * spt;
+          const seconds = this.rings(s, hit, to) * spt;
           s.kit.voice(hit.midi, time, hit.open ? seconds - OPEN_GAP : seconds);
           s.voices.push({ key: hit.key, midi: hit.open ? null : hit.midi, at: time, end: time + seconds });
         }
-        else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);
+        // Акорд із попереднього рядка ще звучить — вдруге його не беруть.
+        else if (!hit.tail || !flows) s.kit.chord(hit.name, this.rings(s, hit, to) * spt, time);
       });
       plan.beats?.forEach((tick) => {
         if (tick >= span.from && tick < to) s.beatsAhead.push(s.cursor + (tick - span.from) * spt);
@@ -291,16 +297,18 @@ class LanePlayer {
 
   /** Свій план рядка (вокал): попередній проміжок закінчився не тут — підхоплюю те, що вже тягнеться. */
   private ownPlan(plan: LinePlan | null, span: Span): LinePlan | null {
-    const last = this.lastSpan();
-    return !plan || (last?.line === span.line && last.to === span.from) ? plan : joinedAt(plan, span.from);
+    return !plan || follows(this.lastSpan(), span) ? plan : joinedAt(plan, span.from);
   }
 
-  /** Доки рядок звучить без розриву: проміжки послідовності (такти), що йдуть у ньому підряд, — склад тягнеться й через риску. */
-  private runsTo(s: { seq: Sequence | null; seqAt: number }, to: number): number {
-    const { spans } = s.seq ?? { spans: [] };
+  /**
+   * Скільки тіків звучить нота чи акорд рядка, що грає до тіку `to`: послідовність (такти) йде далі без розриву —
+   * тягнеться й через риску, а акорд — і в наступний рядок.
+   */
+  private rings(s: { seq: Sequence | null; seqAt: number }, { tick, length }: { tick: number; length: number }, to: number): number {
+    const spans = s.seq?.spans ?? [];
     let end = to;
-    for (let i = s.seqAt + 1; spans[i]?.line === spans[s.seqAt]?.line && spans[i]?.from === end; i++) end = spans[i].to;
-    return end;
+    for (let i = s.seqAt + 1; end < tick + length && spans[i] && follows(spans[i - 1], spans[i]); i++) end += spans[i].to - spans[i].from;
+    return Math.min(length, end - tick);
   }
 
   /** Наступний проміжок послідовності; скінчилась без кола — `null`. */
