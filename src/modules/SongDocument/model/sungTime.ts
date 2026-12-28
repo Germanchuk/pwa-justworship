@@ -4,7 +4,7 @@
  * (`vocal.ts`) — лише якою нотою.
  *
  *   vocal: Y.Map  номер складу → { t, chord?, at?, len?, over? }
- *     chord, at — під яким акордом (id Yjs його першої літери) і скільки тіків від його початку;
+ *     chord, at — під яким акордом (id Yjs його першої літери) і скільки тіків від його початку; менше за 0 — склад його трохи випередив;
  *     t         — те саме від початку рядка: за ним час знаходять, коли той акорд стерли чи переписали;
  *     len       — скільки тягнеться; без нього — до наступного складу, але не довше цілої ноти;
  *     over      — акорд (id його першої літери), що починався посеред складу: піде з нього на наступний — той почнеться з ним.
@@ -21,8 +21,8 @@
  *    стає між сусідами. Переставили під інший акорд — час з Аркуша; повернули —
  *    знову записаний. Акорд пересунули на наступний склад — той починається з ним.
  *    Аркуш при цьому нічого не пише: усе вирішує читання.
- *  - **Сітки в Аркуші немає** (`SONG-200`, ADR-0039). Акорд стоїть рівно над
- *    складом, який заспівали під ним першим, хоч би на скільки той вступав пізніше:
+ *  - **Сітки в Аркуші немає** (`SONG-200`, ADR-0040). Акорд стоїть рівно над
+ *    складом, чий початок до нього найближчий, — раніше той вступає чи пізніше:
  *    точне місце — лише в записі. Так само й на початку рядка.
  *  - **Затакт.** Рядок вступає під акордом, під яким ще співав попередній, — перші
  *    його склади стоять перед першою рискою, а їхній час менший за 0: рядок
@@ -61,10 +61,11 @@ export function untimedLines(song: Song, timeSignature: string): number {
 
 /**
  * Рядок слів у тактах. `spans` — акорди з id їхніх літер; `null` — їх набрано
- * довільно (`chordSpans`). `above` — рядок, під чиїм останнім акордом цей
- * вступає (затакт, `pickupSpan`): той акорд у `spans` перший; −1 — затакту немає.
+ * довільно (`chordSpans`). `above` — рядок, чиї такти цей продовжує (−1 — немає):
+ * перший склад може вступити ще в ньому. `pickup` — під його останнім акордом
+ * (затакт, `pickupSpan`): той акорд у `spans` перший.
  */
-type TimedLine = SungLine & { bars: LineBars; spans: (ChordSpan & { id?: string })[] | null; above: number };
+type TimedLine = SungLine & { bars: LineBars; spans: (ChordSpan & { id?: string })[] | null; above: number; pickup: boolean };
 
 /** Рядки пісні в тактах, за номером рядка; без тактів чи без слів — `null`. */
 const timedLines = (song: Song): (TimedLine | null)[] => timedLinesOf(song.text, readMeta(song.doc).timeSignature);
@@ -82,9 +83,9 @@ const timedLinesOf = memoOnDoc((text: Y.Text, timeSignature: string): (TimedLine
     const spans: TimedLine["spans"] = chordSpans(row.chords, bars)?.map((s) => ({ ...s, id: idAt(row, s.col) })) ?? null;
     const above = spans && row.texts > 1 ? rowBefore(song, ln) : -1;
     const pickup = above < 0 ? null : pickupSpan({ chords: rows[above].chords, bars: all[above] }, row.chords, bars, line.words);
-    if (!pickup) return { ...line, bars, spans, above: -1 };
+    if (!pickup) return { ...line, bars, spans, above, pickup: false };
     const { tick, col } = pickup;
-    return { ...line, bars, spans: [{ tick, col, id: idAt(rows[above], pickup.above.col) }, ...spans!], above };
+    return { ...line, bars, spans: [{ tick, col, id: idAt(rows[above], pickup.above.col) }, ...spans!], above, pickup: true };
   });
 });
 
@@ -100,7 +101,7 @@ const edgesOf = ({ spans, bars }: TimedLine) => spans?.map((s) => s.tick) ?? [0,
  * що правіше за останній акорд — під останнім, хоч би й за рискою.
  */
 function sheetTimes(line: TimedLine): number[] {
-  const early = line.above < 0 ? 0 : chordsOver(line.steps, line.spans!).filter((n) => !n).length;
+  const early = !line.pickup ? 0 : chordsOver(line.steps, line.spans!).filter((n) => !n).length;
   if (!early) return ownTimes(line);
   const rest = line.steps.slice(early);
   return [...pickupTimes(early, line.spans![0].tick), ...(rest.length ? ownTimes({ ...line, steps: rest, spans: line.spans!.slice(1) }) : [])];
@@ -212,19 +213,20 @@ export function settle(own: readonly (number | null)[], lo: number, hi: number, 
 /** Склади в часі за номером рядка пісні; рядок без тактів чи без слів — порожньо. */
 export const sungTimes = (song: Song): SungStep[][] => readTimes(song.text, readMeta(song.doc).timeSignature);
 
-const readTimes = memoOnDoc((text: Y.Text): SungStep[][] => {
+const readTimes = memoOnDoc((text: Y.Text, timeSignature: string): SungStep[][] => {
   const song = songOf(text.doc!);
   const stored = sungTimeMap(song.doc);
   const written = new Set(charIds(text));
+  const all = songBars(song, timeSignature);
   const lines = timedLines(song);
   const out: SungStep[][] = [];
   lines.forEach((line, ln) => {
     if (!line) return void out.push([]);
     const { above, steps, words, bars } = line;
-    // Рядок над затактом доспівують лише до нього, а затакт вступає не раніше за його останній склад.
+    // Склад, що вступив ще до свого рядка, — після останнього складу верхнього, а той доспівують лише до нього.
     const last = out[above]?.[out[above].length - 1];
     const upTo = last ? lines[above]!.bars.ticks : 0;
-    const times = timesOf(line, stored, written, last ? last.from + MIN_STEP - upTo : -Infinity);
+    const times = timesOf(line, stored, written, above < 0 ? 0 : Math.max(last ? last.from + MIN_STEP - upTo : -Infinity, line.pickup ? line.spans![0].tick : -all[above].ticks));
     if (last && times[0] < 0) last.to = Math.min(last.to, upTo + times[0]);
     out.push(ended(steps.map(({ key, from, to }, i) => ({ key, ln, from: times[i], len: stored.get(key)?.len, text: syllableText(words, from, to) })), bars.ticks));
   });
@@ -237,21 +239,29 @@ const ended = (line: readonly Omit<SungStep, "to">[], ticks: number): SungStep[]
 
 /**
  * Часи складів рядка: записані (`stored`), поки Аркуш їм не суперечить, решта — з
- * Аркуша. `written` — id усіх символів пісні, `least` — звідки вільно затакту.
+ * Аркуша. `written` — id усіх символів пісні, `least` — звідки вільно складам, що
+ * вступають ще до рядка (0 — такого тут не буває).
  */
 function timesOf(line: TimedLine, stored: Y.Map<Stored>, written: ReadonlySet<string>, least: number): number[] {
   const { steps, spans, bars } = line;
   const sheet = sheetTimes(line);
   const [under, edges] = [chordsOf(line), edgesOf(line)];
-  const placeOf = (key: string) => {
+  /** Акорд рядка, під яким склад записали; −1 — такого тут немає. */
+  const homes = steps.map(({ key }) => spans?.findIndex((s) => s.id !== undefined && s.id === stored.get(key)?.chord) ?? -1);
+  /** Чи записали склад під акордом, що досі в пісні, але не в цьому рядку. */
+  const isElsewhere = (i: number) => !!spans && written.has(stored.get(steps[i].key)?.chord ?? "");
+  const places = steps.map(({ key }, i) => {
     const rec = stored.get(key);
     if (!rec) return null;
     // Акорд, під яким його записали, — у рядку: місце — від його початку. Акорд стерли чи переписали — за тіком рядка. Він в іншому рядку — місця тут немає.
-    const home = spans?.findIndex((s) => s.id !== undefined && s.id === rec.chord) ?? -1;
-    return home >= 0 ? edges[home] + rec.at! : spans && rec.chord && written.has(rec.chord) ? -Infinity : rec.t;
+    return homes[i] >= 0 ? edges[homes[i]] + rec.at! : isElsewhere(i) ? -Infinity : rec.t;
+  });
+  /** Склад стоїть під акордом, а починається ще до нього (`chordsNearest`): так записано саме під цим акордом. */
+  const isEarly = (t: number, i: number) => {
+    const n = under[i];
+    return t < edges[n] && n !== under[i - 1] && t >= (n ? edges[n - 1] : least) && (homes[i] === n || !isElsewhere(i));
   };
-  const places = steps.map((s) => placeOf(s.key));
-  const kept = places.map((t, i) => (t !== null && t >= edges[under[i]] && t < edges[under[i] + 1] ? t : null));
+  const kept = places.map((t, i) => (t !== null && ((t >= edges[under[i]] && t < edges[under[i] + 1]) || isEarly(t, i)) ? t : null));
   // Акорд пересунули через склад: записаний під ним (чи з ним посередині), той увесь стоїть уже перед ним.
   // Наступний тепер починає акорд, а цей — так само задовго до нього, як і був.
   under.forEach((n, i) => {
@@ -259,7 +269,7 @@ function timesOf(line: TimedLine, stored: Y.Map<Stored>, written: ReadonlySet<st
     const [prev, t] = [places[i - 1], places[i]];
     // Акорд ще посеред того складу — на наступний він не переходив.
     if (prev === null || !spans || spans[n].col <= steps[i - 1].last) return;
-    const crossed = prev >= edges[n];
+    const crossed = prev >= edges[n] || homes[i - 1] === n;
     const over = stored.get(steps[i - 1].key)!.over;
     if (!crossed && (over === undefined || over !== spans[n].id)) return;
     kept[i] = edges[n];
@@ -267,13 +277,16 @@ function timesOf(line: TimedLine, stored: Y.Map<Stored>, written: ReadonlySet<st
     const early = edges[n] - (t - prev);
     if (early < edges[n] && early >= Math.max(edges[under[i - 1]], (kept[i - 2] ?? -MIN_STEP) + MIN_STEP)) kept[i - 1] = early;
   });
-  const start = line.above < 0 ? 0 : Math.min(Math.max(edges[0], least), 0);
-  if (kept.every((t) => t === null)) return line.above < 0 ? sheet : spread(sheet, bars.ticks, start);
+  const start = line.pickup || kept.some((t) => t !== null && t < 0) ? Math.min(least, 0) : 0;
+  if (kept.every((t) => t === null)) return line.pickup ? spread(sheet, bars.ticks, start) : sheet;
   kept.forEach((t, i) => t !== null && t < start && (kept[i] = null));
+  // Склад, що випередив свій акорд, ділить час із складами попереднього (−1 — ще до рядка).
+  const within = under.map((n, i) => (kept[i] !== null && kept[i]! < edges[n] ? n - 1 : n));
   return spread(
-    edges.slice(1).flatMap((hi, n) => {
-      const here = <T,>(list: readonly T[]) => list.filter((_, i) => under[i] === n);
-      return settle(here(kept), Math.max(edges[n], start), hi, here(sheet));
+    [start, ...edges.slice(1)].flatMap((hi, k) => {
+      const n = k - 1;
+      const here = <T,>(list: readonly T[]) => list.filter((_, i) => within[i] === n);
+      return settle(here(kept), Math.max(edges[n] ?? start, start), n < 0 ? edges[0] : hi, here(sheet));
     }),
     bars.ticks,
     start,
@@ -574,11 +587,15 @@ export function nearGrid(song: Song, ln: number, tick: number, grid: number, hom
 /** Записати час рядка `ln` складам з номерами `keys`. */
 function record(song: Song, ln: number, line: readonly SungStep[], keys: readonly string[]) {
   const stored = sungTimeMap(song.doc);
-  const { spans, steps } = timedLines(song)[ln]!;
+  const row = timedLines(song)[ln]!;
+  const { spans, steps } = row;
+  const stands = chordsOf(row);
   keys.forEach((key, k) => {
     const { from: t, len } = line[k];
     const was = stored.get(key);
-    const chord = spans?.[chordAtTick(spans, t)];
+    // Стоїть першим під акордом, який трохи випередив, — записуємо за тим акордом (`at` менше за 0).
+    const early = spans && stands[k] !== stands[k - 1] && t < spans[stands[k]].tick && chordAtTick(spans, t) >= stands[k] - 1;
+    const chord = spans?.[early ? stands[k] : chordAtTick(spans, t)];
     const over = spans?.slice(1, -1).filter((s) => s.col > steps[k].first && s.col <= steps[k].last).pop()?.id;
     const now: Stored = { t, ...(chord?.id && { chord: chord.id, at: t - chord.tick }), ...(len !== undefined && { len }), ...(over && { over }) };
     if (was?.t !== now.t || was.chord !== now.chord || was.at !== now.at || was.len !== now.len || was.over !== now.over) stored.set(key, now);
@@ -616,7 +633,8 @@ export function placeSungLine(song: Song, ln: number, line: readonly SungStep[],
   const above = prev < 0 ? null : timedLines(song)[prev];
   const sung = above ? sungTimes(song)[prev] : [];
   const busy = sungTo === undefined || prev < 0 ? sungUntil(song, prev) : Math.max(sungTo - lineStarts(song)[prev], 0);
-  const spell = (start: number) => spellRows(song, prev, ln, start, busy);
+  const last = sung[sung.length - 1]?.from;
+  const spell = (start: number) => spellRows(song, prev, ln, [start, ...times.slice(1)], busy, last);
   const next = laid ? ((bar < times[0] ? spell(bar) : null) ?? spell(times[0])) : null;
 
   // Сусідні рядки звучать, де й звучали. Лише після самого рядка: верхній доспівують до його затакту, а нижній може вступати під його акордом.
@@ -638,7 +656,7 @@ export function placeSungLine(song: Song, ln: number, line: readonly SungStep[],
 
   const pickup = left && prev >= 0 ? pickupSpan({ chords: left.text, bars: bars[prev] }, right.text, bars[at], words.trimStart()) : null;
   const own = layOut(right.text, words, [...(pickup ? [pickup] : []), ...chordSpans(right.text, bars[at])!], steps, times.map((t) => t - by));
-  const under = left && above?.spans && isLaidOut(song, prev, above.spans) ? [...above.spans.slice(0, above.above < 0 ? 0 : 1), ...chordSpans(left.text, bars[prev])!] : null;
+  const under = left && above?.spans && isLaidOut(song, prev, above.spans) ? [...above.spans.slice(0, above.pickup ? 1 : 0), ...chordSpans(left.text, bars[prev])!] : null;
   // Попередній рядок записано заново з такту на межі, а його останній склад має лишитись під своїм акордом.
   const upper = under && layOut(left!.text, above!.words, under, above!.steps, sung.map((s) => s.from), under.findIndex((s) => s.tick >= left!.since));
   respellWords(song, ln, own.words);
@@ -647,6 +665,19 @@ export function placeSungLine(song: Song, ln: number, line: readonly SungStep[],
   writeRows(song, { ...next, left: left && upper ? padded(left, upper.chords) : left, right: padded(right, own.chords) });
   record(song, rowOf(song, marker), line.map((s) => ({ ...s, from: s.from - by, to: s.to - by })), keys);
   hold();
+}
+
+/**
+ * Узгодити з вокалом увесь Аркуш (`SONG-204`): кожен рядок записано так, ніби його
+ * час щойно правили, а звучить усе, де й звучало.
+ */
+export function alignSheet(song: Song) {
+  const lines = timedLines(song).flatMap((l, ln) => (l && isLaidOut(song, ln, l.spans) ? [lineAt(song, ln).line] : []));
+  // Згори донизу: рядок забирає чи лишає акорди верхнього, коли той уже на місці.
+  lines.forEach((marker) => {
+    const ln = rowOf(song, marker);
+    placeSungLine(song, ln, sungTimes(song)[ln]);
+  });
 }
 
 /** Номер рядка пісні за його маркером. */

@@ -13,6 +13,8 @@ import {
 import {buttonVariants} from "@/components/ui/button";
 import {cn} from "@/lib/utils";
 import {AudienceItems, useAudience} from "#modules/SongDocument/editor/notes/NotesAudienceSelect";
+import {alignSheet, songLanes, sungTimes, undoable} from "#modules/SongDocument/model";
+import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
 import {setDynamicsPanel, useDynamicsPanel} from "#modules/SongDocument/editor/dynamics/panel";
 import {EditorPicker, useEditorName} from "#modules/SongDocument/editor/header/EditorPicker";
 import {chooseSongEditor, useSongEditorKind} from "#modules/SongDocument/editor/useSongFormat";
@@ -40,13 +42,15 @@ import {MENU_TILE} from "./tile";
  *   Один вигляд              ← лише коли виглядів кілька; тоді «Аркуш», «Редактор»
  *                              і «Показ» — у шапці кожного вигляду (`SONG-164`)
  *   Динаміка                 ← плаваюча панель фарбування (у будь-якому режимі)
+ *   Узгодити Аркуш з вокалом ← уся пісня разом (`SONG-204`): лише в правці й коли
+ *                              є доріжка вокалу та слова в тактах
  *   Завантажити .docx
  *   Показ ▸ Від іншого користувача ▸ учасники з галочками
  *   Видалити пісню           ← лише в правці
  */
 export const SongActions = () => {
   const username = useCurrentUsername();
-  const canDelete = useCanEditContent();
+  const canEdit = useCanEditContent();
   const dynamics = useDynamicsPanel();
   const editor = useEditorName();
   const editorKind = useSongEditorKind();
@@ -104,6 +108,7 @@ export const SongActions = () => {
             Динаміка
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
+          {canEdit && <AlignSheet />}
           <DropdownMenuItem onSelect={() => createDocument(getActiveSongEditor(), username)}>
             Завантажити .docx
           </DropdownMenuItem>
@@ -126,7 +131,7 @@ export const SongActions = () => {
               )}
             </>
           )}
-          {canDelete && (
+          {canEdit && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => deleteDialog.current?.showModal()}>
@@ -137,7 +142,7 @@ export const SongActions = () => {
         </DropdownMenuContent>
       </DropdownMenu>
       {/* Поза кнопкою: інакше діалог успадкував би її стилі тексту. */}
-      {canDelete && <DeleteSongDialog dialogRef={deleteDialog} />}
+      {canEdit && <DeleteSongDialog dialogRef={deleteDialog} />}
       <EditorPicker open={picker} onOpenChange={setPicker} />
       <EditorPicker
         open={adding}
@@ -149,6 +154,13 @@ export const SongActions = () => {
     </>
   );
 };
+
+/** «Узгодити Аркуш з вокалом» — на вимогу й одним кроком скасування; після того, як меню закрилось: довга пісня займає екран до секунди й більше. */
+function AlignSheet() {
+  const song = useActiveSong();
+  if (!song || !songLanes(song.doc).some((l) => l.kind === "vocal") || !sungTimes(song).some((l) => l.length)) return null;
+  return <DropdownMenuItem onSelect={() => setTimeout(() => undoable(song, () => alignSheet(song)), 50)}>Узгодити Аркуш з вокалом</DropdownMenuItem>;
+}
 
 /** Пункт, що розгортає підменю під собою; меню при цьому лишається відкритим. */
 const Unfold = ({open, onToggle, children}: {open: boolean; onToggle: () => void; children: React.ReactNode}) => (
