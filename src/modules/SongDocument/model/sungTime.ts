@@ -20,6 +20,9 @@
  *    стає між сусідами. Переставили під інший акорд — час з Аркуша; повернули —
  *    знову записаний. Акорд пересунули на наступний склад — той починається з ним.
  *    Аркуш при цьому нічого не пише: усе вирішує читання.
+ *  - **Точні місця** (`SONG-200`). Акорд рівно над складом — склад починається з
+ *    ним, хоч би що було записано; вступає пізніше — акорд в Аркуші стоїть перед
+ *    ним. Рядок починається рівно там, де вступає перший склад.
  */
 import * as Y from "yjs";
 import { barsOfTexts, songBars, tickCols, type LineBars } from "./bars";
@@ -53,7 +56,7 @@ export function untimedLines(song: Song, timeSignature: string): number {
 }
 
 /** Рядок слів у тактах. `ids` — id його символів; `spans` — акорди з id їхніх літер; `null` — їх набрано довільно (`chordSpans`). */
-type TimedLine = SungLine & { bars: LineBars; spans: (ChordSpan & { id?: string })[] | null; ids: readonly string[] };
+type TimedLine = SungLine & { bars: LineBars; spans: (ChordSpan & { id?: string })[] | null; ids: readonly string[]; laid: boolean };
 
 /** Рядки пісні в тактах, за номером рядка; без тактів чи без слів — `null`. */
 const timedLines = (song: Song): (TimedLine | null)[] => timedLinesOf(song.text, readMeta(song.doc).timeSignature);
@@ -69,7 +72,7 @@ const timedLinesOf = memoOnDoc((text: Y.Text, timeSignature: string): (TimedLine
     const at = textLine(song, row.first).at + 1;
     // Рядок старої пісні тримає акорди не в тексті — id у них немає.
     const spans = chordSpans(row.chords, bars)?.map((s) => ({ ...s, id: row.texts > 1 ? ids[at + s.col] : undefined })) ?? null;
-    return { ...line, bars, spans, ids: ids.slice(line.at, line.at + line.words.length) };
+    return { ...line, bars, spans, ids: ids.slice(line.at, line.at + line.words.length), laid: isLaidOut(song, ln, spans) };
   });
 });
 
@@ -104,12 +107,12 @@ function sheetTimes(line: TimedLine): number[] {
   );
 }
 
-/** На найгрубшу сітку, де склади не злипаються й не виходять за свої межі `[lo, hi)`. */
+/** На найгрубшу сітку, де склади не злипаються й не виходять за свої межі `[lo, hi)`; рівно під акордом — рівно з ним, хоч би він стояв і не на сітці. */
 function snapped(raw: readonly { t: number; lo: number; hi: number }[], ticks: number): number[] {
-  const onGrid = (grid: number) => raw.map(({ t, hi }) => Math.min(Math.round(t / grid), Math.ceil(hi / grid) - 1) * grid);
+  const onGrid = (grid: number) => raw.map(({ t, lo, hi }) => (t === lo ? lo : Math.min(Math.round(t / grid), Math.ceil(hi / grid) - 1) * grid));
   for (const grid of SHEET_GRIDS) {
     const times = onGrid(grid);
-    if (times.every((t, i) => t >= raw[i].lo && t > (times[i - 1] ?? -1) && t <= ticks - MIN_STEP)) return times;
+    if (times.every((t, i) => t >= raw[i].lo && t >= (times[i - 1] ?? -MIN_STEP) + MIN_STEP && t <= ticks - MIN_STEP)) return times;
   }
   // Акорд не завжди починається на сітці (п'ять слотів у такті): раніше за нього склад не стає.
   return spread(onGrid(MIN_STEP).map((t, i) => Math.max(t, raw[i].lo)), ticks);
@@ -203,7 +206,7 @@ const ended = (line: readonly Omit<SungStep, "to">[], ticks: number): SungStep[]
 
 /** Часи складів рядка: записані (`stored`), поки Аркуш їм не суперечить, решта — з Аркуша. `written` — id усіх символів пісні. */
 function timesOf(line: TimedLine, stored: Y.Map<Stored>, written: ReadonlySet<string>): number[] {
-  const { steps, spans, bars, ids } = line;
+  const { steps, spans, bars, ids, laid } = line;
   const sheet = sheetTimes(line);
   const [under, edges] = [chordsOf(line), edgesOf(line)];
   const placeOf = (key: string) => {
@@ -226,6 +229,10 @@ function timesOf(line: TimedLine, stored: Y.Map<Stored>, written: ReadonlySet<st
     if (prev === null || t === null || prev < edges[n]) return;
     const early = edges[n] - (t - prev);
     if (early < edges[n] && early >= Math.max(edges[under[i - 1]], (kept[i - 2] ?? -MIN_STEP) + MIN_STEP)) kept[i - 1] = early;
+  });
+  // Акорд рівно над складом — склад починається з ним (`SONG-200`); вступає пізніше — акорд в Аркуші стоїть перед ним (`layOut`).
+  under.forEach((n, i) => {
+    if (laid && n && n !== under[i - 1] && kept[i] !== null && spans![n].col >= steps[i].from) kept[i] = edges[n];
   });
   if (kept.every((t) => t === null)) return sheet;
   return spread(

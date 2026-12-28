@@ -143,9 +143,10 @@ function retime(song: Song, r: () => number) {
   undoable(song, () => placeSungLine(song, ln, next));
   const now = inSong(song);
   expect(now.chords, name).toEqual(was.chords);
-  // Склад без голосної, на який став акорд («на-в-і»), входить у сусідній (`SONG-194`); час решти — той самий.
+  // Склад без голосної, на який став акорд («на-в-і»), входить у сусідній (`SONG-194`): «ві» вступає, де й «в»; час решти — той самий.
+  const gone = [...want].filter(([k]) => !now.sung.has(k)).map(([, [t]]) => t);
   if (now.sung.size === want.size) expect(now.sung, name).toEqual(want);
-  else now.sung.forEach(([from], key) => expect(from, name).toBe(want.get(key)?.[0]));
+  else now.sung.forEach(([t], k) => expect([want.get(k)?.[0], ...gone], name).toContain(t));
   return name;
 }
 

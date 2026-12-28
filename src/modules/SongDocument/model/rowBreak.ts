@@ -6,12 +6,12 @@
  *   | Em |                          | Em |G
  *   /1 куплет:                →     /1 куплет:
  *   | G . . . | D . . . |           .      |D|
- *   Боже мій                        Боже мій       («Бо» зсунули на дві долі)
+ *   Боже мій                        Боже мій       («Бо» зсунули на дві чверті)
  *
  * **Рядок починається, де вступають слова.** Вони завжди з першої позиції, тож
  * усе, що звучить перед першим складом, — кінець попереднього рядка акордів.
- * Склад вступає посеред акорду — рядок починається з крапок, із долі, на яку
- * припав вступ; точніший час видно в редакторі вокалу.
+ * Склад вступає посеред акорду — рядок починається з крапок, рівно звідти, де
+ * вступ, з точністю до 1/16 (`SONG-200`).
  *
  * **Запис найкоротший.** Такт ділиться на свої слоти порівну (`SONG-30`), тож
  * `| G . . . |` і `|G|` — той самий час. Слотів лишається рівно стільки, щоб на
@@ -24,7 +24,6 @@
  */
 import { isCleanDivision, isWeightless, tokenizeChordLine } from "#modules/SingleSong/services/songChords/chordLineToProgressionMapWithKeys";
 import { pulsesPerBar, songBars, type LineBars } from "./bars";
-import { pulseTicks } from "./cells";
 import { movePlansBorder } from "./dynamics";
 import { readMeta } from "./meta";
 import { carryNotes, markedEdges } from "./notes/move";
@@ -38,8 +37,8 @@ import { removeLine, replaceIn } from "./write";
 
 /** «x2» у кінці рядка акордів: дописане за ним читалось би як повторене. */
 const REPEATED = /\(?[xхXХ×]\d+\)?\s*$/;
-/** Дрібніші за долю поділки, з яких може початись рядок, — 1/8 і 1/16: лише коли до самої долі ще співають попередній. */
-const FINE_GRIDS = [48, 24];
+/** З якої поділки може початись рядок — 1/16: дрібніше довелось би писати три десятки крапок на такт. */
+const START_GRID = 24;
 
 const barsOf = (song: Song) => songBars(song, readMeta(song.doc).timeSignature);
 
@@ -106,7 +105,7 @@ function rowsToSpell(song: Song, prev: number, ln: number) {
     const dot = edgeToken(row, at.offset, end);
     return dot && isDot(dot) && dot.time ? [dot.time[end ? 1 : 0]] : [];
   });
-  return { prev, ln, left, right, tokens, parts, holds, length, pulses: pulsesPerBar(timeSignature), pulse: pulseTicks(timeSignature) };
+  return { prev, ln, left, right, tokens, parts, holds, length, pulses: pulsesPerBar(timeSignature) };
 }
 type Rows = ReturnType<typeof rowsToSpell>;
 
@@ -214,21 +213,21 @@ function spellAt(rows: Rows, border: number): RowSpelling | null {
 /** Чи не лишилось у рядку нічого, крім рисок: він своє віддав. */
 const isEmpty = ({ text }: Spelled) => !/[^\s|]/.test(text);
 
-/** Звідки може початись рядок `ln`: кожна поділка `grid` і кожен акорд, а в такті, який інакше не поділити, — лише його слоти. */
-const startsOf = (rows: Rows, grid: number): number[] =>
+/** Звідки може початись рядок `ln`: кожна 1/16 і кожен акорд, а в такті, який інакше не поділити, — лише його слоти. */
+const startsOf = (rows: Rows): number[] =>
   [...new Set(rows.tokens.flat().flatMap(({ time, text }) => {
     if (!time) return [];
     const bar = evenBar(rows, time[0]);
     if (!bar) return [time[0]];
-    const first = Math.ceil((time[0] - bar.start) / grid);
-    const steps = Array.from({ length: Math.ceil((time[1] - time[0]) / grid) }, (_, k) => bar.start + (first + k) * grid);
+    const first = Math.ceil((time[0] - bar.start) / START_GRID);
+    const steps = Array.from({ length: Math.ceil((time[1] - time[0]) / START_GRID) }, (_, k) => bar.start + (first + k) * START_GRID);
     return [...(text === "." ? [] : [time[0]]), ...steps.filter((t) => t < time[1])];
   }))].sort((a, b) => a - b);
 
 /** Скільки тіків з кінця рядка `prev` може перейти в рядок `ln`, коли склади `prev` звучать до тіку `busy`. */
 export function roomAtEnd(song: Song, prev: number, ln: number, busy: number): number {
   const rows = rowsToSpell(song, prev, ln);
-  const start = startsOf(rows, FINE_GRIDS[1]).find((t) => t >= busy && t < rows.length && spellAt(rows, t));
+  const start = startsOf(rows).find((t) => t >= busy && t < rows.length && spellAt(rows, t));
   return start === undefined ? 0 : rows.length - start;
 }
 
@@ -240,11 +239,9 @@ export function roomAtEnd(song: Song, prev: number, ln: number, busy: number): n
 export function spellRows(song: Song, prev: number, ln: number, start: number, busy: number): RowSpelling | null {
   const rows = rowsToSpell(song, prev, ln);
   const least = start < 0 ? busy : rows.length;
-  for (const grid of [rows.pulse, ...FINE_GRIDS]) {
-    for (const border of startsOf(rows, grid).filter((t) => t >= least && t <= rows.length + start).reverse()) {
-      const spelled = spellAt(rows, border);
-      if (spelled) return spelled;
-    }
+  for (const border of startsOf(rows).filter((t) => t >= least && t <= rows.length + start).reverse()) {
+    const spelled = spellAt(rows, border);
+    if (spelled) return spelled;
   }
   return null;
 }
