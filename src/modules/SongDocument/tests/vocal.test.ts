@@ -44,10 +44,11 @@ import {
   type VocalChange,
   type VocalStep,
 } from "../model";
-import { pieceKey, vocalBars } from "../editor/vocal/bars";
+import { barAtTick, nearBeat, pieceKey, vocalBars } from "../editor/vocal/bars";
 import { inWindow, KEYS, noteColor, pitchWindow, rowsOf } from "../editor/vocal/pitch";
+import { barsPlan } from "../editor/staff/bars";
 import { transposeSong } from "../editor/header/transposeSong";
-import { vocalPlan } from "../playback/timeline";
+import { joinedAt, vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
 
 const TS = "4/4";
@@ -448,7 +449,29 @@ describe("вокал: програвання (PLAY-68)", () => {
         { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384, key: v.lines()[0][2].key, open: false },
         { tick: 384, lane: "chords", kind: "chord", name: "B/D#", length: 384 },
       ],
+      beats: [0, 96, 192, 288, 384, 480, 576, 672],
     });
+  });
+
+  it("метроном — у долі від риски такту, і в рядку, що починається посеред нього (PLAY-71)", () => {
+    const v = vocal([{ chords: "| C .", words: "Ти" }, { chords: ". . | G |", words: "Ми" }]);
+    expect([0, 1].map((ln) => vocalPlan(v.A, v.id, ln)!.beats)).toEqual([[0, 96], [0, 96, 192, 288, 384, 480]]);
+    // Розріз між долями: перша доля другого рядка — не з його початку.
+    const cut = vocal([{ chords: "| C . . . .", words: "Ти" }, { chords: ". . . | G |", words: "Ми" }]);
+    expect([0, 1].map((ln) => vocalPlan(cut.A, cut.id, ln)!.beats)).toEqual([[0, 96, 192], [48, 144, 240, 336, 432]]);
+    // У 6/8 BPM рахує вісімки — у них і клік.
+    const six = vocal([{ chords: "| G |", words: "О" }]);
+    undoable(six.A, () => writeMeta(six.A.doc, { timeSignature: "6/8" }));
+    expect(vocalPlan(six.A, six.id, 0)!.beats).toEqual([0, 48, 96, 144, 192, 240]);
+  });
+
+  it("старт посеред акорду й складу: обоє звучать від нього, а не мовчать до наступних (PLAY-72)", () => {
+    const v = vocal([{ chords: "| Am | F |", words: "О" }]);
+    const plan = vocalPlan(v.A, v.id, 0)!;
+    const from = (tick: number) => joinedAt(plan, tick).hits.filter((h) => h.tick >= tick).map((h) => [h.kind, h.tick, "length" in h && h.length]);
+    expect(joinedAt(plan, 0)).toEqual(plan);
+    expect(from(192)).toEqual([["chord", 192, 192], ["voice", 192, 192], ["chord", 384, 384]]);
+    expect(from(384)).toEqual([["chord", 384, 384]]);
   });
 
   it("склад без ноти: тоніка — біля середини голосу й іде за тональністю, а в пісню не пишеться (SONG-201)", () => {
@@ -493,6 +516,29 @@ describe("вокал: такти редактора (SONG-180)", () => {
     expect(bars).toHaveLength(1);
     expect(bars[0].view.chords).toEqual([{ name: "C", from: 0 }, { name: "G", from: 288 }]);
     expect(bars[0].view.syllables.map(({ text, from, to }) => [text, from, to])).toEqual([["Ти", 0, 192], ["Ми", 192, 384]]);
+  });
+
+  it("червона лінія стає на найближчу долю — від риски такту, не далі останньої долі пісні (PLAY-72)", () => {
+    const v = vocal([{ chords: "| C . ", words: "Ти" }, { chords: ". G | F |", words: "Ми" }]);
+    const bars = vocalBars(v.A, v.lines(), TS, null);
+    expect(bars.map((b) => b.view.ticks)).toEqual([384, 384]);
+    expect([0, 47, 49, 200, 340].map((t) => nearBeat(bars, 0, t, 96))).toEqual([0, 0, 96, 192, 384]);
+    expect([10, 100, 380].map((t) => nearBeat(bars, 1, t, 96))).toEqual([384, 480, 672]);
+    expect([0, 288, 384, 480, 768].map((at) => barAtTick(bars, at))).toEqual([{ i: 0, time: 0 }, { i: 0, time: 288 }, { i: 1, time: 0 }, { i: 1, time: 96 }, null]);
+  });
+
+  it("▶ від лінії посеред такту — і в такті з двох рядків; правка складів лінії не зсуває (PLAY-72)", () => {
+    const v = vocal([{ chords: "| C . ", words: "Ти" }, { chords: ". G | F |", words: "Ми" }]);
+    const spans = (at: number) => {
+      const bars = vocalBars(v.A, v.lines(), TS, null);
+      const spot = barAtTick(bars, at)!;
+      return barsPlan(bars, { at: spot.i, time: spot.time, selected: [], first: () => null }).toEnd();
+    };
+    expect(spans(96)).toEqual([{ line: 0, from: 96, to: 192 }, { line: 1, from: 0, to: 192 }, { line: 1, from: 192, to: 576 }]);
+    expect(spans(288)).toEqual([{ line: 1, from: 96, to: 192 }, { line: 1, from: 192, to: 576 }]);
+    // Перший склад другого рядка пізніше — акорди перед ним пішли в перший рядок, а мить пісні та сама.
+    move(v, 0, 96, 1, 1);
+    expect(spans(288)[0]).toEqual({ line: 1, from: 0, to: 96 });
   });
 });
 

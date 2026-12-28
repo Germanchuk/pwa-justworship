@@ -1,8 +1,9 @@
 /**
  * Програвання доріжки в редакторах на нотному стані (`SONG-150`) — плитки під шапкою справа, стовпчиком:
  *
- *   не грає:  [↻] [⏱] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`, лише вокал)
- *   грає:     [⌖] [↻] [70 %] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
+ *   не грає:  [↻] [⏱] [♩] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`, лише вокал)
+ *   грає:     [⌖] [↻] [70 %] [♩] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
+ *                                        ♩ — метроном, поки грає (`PLAY-71`, лише вокал)
  *
  * Звучить лише доріжка, що на екрані (таби чи кахон), тактами — послідовністю програвача
  * (`Sequence`). ▶ — від курсора (у читанні — від такту під зоною «де ми») до
@@ -16,7 +17,7 @@
  * вертикальному транспорті: React на кожен кадр перемальовував би всі такти.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Crosshair, Play, Repeat, Square, Timer } from "lucide-react";
+import { Crosshair, Metronome, Play, Repeat, Square, Timer, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DeviceFlag } from "#utils/deviceFlag";
 import { readTempo, Song } from "../../model";
@@ -56,13 +57,15 @@ type Props = {
   sound?: (line: number) => LinePlan | null;
   /** Вмикач відліку (⏱); без нього відлік є завжди. */
   countIn?: DeviceFlag;
+  /** Вмикач метронома; без нього метронома немає. */
+  click?: DeviceFlag;
   /** Коробка вигляду табів: такти шукаю лише в ній (зміна `song-views`). */
   scroller: RefObject<HTMLElement | null>;
   /** Такти стоять у ряд і гортаються вбік (вокал). */
   roll?: boolean;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, scroller: box, roll }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, click, scroller: box, roll }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -77,7 +80,7 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
     if (!spans.length) return;
     setFollow(true);
     lanePlayer
-      .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, countIn: countIn?.read() })
+      .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, countIn: countIn?.read(), click: click?.read })
       .catch((error) => console.error("lane playback", error));
   };
 
@@ -172,7 +175,12 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
         <Repeat className="size-5" />
       </button>
       {/* Те саме місце: до старту — відлік, на ходу — темп, тож сусідні кнопки не зсуваються. */}
-      {playing ? <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="left" /> : countIn && <CountIn flag={countIn} />}
+      {playing ? (
+        <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="left" />
+      ) : (
+        countIn && <FlagButton flag={countIn} icon={Timer} label="Відлік перед програванням" on="Перед програванням — такт відліку" off="Грає одразу, без відліку" />
+      )}
+      {click && <FlagButton flag={click} icon={Metronome} label="Метроном" on="Метроном клацає, поки грає" off="Грає без метронома" />}
       <button
         type="button"
         className={cn(STRIP_BUTTON, playing && "bg-primary text-primary-foreground")}
@@ -186,8 +194,8 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
   );
 }
 
-/** ⏱ — на вигляд як перемикач відліку в автоскролу (`SCROLL-37`): увімкнений — у темному контурі, вимкнений — блідий. */
-function CountIn({ flag }: { flag: DeviceFlag }) {
+/** Вмикач — на вигляд як перемикач відліку в автоскролу (`SCROLL-37`): увімкнений — у темному контурі, вимкнений — блідий. `on`, `off` — підказки. */
+function FlagButton({ flag, icon: Icon, label, on: whenOn, off: whenOff }: { flag: DeviceFlag; icon: LucideIcon; label: string; on: string; off: string }) {
   const on = useSyncExternalStore(flag.subscribe, flag.read);
   return (
     <button
@@ -195,10 +203,10 @@ function CountIn({ flag }: { flag: DeviceFlag }) {
       className={cn(STRIP_BUTTON, on ? "border-primary text-primary" : "text-stone-400")}
       onClick={() => flag.write(!on)}
       aria-pressed={on}
-      aria-label="Відлік перед програванням"
-      title={on ? "Перед програванням — такт відліку" : "Грає одразу, без відліку"}
+      aria-label={label}
+      title={on ? whenOn : whenOff}
     >
-      <Timer className="size-5" />
+      <Icon className="size-5" />
     </button>
   );
 }

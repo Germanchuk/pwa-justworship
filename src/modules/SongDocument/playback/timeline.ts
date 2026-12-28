@@ -11,7 +11,7 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { CAJON_ROWS, noteLength, partAt, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart } from "../model";
+import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
@@ -35,8 +35,11 @@ export type Hit = { tick: number; lane: string } & (
   | { kind: "chord"; name: string; length: number }
 );
 
-/** Що звучить у рядку `ln`: довжина й події за часом; `null` — рядок часу не займає. */
-export type LinePlan = { length: number; hits: Hit[] };
+/**
+ * Що звучить у рядку `ln`: довжина й події за часом; `null` — рядок часу не
+ * займає. `beats` — тіки долей, у які клацає метроном (`PLAY-71`), — лише у вокалу.
+ */
+export type LinePlan = { length: number; hits: Hit[]; beats?: number[] };
 
 export function linePlan(song: Song, ln: number, hidden: readonly string[]): LinePlan | null {
   const l = layout(song)[ln];
@@ -103,8 +106,26 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
     open: s.midi === null,
   }));
   const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: b.to - b.from }));
-  return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick) };
+  return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick), beats: beatsOf(bars.parts, pulseTicks(timeSignature)) };
 }
+
+/** Долі рядка — від риски кожного такту, хоч би де в такті рядок починався. */
+const beatsOf = (parts: readonly BarPart[], pulse: number) =>
+  parts.flatMap(({ at, from, to }) => {
+    const first = Math.ceil(from / pulse) * pulse;
+    return Array.from({ length: Math.max(0, Math.ceil((to - first) / pulse)) }, (_, i) => at + first + i * pulse - from);
+  });
+
+/**
+ * План рядка, який починають слухати з тіку `from` (`PLAY-72`): акорд і склад, що
+ * тоді вже тягнуться, звучать від нього — інакше до наступного акорду була б тиша.
+ */
+export const joinedAt = (plan: LinePlan, from: number): LinePlan => ({
+  ...plan,
+  hits: plan.hits.map((h) =>
+    (h.kind === "chord" || h.kind === "voice") && h.tick < from && h.tick + h.length > from ? { ...h, tick: from, length: h.tick + h.length - from } : h,
+  ),
+});
 
 /** Акорд для синта: українське `H` — це `B`, дужки не звучать. */
 export const soundName = (name: string) => name.replace(/[()]/g, "").replace(/(^|\/)H/g, "$1B");

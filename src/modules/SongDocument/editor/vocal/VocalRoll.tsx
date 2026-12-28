@@ -30,7 +30,11 @@ type Props = {
   /** Тоніка пісні (`tonicNote`). */
   tonic: number;
   flats: boolean;
+  /** Червона лінія старту: такт і тік у ньому (`PLAY-72`). */
+  start: { i: number; time: number } | null;
   onPick?: (key: string) => void;
+  onStart: (index: number, time: number) => void;
+  onChord: (name: string) => void;
   /** Клавіша піаніно зліва. */
   onKey: (midi: number) => void;
   /** Коробка, що гортається. */
@@ -39,11 +43,11 @@ type Props = {
   children?: ReactNode;
 };
 
-export function VocalRoll({ bars, range, beat, grid, tonic, flats, onPick, onKey, scroller, children }: Props) {
+export function VocalRoll({ bars, range, beat, grid, tonic, flats, start, onPick, onStart, onChord, onKey, scroller, children }: Props) {
   const step = useSyncExternalStore(stepSize.subscribe, stepSize.read);
   // Частина пісні — від такту з її назвою до наступної.
-  const sections: VocalBarData[][] = [];
-  bars.forEach((b) => (b.view.section !== null || !sections.length ? sections.push([b]) : sections[sections.length - 1].push(b)));
+  const sections: { view: VocalBarData["view"]; i: number }[][] = [];
+  bars.forEach(({ view }, i) => (view.section !== null || !sections.length ? sections.push([{ view, i }]) : sections[sections.length - 1].push({ view, i })));
 
   return (
     <div className="flex w-max min-w-full" style={rollStyle(range, tonic, step, grid)}>
@@ -60,8 +64,19 @@ export function VocalRoll({ bars, range, beat, grid, tonic, flats, onPick, onKey
                 </h3>
               </div>
             )}
-            {list.map((b) => (
-              <VocalBar key={keyOf(b)} view={b.view} viewKey={JSON.stringify(b.view)} beat={beat} flats={flats} onPick={onPick} />
+            {list.map(({ view, i }) => (
+              <VocalBar
+                key={keyOf({ view })}
+                view={view}
+                viewKey={JSON.stringify(view)}
+                index={i}
+                beat={beat}
+                flats={flats}
+                start={start?.i === i ? start.time : null}
+                onPick={onPick}
+                onStart={onStart}
+                onChord={onChord}
+              />
             ))}
           </div>
         ))}
@@ -71,7 +86,7 @@ export function VocalRoll({ bars, range, beat, grid, tonic, flats, onPick, onKey
   );
 }
 
-const keyOf = ({ view }: VocalBarData) => `${view.parts[0].ln}:${view.parts[0].at}`;
+const keyOf = ({ view }: Pick<VocalBarData, "view">) => `${view.parts[0].ln}:${view.parts[0].at}`;
 
 /** Піаніно зліва: по клавіші на рядок, край — кольором ноти; угорі — ширина такту. */
 function Keys({ range, tonic, flats, onKey, scroller }: Pick<Props, "range" | "tonic" | "flats" | "onKey" | "scroller">) {

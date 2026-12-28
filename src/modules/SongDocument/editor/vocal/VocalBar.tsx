@@ -2,16 +2,17 @@
  * Такт піаніно-ролу вокалу (`SONG-180`): склади на рядках своїх нот, угорі —
  * акорди такту. Такти стоять у ряд, риска до риски (`VocalRoll`).
  *
- *   │3                          ← номер такту
- *   │Am          F              ← акорди там, де звучать
- *   ├───────────────────────
+ *   │3     ▼                    ← номер такту
+ *   │Am    ┃     F              ← акорди там, де звучать; дотик — почути
+ *   ├──────┃────────────────
  *   │      ▐свя ▌               ← рядок — півтон, колір — нота (`noteColor`)
- *   │▐Ти  ▌            ▐Гос▌    ← ноти ще не вибрали — сірий, на рядку тоніки
- *   │            ▐тий ▌         ← ширина — скільки тягнеться
+ *   │▐Ти  ▌┃           ▐Гос▌    ← ноти ще не вибрали — сірий, на рядку тоніки
+ *   │      ┃     ▐тий ▌         ← ширина — скільки тягнеться
+ *          ┃ червона лінія, звідки грає ▶; ставить її дотик повз склади
  *
  * Такти перемальовуються лише змінені: усе, що такт показує, — у `view`, а
  * порівнює `memo` його відбиток (`viewKey`). Місце складу — CSS (`roll.ts`), JS
- * лише переводить тап у склад. Мишею склади ще й тягнуть — `useNoteDrag`.
+ * лише переводить тап у склад чи мить. Мишею склади ще й тягнуть — `useNoteDrag`.
  */
 import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
@@ -30,45 +31,67 @@ const PAD_PX = 5;
 type Props = {
   view: BarView;
   viewKey: string;
+  /** Котрий це такт пісні. */
+  index: number;
   beat: number;
   flats: boolean;
-  /** Правка: тап вибирає найближчий склад. */
+  /** Червона лінія старту — тік такту; `null` — вона не тут. */
+  start: number | null;
+  /** Правка: дотик до складу вибирає його. */
   onPick?: (key: string) => void;
+  /** Дотик повз склади (у читанні — будь-де): такт і тік у ньому. */
+  onStart: (index: number, time: number) => void;
+  /** Дотик до акорду. */
+  onChord: (name: string) => void;
 };
 
-export const VocalBar = memo(function VocalBar({ view, beat, flats, onPick }: Props) {
+export const VocalBar = memo(function VocalBar({ view, index, beat, flats, start, onPick, onStart, onChord }: Props) {
   const { ticks, syllables } = view;
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (!onPick || !syllables.length) return;
+    const key = (e.target as HTMLElement).closest<HTMLElement>("[data-syllable]")?.dataset.syllable;
+    if (key && onPick) return onPick(key);
     const r = e.currentTarget.getBoundingClientRect();
-    const time = ((e.clientX - r.left) / r.width) * ticks;
-    const away = (s: BarSyllable) => Math.max(s.from - time, time - s.to, 0);
-    onPick(syllables.reduce((best, s) => (away(s) < away(best) ? s : best)).key);
+    onStart(index, ((e.clientX - r.left) / r.width) * ticks);
   };
 
   return (
     <BarFrame parts={view.parts} ticks={ticks} width={widthOf(ticks)}>
-      <div className={cn("flex h-full flex-col select-none before:absolute before:inset-y-0 before:left-0 before:z-[1] before:w-px before:bg-stone-500 [-webkit-touch-callout:none]", onPick && "cursor-pointer")} onClick={onClick}>
+      <div className="flex h-full flex-col select-none before:absolute before:inset-y-0 before:left-0 before:z-[1] before:w-px before:bg-stone-500 [-webkit-touch-callout:none]">
         <div className="relative shrink-0 border-b border-stone-400" style={{ height: HEAD_PX }}>
           <span className="absolute left-1 text-[10px] leading-none text-slate-400" style={{ top: SECTION_PX }}>
             {view.label}
           </span>
           {view.chords.map((c) => (
-            <span key={c.from} className="absolute truncate pl-1 text-sm leading-none font-semibold text-stone-600" style={{ ...across(c.from, ticks, ticks), top: SECTION_PX + NUMBER_PX + 1 }}>
+            // Дотику — уся висота під назвою частини й уся ширина до наступного акорду: він лежить поверх.
+            <button
+              key={c.from}
+              type="button"
+              tabIndex={-1}
+              onClick={() => onChord(c.name)}
+              aria-label={`Зіграти ${c.name}`}
+              className="absolute bottom-0 cursor-pointer touch-manipulation truncate pl-1 text-left text-sm leading-none font-semibold text-stone-600 active:bg-black/10"
+              style={{ ...across(c.from, ticks, ticks), top: SECTION_PX, paddingTop: NUMBER_PX }}
+            >
               {c.name}
-            </span>
+            </button>
           ))}
         </div>
-        <div data-pitch-field="" className="relative min-h-0 flex-1 overflow-y-clip" style={{ background: gridOf(beat) }}>
+        <div data-pitch-field="" className="relative min-h-0 flex-1 cursor-pointer touch-manipulation overflow-y-clip" style={{ background: gridOf(beat) }} onClick={onClick}>
           {syllables.map((s) => s.picked && <div key={pieceKey(s)} aria-hidden className="absolute inset-y-0 opacity-30" style={{ ...across(s.from, s.to, ticks), background: CURSOR }} />)}
           {syllables.map((s) => (
             <Block key={pieceKey(s)} s={s} ticks={ticks} flats={flats} grab={!!onPick} />
           ))}
           {/* Голка — частку такту `--at` їй дає програвач (`showNeedle`). */}
-          <div data-needle="" aria-hidden className="absolute inset-y-0 z-[1] hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: "calc(100% * var(--at, 0))" }} />
+          <div data-needle="" aria-hidden className="pointer-events-none absolute inset-y-0 z-[1] hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: "calc(100% * var(--at, 0))" }} />
         </div>
       </div>
+      {start !== null && (
+        // Прапорець угорі відрізняє лінію старту від голки, що йде сіткою.
+        <div data-start-line="" aria-hidden className="pointer-events-none absolute inset-y-0 z-[2] w-[2px] -translate-x-1/2 bg-red-600" style={{ left: `${(start / ticks) * 100}%` }}>
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 border-x-[6px] border-t-[9px] border-x-transparent border-t-red-600" />
+        </div>
+      )}
     </BarFrame>
   );
 }, sameProps<Props>("view"));

@@ -16,7 +16,7 @@
  * Редактор для Акіма грає не рядками, а **послідовністю** проміжків (тактів,
  * `Sequence`): по черзі, раз чи по колу; що грати далі, міняє `setSequence` —
  * з кінця такту, що звучить. Редактор вокалу ще й сам каже, що звучить у
- * рядку (`plan`): партію й акорди.
+ * рядку (`plan`): партію, акорди й долі, у які клацає метроном (`click`).
  *
  * Синглтон: звук один на пристрій, а кнопки й голка живуть у різних місцях.
  */
@@ -25,7 +25,7 @@ import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
 import { barTicks, readMeta, Song, TICKS } from "../model";
 import { createKit, loadSamples, type Kit } from "./instruments";
-import { linePlan, nextLine, tickSeconds, type LinePlan, type Span } from "./timeline";
+import { joinedAt, linePlan, nextLine, tickSeconds, type LinePlan, type Span } from "./timeline";
 
 export type PlayState = "idle" | "count" | "playing";
 /** Проміжки по черзі (такти редактора для Акіма); `cycle` — по колу, без нього — раз. */
@@ -34,6 +34,9 @@ export type Sequence = { spans: Span[]; cycle: boolean };
 export type Needle = { line: number; tick: number };
 /** Склади без ноти звучать усі на одній висоті: без паузи між ними, с, межі складів — а отже й ритму — не чути. */
 const OPEN_GAP = 0.03;
+
+/** Клік, що звучить разом із партією (`PLAY-71`), дБ: гучність відліку, який клацає сам, під голосом губиться. */
+const METRONOME_DB = 6;
 
 /** Нота вокалу, що звучить: крок доріжки й висота; `null` — ноти ще не вибрали. */
 export type Voice = { key: string; midi: number | null };
@@ -53,6 +56,8 @@ type Start = {
   plan?: (line: number) => LinePlan | null;
   /** Такт відліку перед стартом; `false` — грати одразу. */
   countIn?: boolean;
+  /** Чи клацати в долі плану (`PLAY-71`), — питаю перед кожною. */
+  click?: () => boolean;
 };
 
 /** Скільки секунд наперед планувати. */
@@ -77,6 +82,8 @@ class LanePlayer {
     played: Played[];
     /** Заплановані ноти вокалу — від `at` до `end`. */
     voices: (Voice & { at: number; end: number })[];
+    /** Долі попереду, с. Клік ставлю, лише коли доля вже близько: вмикач метронома діє одразу, а не з наступного такту. */
+    beatsAhead: number[];
     /** Коли закінчується відлік. */
     countEnd: number;
     beat: number;
@@ -112,7 +119,7 @@ class LanePlayer {
     const spt = this.spt(start);
     const unitTicks = TICKS / (Number(timeSignature.split("/")[1]) || 4);
     const beats = start.countIn === false ? 0 : Math.max(1, Math.round(barTicks(timeSignature) / unitTicks));
-    const kit = createKit(samples);
+    const kit = createKit(samples, start.click && METRONOME_DB);
     // Після інструментів: на слабкому телефоні їх збирають понад 100 мс, і без відліку перші ноти спізнились би.
     const t0 = ctx.currentTime + 0.12;
     for (let i = 0; i < beats; i++) kit.click(t0 + i * unitTicks * spt);
@@ -128,6 +135,7 @@ class LanePlayer {
       seqAt: 0,
       played: [],
       voices: [],
+      beatsAhead: [],
       countEnd,
       beat: unitTicks * spt,
       beats,
@@ -229,7 +237,7 @@ class LanePlayer {
     let skipped = 0;
     while (s.next && s.cursor < now + LOOKAHEAD) {
       const span = s.next;
-      const plan = s.start.plan ? s.start.plan(span.line) : linePlan(s.start.song, span.line, s.start.hidden());
+      const plan = s.start.plan ? this.ownPlan(s.start.plan(span.line), span) : linePlan(s.start.song, span.line, s.start.hidden());
       const to = plan ? Math.min(span.to, plan.length) : 0;
       if (!plan || to <= span.from) {
         // Рядок зник чи вкоротився під ногами — далі, а повтор без часу — кінець; послідовність, де часу немає ніде, — теж.
@@ -252,6 +260,9 @@ class LanePlayer {
         }
         else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);
       });
+      plan.beats?.forEach((tick) => {
+        if (tick >= span.from && tick < to) s.beatsAhead.push(s.cursor + (tick - span.from) * spt);
+      });
       const end = s.cursor + (to - span.from) * spt;
       s.played.push({ span: { ...span, to }, at: s.cursor, end, spt });
       s.played = s.played.filter((p) => p.end > now - 1);
@@ -259,7 +270,17 @@ class LanePlayer {
       s.cursor = end;
       s.next = s.seq ? this.afterSeq(s) : (this.loopSpan ?? nextLine(s.start.song, span.line, s.start.hidden()));
     }
+    while (s.beatsAhead[0] < now + LOOKAHEAD) {
+      const at = s.beatsAhead.shift()!;
+      if (at >= now && s.start.click?.()) s.kit.click(at);
+    }
     if (!s.next && now >= s.cursor) this.stop(); // пісня скінчилась
+  }
+
+  /** Свій план рядка (вокал): попередній проміжок закінчився не тут — підхоплюю те, що вже тягнеться. */
+  private ownPlan(plan: LinePlan | null, span: Span): LinePlan | null {
+    const last = this.lastSpan();
+    return !plan || (last?.line === span.line && last.to === span.from) ? plan : joinedAt(plan, span.from);
   }
 
   /** Доки рядок звучить без розриву: проміжки послідовності (такти), що йдуть у ньому підряд, — склад тягнеться й через риску. */

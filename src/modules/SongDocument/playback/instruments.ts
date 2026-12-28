@@ -14,7 +14,7 @@
  *    тривалістю — м'яким тягучим голосом, що тримається, поки звучить нота
  *    (заспіваний вокал);
  *  - вокал — голос на пилці з фільтром, помітно гучніший за пад акордів під ним;
- *  - відлік — дерев'яний клац.
+ *  - відлік і метроном — дерев'яний клац.
  */
 import * as Tone from "tone";
 import { Chord, Midi, Note } from "@tonaljs/tonal";
@@ -110,6 +110,14 @@ const singer = () =>
     volume: -4,
   });
 
+/** М'який пад акордів. */
+const padSynth = (volume: number) =>
+  new Tone.PolySynth(Tone.Synth, {
+    oscillator: { type: "fattriangle", count: 2, spread: 14 },
+    envelope: { attack: 0.03, decay: 0.8, sustain: 0.4, release: 0.9 },
+    volume,
+  });
+
 let sample: Tone.MonoSynth | null = null;
 /** Нота, яку щойно вибрали на клавіатурі, — коротко, тим самим голосом. */
 export async function soundNote(midi: number) {
@@ -118,8 +126,19 @@ export async function soundNote(midi: number) {
   sample.triggerAttackRelease(hz(midi), 0.35);
 }
 
-/** `samples` — з `loadSamples`; без них таби й кахон мовчать. */
-export function createKit(samples: Samples | null): Kit {
+let chordSample: Tone.PolySynth | null = null;
+/** Акорд, якого торкнулись (`SONG-202`), — тим самим падом, що й під партією, лише гучніше: тут він сам. */
+export async function soundChord(name: string) {
+  const voiced = chordNotes(name, null);
+  if (!voiced) return;
+  await Tone.start();
+  chordSample ??= padSynth(-5).connect(new Tone.Volume(-10).toDestination());
+  chordSample.releaseAll();
+  chordSample.triggerAttackRelease([voiced.bass, ...voiced.upper].map(hz), 1.2);
+}
+
+/** `samples` — з `loadSamples`; без них таби й кахон мовчать. `clickDb` — гучність кліку. */
+export function createKit(samples: Samples | null, clickDb = -2): Kit {
   const out = new Tone.Volume(-10).toDestination(); // удари кахона й акорд разом не перевантажують вихід
   const nodes: { dispose: () => unknown }[] = [out];
   const add = <T extends { dispose: () => unknown }>(node: T) => (nodes.push(node), node);
@@ -174,13 +193,7 @@ export function createKit(samples: Samples | null): Kit {
     M: (time) => tom.triggerAttackRelease(120, 0.15, at(tom, time)),
   };
 
-  const pad = add(
-    new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: "fattriangle", count: 2, spread: 14 },
-      envelope: { attack: 0.03, decay: 0.8, sustain: 0.4, release: 0.9 },
-      volume: -16,
-    }).connect(out),
-  );
+  const pad = add(padSynth(-16).connect(out));
   let prevUpper: number[] | null = null;
   const keys = add(
     new Tone.PolySynth(Tone.Synth, {
@@ -200,7 +213,7 @@ export function createKit(samples: Samples | null): Kit {
   );
 
   const clickFilter = add(new Tone.Filter({ type: "bandpass", frequency: 2200, Q: 2.5 }).connect(out));
-  const tick = add(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.015, sustain: 0 }, volume: -2 }).connect(clickFilter));
+  const tick = add(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.015, sustain: 0 }, volume: clickDb }).connect(clickFilter));
 
   const lead = add(singer().connect(out));
 

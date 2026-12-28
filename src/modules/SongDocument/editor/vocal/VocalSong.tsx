@@ -9,14 +9,15 @@
  *   │1            │2            │3                   вбік; зліва — піаніно (`VocalRoll`)
  *   │Am    F      │C            │
  *   │▐Ти▌ ▐свя▌▐тий▔▔▔▌         │
- *   [клавіатура: слово, крок, піаніно, ↻ ⏱ ▶]     ← лише в правці (`VocalKeypad`)
+ *   [клавіатура: слово, крок, піаніно, ↻ ⏱ ♩ ▶]   ← лише в правці (`VocalKeypad`)
  *
  * Склад, якому ноти ще не вибрали, стоїть на рядку тоніки й нею звучить: ритм
  * можна поставити ще до мелодії (`SONG-201`).
  *
- * У читанні — як у табів: зверху сама пісня, ↻ ⏱ ▶ — плитками екрана. ▶ грає
- * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора; ⏱ —
- * чи відлічувати перед тим такт.
+ * У читанні — як у табів: зверху сама пісня, ↻ ⏱ ♩ ▶ — плитками екрана. ▶ грає
+ * партію голосно, акорди під нею тихо (`vocalPlan`), від червоної лінії
+ * (`PLAY-72`), а без неї — з початку такту курсора; ⏱ — чи відлічувати перед тим
+ * такт, метроном — чи клацати, поки грає.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,7 @@ import {
 import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { focusStart } from "../../autoscroll/axes";
 import { timedLines } from "../../autoscroll/run";
-import { chordPitches, soundNote } from "../../playback/instruments";
+import { chordPitches, soundChord, soundNote } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
 import { soundName, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
@@ -62,7 +63,7 @@ import { CompanionPane, PaneTiles } from "../../views/SongScreen";
 import { barsPlan } from "../staff/bars";
 import { PAPER } from "../staff/shared";
 import { StaffPlay } from "../staff/StaffPlay";
-import { vocalBars } from "./bars";
+import { barAtTick, nearBeat, vocalBars } from "./bars";
 import { pitchWindow, usesFlats } from "./pitch";
 import { KEYS_PX, rowsIn } from "./roll";
 import { useNoteDrag } from "./useNoteDrag";
@@ -73,6 +74,8 @@ import { VocalWord } from "./VocalWord";
 const NOTHING_HIDDEN = () => [];
 /** Такт відліку перед ▶ (`PLAY-69`): окремо від автоскролу — там відлік чує весь гурт. */
 const countIn = deviceFlag("vocal-count-in", true);
+/** Метроном, поки грає (`PLAY-71`). */
+const click = deviceFlag("vocal-click", false);
 
 export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) {
   const canEdit = useCanEditContent();
@@ -91,6 +94,11 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   /** Крок часу, тіки: ним рухають склад, його ж показує сітка. */
   const [grid, setGrid] = useState(24);
   const [keypad, setKeypad] = useState(true);
+  /**
+   * Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні, а не
+   * рядка: правка складів переносить акорди між рядками, але часу пісні не міняє.
+   */
+  const [start, setStart] = useState<number | null>(null);
   /** Скільки рядків вміщає вигляд: вищий показує більше висот. */
   const [fit, setFit] = useState(0);
   useLayoutEffect(() => {
@@ -108,6 +116,9 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const sound = (midi: number) => {
     if (lanePlayer.getState() === "idle") soundNote(midi).catch((error) => console.warn("vocal note", error));
   };
+  const strum = useCallback((name: string) => {
+    if (lanePlayer.getState() === "idle") soundChord(soundName(name)).catch((error) => console.warn("vocal chord", error));
+  }, []);
   /** Змінити час чи ноту кроку одним кроком undo. */
   const change = (at: VocalStep, to: VocalChange) => steps && undoable(song, () => vocalEdit(steps, at, to)?.write());
   const { drag, onPointerDown } = useNoteDrag({
@@ -135,6 +146,18 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const times = songBars(song, ts);
   const bars = vocalBars(song, lines, ts, step?.key ?? null);
   const flats = usesFlats(layout(song).map((l) => l.chords));
+  const startAt = start === null ? null : barAtTick(bars, start);
+  const beat = staffBeatTicks(ts);
+  const barsNow = useRef(bars);
+  barsNow.current = bars;
+  /** Лінію — на найближчу долю; вона вже там — прибрати. */
+  const mark = useCallback(
+    (i: number, time: number) => {
+      const at = nearBeat(barsNow.current, i, time, beat);
+      setStart((was) => (was === at ? null : at));
+    },
+    [beat],
+  );
   const barAt = step ? bars.findIndex((b) => b.parts.some((p) => p.ln === step.ln && step.from >= p.at && step.from < p.at + p.to - p.from)) : -1;
 
   // ── Правки ───────────────────────────────────────────────────────────────
@@ -206,12 +229,13 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     <StaffPlay
       song={song}
       me={me}
-      plan={barsPlan(bars, { at: barAt, time: 0, selected: [], first: underMark })}
+      plan={barsPlan(bars, { at: startAt?.i ?? barAt, time: startAt?.time ?? 0, selected: [], first: underMark })}
       sound={(ln) => vocalPlan(song, lane.id, ln)}
       what="вокал"
       selectionKey=""
       hidden={NOTHING_HIDDEN}
       countIn={countIn}
+      click={click}
       scroller={scroller}
       roll
     />
@@ -260,11 +284,14 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           <VocalRoll
             bars={bars}
             range={range}
-            beat={staffBeatTicks(ts)}
+            beat={beat}
             grid={grid}
             tonic={tonic}
             flats={flats}
+            start={startAt}
             onPick={canEdit ? pick : undefined}
+            onStart={mark}
+            onChord={strum}
             onKey={sound}
             scroller={scroller}
           >
