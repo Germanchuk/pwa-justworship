@@ -94,7 +94,7 @@ describe("вокал: час з аркуша (SONG-182)", () => {
   it("слова ширші за акорди: праворуч від останнього — під останнім, решта — під своїми", () => {
     const v = vocal([{ chords: "|Gm  F|Eb|", words: " Є І_м'я, що рушить гори" }, { chords: "| A . . . | D . . . |", words: "Слава, честь і велич Тобі, наш Господь" }]);
     const under = (ln: number, name: (t: number) => string) => v.lines()[ln].map((s) => `${s.text}:${name(s.from)}`);
-    expect(under(0, (t) => (t < 192 ? "Gm" : t < 384 ? "F" : "Eb"))).toEqual(["Є:Gm", "І:Gm", "м:F", "'я:Eb", "що:Eb", "ру:Eb", "шить:Eb", "го:Eb", "ри:Eb"]);
+    expect(under(0, (t) => (t < 192 ? "Gm" : t < 384 ? "F" : "Eb"))).toEqual(["Є:Gm", "Ім:Gm", "'я:Eb", "що:Eb", "ру:Eb", "шить:Eb", "го:Eb", "ри:Eb"]);
     // Крапки останнього акорду місця не міряють: склади розходяться на весь його час, а не тиснуться на останній долі.
     expect(v.lines()[1].filter((s) => s.from >= 384).map((s) => s.from)).toEqual([408, 432, 456, 528, 552, 600, 672, 720]);
   });
@@ -564,7 +564,7 @@ describe("Аркуш ↔ вокал — коло (SONG-18, SONG-192, ADR-0028)",
   it("акорди над складом не влазять — слово розтягує `_`, між словами — пробіли", () => {
     const v = vocal([{ chords: "| C D C  G/B |  Em |", words: "Співають Небеса" }, { chords: "| C . . G/B |", words: "О - Цар" }]);
     move(v, at(v, "са"), 96, 1);
-    expect(v.sheet().slice(0, 2)).toEqual(["|C  D C  G/B|Em|", "Співають Небеса"]);
+    expect(v.sheet().slice(0, 2)).toEqual(["|C   D  C G/B|Em|", "Співають  Небеса"]);
     [1, 2].forEach(() => move(v, at(v, "Цар", 1), 96, 1, 1));
     expect(v.sheet().slice(2)).toEqual(["|C.. G/B|", "О -  Цар"]);
     move(v, at(v, "Цар", 1), 96, -1, 1);
@@ -723,16 +723,16 @@ describe("партія відкрита до правок Аркуша (SONG-195
     expect(starts(v)).toEqual(was);
   });
 
-  it("дописане впритул до слова, де ділить акорд, ноти в нього не забирає, коли час правлять далі", () => {
+  it("склад приклеїли до дописаного слова — нота в нього, коли час правлять далі, та сама", () => {
     const v = vocal([{ chords: "| C   G |", words: "Ти  ю" }]);
     v.edit((s) => setVocalNote(s, v.lines()[0][1], 67));
     change(v.A, () => {
       insertText(v.A, { line: 1, offset: 3 }, "свя");
       deleteRange(v.A, { line: 1, offset: 6 }, { line: 1, offset: 7 });
     });
-    expect(v.lines()[0].map((s) => [s.text, s.midi])).toEqual([["Ти", null], ["свя", null], ["ю", 67]]);
+    expect(v.lines()[0].map((s) => [s.text, s.midi])).toEqual([["Ти", null], ["свяю", 67]]);
     stretch(v, 0, 24, 1);
-    expect(v.lines()[0].map((s) => [s.text, s.midi])).toEqual([["Ти", null], ["свя", null], ["ю", 67]]);
+    expect(v.lines()[0].map((s) => [s.text, s.midi])).toEqual([["Ти", null], ["свяю", 67]]);
   });
 
   it("акорд пересунули на наступний склад — той починається з ним, а попередній — так само задовго до нього; повернули — як було", () => {
@@ -760,10 +760,10 @@ describe("партія відкрита до правок Аркуша (SONG-195
     const v = vocal([{ chords: "|D4          |D2      |D|", words: "Ти не відступиш, Бог" }]);
     const from = (text: string) => v.lines()[0].find((s) => s.text === text)!.from;
     type(v, 0, v.sheet()[0].indexOf("|D2"), " ".repeat(v.sheet()[1].indexOf("ш") - v.sheet()[0].indexOf("D2")));
-    expect(v.lines()[0].map((s) => s.text)).toContain("ш");
-    edited(v, v.lines()[0].findIndex((s) => s.text === "Бог"), () => ({ from: 576 }));
+    expect(v.lines()[0].map((s) => s.text)).toEqual(["Ти", "не", "від", "сту", "пиш", "Бог"]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][5], 60));
+    expect(from("Бог")).toBeGreaterThan(384);
     type(v, 0, v.sheet()[0].indexOf("|D2"), " ".repeat(v.sheet()[1].indexOf("Бог") - v.sheet()[0].indexOf("D2")));
-    expect(v.lines()[0].map((s) => s.text)).not.toContain("ш");
     expect(from("Бог")).toBe(384);
     edited(v, v.lines()[0].findIndex((s) => s.text === "Бог"), () => ({ from: 408 }));
     expect(from("Бог")).toBe(408);
@@ -779,16 +779,14 @@ describe("партія відкрита до правок Аркуша (SONG-195
     expect(starts(vocal([{ chords: "|G   .  .    D/F#|", words: "Вклоняються серця" }]))[1]).toBe("ня@96");
   });
 
-  it("склад, який відділив акорд, відсунули від нього в редакторі вокалу — він лишається складом", () => {
-    const v = vocal([{ chords: "| C G |", words: "Мій Бог" }, { chords: "| C     G |", words: "Мій Бог" }]);
-    expect(starts(v, 1).map((s) => s.split("@")[0])).toEqual(["Мій", "Бог"]);
-    const w = vocal([{ chords: "| C  G |", words: "Мій Бог" }]);
-    expect(starts(w)).toEqual(["Мій@0", "Б@144", "ог@192"]);
-    move(w, 2, 48, -1);
-    expect(starts(w).map((s) => s.split("@")[0])).toEqual(["Мій", "Б", "ог"]);
-    expect(w.lines()[0][2].from).toBe(156);
-    undo(w.A);
-    expect(starts(w)).toEqual(["Мій@0", "Б@144", "ог@192"]);
+  it("акорд посеред складу його не ділить: склад звучить під тим, що над першою літерою, і правка часу зайвого не додає (SONG-194)", () => {
+    const v = vocal([{ chords: "| C  G |", words: "Мій Бог" }]);
+    expect(starts(v)).toEqual(["Мій@0", "Бог@144"]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][1], 67));
+    expect(starts(v)).toEqual(["Мій@0", "Бог@144:67"]);
+    move(v, 1, 48, 1);
+    expect(starts(v)).toEqual(["Мій@0", "Бог@192:67"]);
+    expect(v.sheet()[0].indexOf("G")).toBe(v.sheet()[1].indexOf("Бог"));
   });
 
   it("транспонували — у рядку з нотами склади ті самі й під своїми акордами", () => {
@@ -907,9 +905,9 @@ describe("слова починаються з першої позиції ря�
   it("попереднього рядка акордів немає чи дописувати в нього не можна — акорди стають окремим рядком; повернули — знову один", () => {
     const v = vocal([{ chords: "| C | G | Am |", words: "Боже мій" }]);
     shift(v, 0, 384);
-    expect(v.sheet()).toEqual(["|C|", "|G   |Am|", "Боже мій"]);
+    expect(v.sheet()).toEqual(["|C|", "|G     |Am|", "Боже мій"]);
     shift(v, 1, -384);
-    expect(v.sheet()).toEqual(["|C   |G|Am|", "Боже мій"]);
+    expect(v.sheet()).toEqual(["|C     |G|Am|", "Боже мій"]);
     // За «x2» дописане читалось би як повторене.
     const w = vocal([{ chords: "| C | x2", words: "Слава" }, { chords: "| F | G |", words: "Боже мій" }]);
     shift(w, 1, 384);
@@ -1060,7 +1058,7 @@ describe("слова починаються з першої позиції ря�
     const v = vocal([{ chords: "F G" }, { words: "Алилуя" }, { chords: "|G   |D/F# Em|", words: "Твоя благодать" }]);
     const was = absolute(v);
     shift(v, 1, 192);
-    expect(v.sheet()).toEqual(["F G", "Алилуя", "|G", ".   |D/F# Em|", "Твоя бла__годать"]);
+    expect(v.sheet()).toEqual(["F G", "Алилуя", "|G", ". |D/F# Em|", "Твоя благодать"]);
     expect(absolute(v)).toMatchObject({ total: was.total, chords: was.chords });
     const w = vocal([{ chords: "| G |" }, { chords: "   /F# Em |", words: "Твоя" }]);
     move(w, 1, 96, 1, 1);
@@ -1128,6 +1126,12 @@ describe("запис ритму тапами (SONG-203)", () => {
     undo(v.A);
     expect(sung(v)).toEqual(was);
     expect(v.sheet()).toEqual(LINES.flatMap((l) => [l.chords, l.words]));
+  });
+
+  it("акорди посеред складів — тапів рівно стільки, скільки складів", () => {
+    const v = vocal([{ chords: "|C   G  |D |", words: "Боже мій Спас" }]);
+    expect(v.lines()[0].map((s) => s.text)).toEqual(["Бо", "же", "мій", "Спас"]);
+    expect(take(v, 0, [0, 96, 192, 384])).toEqual(["Бо@0-96", "же@96-192", "мій@192-288", "Спас@384-480"]);
   });
 
   it("чверть такту — в кожному розмірі своя", () => {
