@@ -22,6 +22,7 @@
  */
 import * as Tone from "tone";
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
+import { wakeAudio } from "#utils/wakeAudio";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
 import { barTicks, readMeta, Song, TICKS } from "../model";
 import { createKit, loadPiano, loadSamples, type Kit, type Samples } from "./instruments";
@@ -111,7 +112,7 @@ class LanePlayer {
     this.stop();
     const generation = ++this.generation;
     const [, samples] = await Promise.all([
-      Tone.start(),
+      wakeAudio(),
       // Свій план (вокал) — голос і акорди: гітари й кахона не чекає.
       (start.plan ? loadPiano : loadSamples)().catch((error): Samples => (console.warn("lane playback: samples", error), {})),
     ]);

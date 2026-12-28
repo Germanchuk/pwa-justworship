@@ -1,4 +1,4 @@
-import * as Tone from "tone";
+import { wakeAudio } from "#utils/wakeAudio";
 
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { autoscrollChannel } from "#modules/SongDocument/autoscroll/channel";
@@ -102,7 +102,7 @@ class AudioHostEngine {
 
   /** Розблокувати аудіо. МУСИТЬ викликатись із обробника дотику (iOS). */
   async arm() {
-    await Tone.start();
+    await wakeAudio();
     this.armed = true;
     this.followAutoscroll();
     this.publish();

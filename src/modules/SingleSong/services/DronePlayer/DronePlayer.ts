@@ -1,6 +1,5 @@
-import * as Tone from "tone";
-
 import {keys} from "#utils/keyUtils";
+import {wakeAudio} from "#utils/wakeAudio";
 import type {SongHeader} from "../songChords/extractHeader";
 import {startDrone, stopDrone} from "./drone";
 
@@ -37,7 +36,7 @@ class DronePlayer {
   /** Чия пісня звучить — щоб кнопка іншої пісні не вдавала, що це її звук. */
   private songId: string | null = null;
   /**
-   * Покоління запуску. Між «увімкнути» і звуком стоїть `Tone.start()`, і за цей
+   * Покоління запуску. Між «увімкнути» і звуком стоїть `wakeAudio()`, і за цей
    * час людина встигає вимкнути або піти зі сторінки: запуск, що доїхав після
    * цього, не має воскрешати звук.
    */
@@ -81,7 +80,7 @@ class DronePlayer {
     this.songId = String(songId);
     this.setState("loading");
     try {
-      await Tone.start();
+      await wakeAudio();
     } catch (error) {
       if (generation === this.generation) this.setState("idle");
       throw error;

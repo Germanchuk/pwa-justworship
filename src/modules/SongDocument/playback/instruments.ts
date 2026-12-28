@@ -18,6 +18,7 @@
  */
 import * as Tone from "tone";
 import { Chord, Midi, Note } from "@tonaljs/tonal";
+import { wakeAudio } from "#utils/wakeAudio";
 import type { CajonHit } from "./timeline";
 import { voiceChord, type ChordTones, type Hands } from "./voiceChord";
 
@@ -133,7 +134,8 @@ function strike(piano: Tone.Sampler, { left, right }: Hands, time: number) {
 let sample: Tone.MonoSynth | null = null;
 /** Нота, яку щойно вибрали на клавіатурі, — коротко, тим самим голосом і одразу: Tone сам відклав би її на 0,1 с. */
 export async function soundNote(midi: number) {
-  await Tone.start();
+  await wakeAudio();
+  if (sample?.context !== Tone.getContext()) sample = null; // контекст замінили — старий синт німий
   sample ??= singer().connect(new Tone.Volume(-10).toDestination());
   sample.triggerAttackRelease(hz(midi), 0.35, Tone.immediate());
 }
@@ -144,7 +146,8 @@ let hush = 0;
 export async function soundChord(name: string) {
   const chord = chordPitches(name);
   if (!chord) return;
-  const [{ piano }] = await Promise.all([loadPiano(), Tone.start()]);
+  const [{ piano }] = await Promise.all([loadPiano(), wakeAudio()]);
+  if (chordSample?.context !== Tone.getContext()) chordSample = null;
   const solo = (chordSample ??= grand(piano!).toDestination());
   const release = () => solo.releaseAll(Tone.immediate());
   clearTimeout(hush);

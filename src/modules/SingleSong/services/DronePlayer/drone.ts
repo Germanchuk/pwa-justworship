@@ -19,7 +19,7 @@ import {padTrim} from "./padTrim";
  * ─── ЧОМУ НЕ TONE-НОДИ ─────────────────────────────────────────────────────
  * Граф будується сирими Web Audio-нодами — як у POC, щоб звук лишився тим, що
  * Герман слухав. Контекст при цьому СПІЛЬНИЙ із Tone: той самий дозвіл звуку на
- * iOS (`Tone.start`) і той самий вихід, що й у метронома.
+ * iOS (`wakeAudio`) і той самий вихід, що й у метронома.
  */
 
 /** Скільки триває кожен наплив і кожне згасання (рішення Германа — 6 с на все). */
@@ -297,9 +297,11 @@ function fadeOut(v: Voice, ctx: AudioContext) {
 /**
  * Дрон у тональності `pitchClass` (0 = C … 11 = B) набирає гучність за
  * `DRONE_FADE_SECONDS`. Якщо дрон уже звучить, старий згасає за той самий час —
- * тиші між ними немає. Контекст мусить бути вже розблокований (`Tone.start`).
+ * тиші між ними немає. Контекст мусить бути вже розблокований (`wakeAudio`).
  */
 export function startDrone(pitchClass: number) {
+  // Контекст замінили (`wakeAudio`) — старий граф і голос німі.
+  if (graph && graph.ctx !== (Tone.getContext().rawContext as unknown)) graph = voice = null;
   graph ??= buildGraph();
   const previous = voice;
   voice = makeVoice(graph, pitchClass);

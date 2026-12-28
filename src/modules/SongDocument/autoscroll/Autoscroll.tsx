@@ -38,7 +38,7 @@
  * «удвічі швидше» — воно лишається в зміні.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import * as Tone from "tone";
+import { wakeAudio } from "#utils/wakeAudio";
 import { ChevronsDown, ChevronsRight, Megaphone, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -68,7 +68,7 @@ export type { Where } from "./axes";
 type Box = RefObject<HTMLElement | null>;
 
 /**
- * Перша доля — трохи після тапу: аудіо встигає прокинутись (`Tone.start`), і
+ * Перша доля — трохи після тапу: аудіо встигає прокинутись (`wakeAudio`), і
  * перший клік не спізнюється на тлі руху, що вже пішов.
  */
 const START_LEAD_MS = 150;
@@ -632,7 +632,7 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     // клацаю я; хост озброєний — він; інакше — я (`SCROLL-36`).
     const click = routeFor({ localState: DronePlayer.getInstance().getState(), status: hostStatus }) === "host" ? "host" : "device";
     // Аудіо на iOS оживає лише з дотику (`PLAY-15`) — цей тап і є дотиком.
-    if (click === "device") Tone.start().catch((error) => console.warn("autoscroll click: audio", error));
+    if (click === "device") wakeAudio().catch((error) => console.warn("autoscroll click: audio", error));
     if (click === "device" && cuesFlag.read()) unlockSpeech();
     const base = { bpm: bpm > 0 ? bpm : DEFAULT_BPM, timeSignature: /^\d+\/\d+$/.test(timeSignature) ? timeSignature : "4/4", device: DEVICE_ID, click } as const;
     // Без відліку — такт відліку вже «минув»: рух і клік ідуть з першої долі.

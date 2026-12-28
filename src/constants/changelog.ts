@@ -18,6 +18,11 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.57.2",
+    date: "2026-12-28",
+    changes: ["Звук на iPhone інколи засинав, і тоді ні ▶, ні запис ритму не рушали, поки не перезапустити застосунок. Тепер він прокидається сам, коли ви торкаєтесь кнопки."],
+  },
+  {
     version: "2.57.1",
     date: "2026-12-28",
     changes: [

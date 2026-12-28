@@ -106,7 +106,7 @@ export function warmUpSpeech() {
 
 /**
  * iOS дає говорити лише після дотику — тихе слово з тапу старту відмикає
- * синтез на всю пісню (як `Tone.start()` для кліку, `PLAY-15`).
+ * синтез на всю пісню (як `wakeAudio` для кліку, `PLAY-15`).
  */
 export function unlockSpeech() {
   const synth = window.speechSynthesis;

@@ -6,7 +6,8 @@ import { vocalPlan, type Span } from "../playback/timeline";
 import { makePair } from "./harness";
 
 const audio = vi.hoisted(() => ({ currentTime: 0, chords: [] as string[] }));
-vi.mock("tone", () => ({ start: async () => {}, getContext: () => audio }));
+vi.mock("tone", () => ({ getContext: () => audio }));
+vi.mock("#utils/wakeAudio", () => ({ wakeAudio: async () => {} }));
 vi.mock("#modules/SingleSong/services/DronePlayer/DronePlayer", () => ({ default: { getInstance: () => ({ stop: () => {} }) } }));
 vi.mock("../playback/instruments", () => ({
   loadPiano: async () => ({}),

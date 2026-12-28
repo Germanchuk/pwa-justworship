@@ -14,7 +14,7 @@
  * Аркуш під ним (`SONG-192`) — на кожен рух миші це задорого, а гурту ще й зайве.
  */
 import { useEffect, useRef, useState, type PointerEvent as Press } from "react";
-import * as Tone from "tone";
+import { wakeAudio } from "#utils/wakeAudio";
 import { nearGrid, type Song, type VocalChange, type VocalStep } from "../../model";
 import { sameProps } from "../strip/sameProps";
 import { inWindow, rowsOf, type PitchWindow } from "./pitch";
@@ -52,7 +52,7 @@ export function useNoteDrag({ song, stepOf, grid, range, tonic, onNote, onDrop }
     const step = block && stepOf(block.dataset.syllable!);
     if (!step) return;
     // Ноти звучать, поки мишу ведуть, а ввімкнути звук Safari дає лише з натиску.
-    Tone.start().catch((error) => console.warn("vocal drag: audio", error));
+    wakeAudio().catch((error) => console.warn("vocal drag: audio", error));
     const { clientX, clientY } = e;
     const bar = block.closest<HTMLElement>("[data-ticks]")!;
     const ticksPerPx = Number(bar.dataset.ticks) / bar.clientWidth;

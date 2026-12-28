@@ -65,10 +65,12 @@ export function beatsBetween(run: AutoscrollRun, from: number, to: number, lines
 /**
  * Клацати в такт `run`, доки не повернуть стоп-функцію. `lines` — свіжі
  * рядки пісні: на кінці пісні клік стихає сам. Аудіо мусить бути розблоковане
- * (`Tone.start()` з дотику) — доки ні, клік чекає.
+ * (`wakeAudio` з дотику) — доки ні, клік чекає.
  */
 export function clickAlong(run: AutoscrollRun, lines: () => TimedLine[], cues?: CueSource): () => void {
   let click: Click | null = null;
+  /** Контекст, у якому живе `click`: його могли замінити (`wakeAudio`). */
+  let home: unknown = null;
   let parts = cues?.parts() ?? new Map<number, string>();
   /** Семпли відліку: вантажаться, коли підказки ввімкнені; не вдалось — до кінця пісні без відліку. */
   let count: Record<number, AudioBuffer> | "loading" | "failed" | null = null;
@@ -98,6 +100,11 @@ export function clickAlong(run: AutoscrollRun, lines: () => TimedLine[], cues?: 
     const from = Math.max(done, now - LATE_MS);
     const to = now + LOOKAHEAD_MS;
     const { beats, ended } = beatsBetween(run, from, to, timed);
+    if (home !== ctx) {
+      click?.dispose();
+      click = null;
+      home = ctx;
+    }
     click ??= createClick();
     for (const t of beats) click.at(Math.max(ctx.currentTime, (t + offset) / 1000));
     if (cues?.on()) {

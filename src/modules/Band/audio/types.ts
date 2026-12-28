@@ -37,7 +37,7 @@ export type AudioHostPlaybackState = "idle" | "loading" | "playing";
 export interface AudioHostStatus {
   userId: number | null;
   username: string | null;
-  /** Звук розблоковано дотиком (Tone.start) — хост готовий грати. */
+  /** Звук розблоковано дотиком (`wakeAudio`) — хост готовий грати. */
   armed: boolean;
   state: AudioHostPlaybackState;
   /** Що саме зараз на хості — та сама ціль, що й у команді. */
