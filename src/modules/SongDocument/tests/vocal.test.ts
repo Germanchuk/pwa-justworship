@@ -12,6 +12,7 @@ import {
   missingSlots,
   nearGrid,
   nextGrid,
+  placeTaps,
   redo,
   removeVocalExtra,
   replaceIn,
@@ -28,6 +29,7 @@ import {
   staffSlotForWrite,
   sungLines,
   tapNote,
+  tappedVocal,
   toggleBorder,
   tonicNote,
   undo,
@@ -44,11 +46,11 @@ import {
   type VocalChange,
   type VocalStep,
 } from "../model";
-import { barAtTick, nearBeat, pieceKey, vocalBars } from "../editor/vocal/bars";
+import { barAtTick, nearBeat, pieceKey, tapTick, vocalBars } from "../editor/vocal/bars";
 import { inWindow, KEYS, noteColor, pitchWindow, rowsOf } from "../editor/vocal/pitch";
 import { barsPlan } from "../editor/staff/bars";
 import { transposeSong } from "../editor/header/transposeSong";
-import { joinedAt, vocalPlan } from "../playback/timeline";
+import { joinedAt, takePlan, vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
 
 const TS = "4/4";
@@ -1094,5 +1096,134 @@ describe("слова починаються з першої позиції ря�
     const [bar] = vocalBars(v.A, [[], line], TS, line[0].key).map((b) => b.view.syllables);
     expect(bar.slice(0, 2).map((s) => [s.key === line[0].key, s.from, s.past, s.picked])).toEqual([[true, 264, 0, true], [true, 288, 24, true]]);
     expect(new Set(bar.map(pieceKey)).size).toBe(bar.length);
+  });
+});
+
+describe("запис ритму тапами (SONG-203)", () => {
+  const LINES: LineInit[] = [
+    { chords: "|C   |G |", words: " Боже мій" },
+    { chords: "|Am   |F |", words: " Слава тобі" },
+  ];
+  /** Склади пісні в її часі. */
+  const sung = (v: Vocal, lines = v.lines()) => lines.flatMap((line, ln) => inSong(v, line, ln)).map((s) => `${s.text || "~"}@${s.from}-${s.to}`);
+  /** Настукати склади поспіль від `first`: те, що було на екрані до запису, і є те, що записалось. */
+  const take = (v: Vocal, first: number, at: number[]) => {
+    const flat = v.lines().flat().filter((s) => !s.extra);
+    const taps = at.map((tick, i) => ({ key: flat[first + i].key, at: tick }));
+    const shown = sung(v, tappedVocal(v.at(v.A), taps));
+    undoable(v.A, () => placeTaps(v.A, taps));
+    expect(sung(v)).toEqual(shown);
+    return shown;
+  };
+
+  it("склад стає, де тапнули, і тягнеться до наступного, але не довше чверті такту; решта рядка йде слідом", () => {
+    const v = vocal(LINES);
+    const was = sung(v);
+    expect(was).toEqual(["Бо@0-144", "же@144-384", "мій@384-768", "Сла@768-960", "ва@960-1152", "то@1152-1392", "бі@1392-1536"]);
+    expect(take(v, 0, [96, 144, 432])).toEqual(["Бо@96-144", "же@144-240", "мій@432-528", ...was.slice(3)]);
+    expect(take(v, 3, [768, 864])).toEqual(["Бо@96-144", "же@144-240", "мій@432-528", "Сла@768-864", "ва@864-960", "то@1056-1296", "бі@1296-1536"]);
+    // Уся серія тапів — один крок скасування, у другого учасника — те саме.
+    expect(v.show(0, v.B)).toEqual(v.show(0));
+    undo(v.A);
+    undo(v.A);
+    expect(sung(v)).toEqual(was);
+    expect(v.sheet()).toEqual(LINES.flatMap((l) => [l.chords, l.words]));
+  });
+
+  it("чверть такту — в кожному розмірі своя", () => {
+    const v = vocal(LINES);
+    undoable(v.A, () => writeMeta(v.A.doc, { timeSignature: "6/8" }));
+    undoable(v.A, () => placeTaps(v.A, v.lines()[0].map((s, i) => ({ key: s.key, at: i * 192 }))));
+    expect(v.show(0)).toEqual(["Бо@0-72", "же@192-264", "мій@384-456"]);
+  });
+
+  it("рядок доспівали вже на місці наступного — той починається слідом, а межа рядків переїхала", () => {
+    const v = vocal(LINES);
+    expect(take(v, 1, [720, 816]).slice(1, 4)).toEqual(["же@720-816", "мій@816-840", expect.stringMatching(/^Сла@840-/)]);
+    // Наступний рядок настукали теж — він став на своє.
+    expect(take(v, 3, [960, 1056, 1152, 1248]).slice(3)).toEqual(["Сла@960-1056", "ва@1056-1152", "то@1152-1248", "бі@1248-1344"]);
+  });
+
+  it("наступний рядок вступає раніше — попередній віддає йому акорди, коли доспівав", () => {
+    const v = vocal(LINES);
+    const at = [0, 48, 96, 288, 336, 624, 672];
+    expect(take(v, 0, at).map((s) => Number(s.split(/[@-]/)[1]))).toEqual(at);
+    expect(v.sheet()).toEqual(["|C..", "Боже мій", ".    |G  |Am|F|", "Слава тобі"]);
+  });
+
+  it("настукали ще під вступом — склади там і стають, хоч акорди вступу й у кількох рядках", () => {
+    const v = vocal([{ words: "/Вступ:" }, { chords: "|C|G|" }, { chords: "|Am|" }, { words: "/1 куплет:" }, ...LINES]);
+    expect(take(v, 0, [48, 144, 336]).slice(0, 3)).toEqual(["Бо@48-144", "же@144-240", "мій@336-432"]);
+    undo(v.A);
+    expect(v.sheet().slice(0, 4)).toEqual(["/Вступ:", "|C|G|", "|Am|", "/1 куплет:"]);
+  });
+
+  it("між рядками слів — рядок самих акордів: настукали раніше за нього — він переходить до нижнього", () => {
+    const v = vocal([LINES[0], { chords: "|Em|" }, LINES[1]]);
+    expect(take(v, 0, [0, 96, 192, 288, 384]).slice(0, 5)).toEqual(["Бо@0-96", "же@96-192", "мій@192-288", "Сла@288-384", "ва@384-480"]);
+  });
+
+  it("верхнього рядка не тапали, а цей вступає ще на його останньому складі — той коротшає", () => {
+    const v = vocal(LINES);
+    expect(take(v, 3, [672, 768]).slice(2, 5)).toEqual(["мій@384-672", "Сла@672-768", "ва@768-864"]);
+  });
+
+  it("рядок цілком усередині такту: він стоїть від риски, а час складів — той, що настукали", () => {
+    const v = vocal([
+      { chords: "|C  |", words: "Боже" },
+      { chords: "|G  |", words: "мій" },
+      { chords: "|Am |", words: "Слава" },
+    ]);
+    const lines = take(v, 0, [0, 96, 432, 672, 768]);
+    expect(lines).toEqual(["Бо@0-96", "же@96-192", "мій@432-528", "Сла@672-768", "ва@768-864"]);
+    expect(v.sheet().filter((_, i) => i % 2 === 0)).toEqual(["|C|", "|G..", ". |Am|"]);
+    // Те саме під вступом із кількох рядків: риска — далеко над рядком.
+    const w = vocal([{ chords: "|C|" }, { chords: "|G|" }, { chords: "|Am|" }, { chords: "|F  |", words: "Боже" }, { chords: "|G  |", words: "мій" }]);
+    expect(take(w, 0, [48, 96, 144])).toEqual(["Бо@48-96", "же@96-144", "мій@144-240"]);
+  });
+
+  it("склади перед першим настуканим стоять: раніше за них він не стане", () => {
+    const v = vocal(LINES);
+    expect(take(v, 2, [48]).slice(0, 3)).toEqual(["Бо@0-144", "же@144-156", "мій@156-252"]);
+  });
+
+  it("ноти й розспіви лишаються у своїх складах", () => {
+    const v = vocal([{ chords: "|C  |G |", words: " Боже" }]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][0], 60));
+    v.edit((s) => splitVocalStep(s, v.lines()[0][0]));
+    expect(take(v, 0, [192, 288])).toEqual(["Бо@192-240", "~@240-288", "же@288-384"]);
+    expect(v.lines().flat().map((s) => s.midi)).toEqual([60, 60, null]);
+  });
+
+  it("складу, який хтось стер під час запису, вже немає — решта стає, де настукали", () => {
+    const v = vocal(LINES);
+    const taps = v.lines()[0].map((s, i) => ({ key: s.key, at: i * 96 }));
+    v.sheet(1, "      мій");
+    undoable(v.A, () => placeTaps(v.A, taps));
+    expect(sung(v).slice(0, 2)).toEqual(["мій@192-288", expect.stringMatching(/^Сла@768-/)]);
+  });
+
+  it("тап прилипає до сітки від риски такту; швидше за крок — до дрібнішої", () => {
+    const v = vocal(LINES);
+    const bars = vocalBars(v.A, v.lines(), TS, null);
+    expect(tapTick(bars, { i: 1, time: 100 }, 48, -1)).toBe(384 + 96);
+    expect(tapTick(bars, { i: 1, time: 110 }, 96, 480)).toBe(480 + 24); // на 1/4 і 1/8 — там, де вже стоїть попередній
+    expect(tapTick(bars, { i: 1, time: 97 }, 24, 480)).toBe(480 + 12);
+    expect(tapTick(bars, { i: 0, time: 380 }, 24, -1)).toBe(384); // риска — теж поділка
+  });
+
+  it("чернетка: склад видно там, де він звучить, хоч його рядок уже скінчився", () => {
+    const v = vocal(LINES);
+    const flat = v.lines().flat();
+    const lines = tappedVocal(v.at(v.A), [{ key: flat[1].key, at: 720 }, { key: flat[2].key, at: 816 }]);
+    const bars = vocalBars(v.A, lines, TS, null).map((b) => b.view.syllables.map((s) => `${s.text}@${s.from}`));
+    expect(bars[2].slice(0, 3)).toEqual(["же@0", "мій@48", "Сла@72"]);
+  });
+
+  it("під час запису звучать акорди й долі, а партія мовчить", () => {
+    const v = vocal(LINES);
+    const [plan, full] = [takePlan(v.A, v.id, 0)!, vocalPlan(v.A, v.id, 0)!];
+    expect(plan.hits.map((h) => h.kind)).toEqual(["chord", "chord"]);
+    expect([plan.length, plan.beats]).toEqual([full.length, full.beats]);
   });
 });

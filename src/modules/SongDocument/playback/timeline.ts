@@ -109,6 +109,12 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
   return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick), beats: beatsOf(bars.parts, pulseTicks(timeSignature)) };
 }
 
+/** Під що записують ритм тапами (`SONG-203`): ті самі акорди й долі, без партії — її старий ритм збивав би. */
+export function takePlan(song: Song, lane: string, ln: number): LinePlan | null {
+  const plan = vocalPlan(song, lane, ln);
+  return plan && { ...plan, hits: plan.hits.filter((h) => h.kind !== "voice") };
+}
+
 /** Долі рядка — від риски кожного такту, хоч би де в такті рядок починався. */
 const beatsOf = (parts: readonly BarPart[], pulse: number) =>
   parts.flatMap(({ at, from, to }) => {

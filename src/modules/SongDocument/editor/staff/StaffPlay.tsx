@@ -63,9 +63,11 @@ type Props = {
   scroller: RefObject<HTMLElement | null>;
   /** Такти стоять у ряд і гортаються вбік (вокал). */
   roll?: boolean;
+  /** Пишуть ритм (`SONG-203`): він іде вперед, тож кола немає. */
+  recording?: boolean;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, click, scroller: box, roll }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, click, scroller: box, roll, recording }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -78,7 +80,6 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
   const play = () => {
     const spans = loop ? plan.loop(null) : plan.toEnd();
     if (!spans.length) return;
-    setFollow(true);
     lanePlayer
       .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, countIn: countIn?.read(), click: click?.read })
       .catch((error) => console.error("lane playback", error));
@@ -106,6 +107,7 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
   useEffect(() => {
     const scroller = box.current;
     if (!playing || !scroller) return;
+    setFollow(true);
     const off = () => setFollow(false);
     scroller.addEventListener("touchmove", off, { passive: true });
     scroller.addEventListener("wheel", off, { passive: true });
@@ -166,8 +168,9 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
       )}
       <button
         type="button"
-        className={cn(STRIP_BUTTON, loop && "bg-primary text-primary-foreground")}
+        className={cn(STRIP_BUTTON, "disabled:opacity-35", loop && "bg-primary text-primary-foreground")}
         onClick={toggleLoop}
+        disabled={recording}
         aria-pressed={loop}
         aria-label="По колу"
         title={loop ? "Не по колу" : "По колу: виділені такти чи такт курсора"}

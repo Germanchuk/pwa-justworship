@@ -14,7 +14,7 @@
 import * as Y from "yjs";
 import { memoOnDoc } from "./memo";
 import { songOf, type Song } from "./song";
-import { MIN_STEP, movedSyllable, pinSungTime, placeSungLine, settle, spread, stretchedSyllable, sungTimes, type SungStep } from "./sungTime";
+import { MIN_STEP, movedSyllable, pinSungTime, placeSungLine, settle, spread, stretchedSyllable, sungTimes, tappedLines, type SungStep, type Tap } from "./sungTime";
 
 type Stored = { midi?: number; at?: number };
 export type VocalSteps = Y.Map<Stored>;
@@ -94,6 +94,13 @@ export type VocalChange = { from: number } | { to: number } | { midi: number };
  * крок спершу показують, а пишуть, коли відпустили, тож обидва — з одного розрахунку.
  */
 export type VocalEdit = { line: VocalStep[]; write: () => void };
+
+/** Кроки доріжки, якими їх зробить запис ритму (`SONG-203`, `placeTaps`): розспіви лишаються у своїх складах. */
+export function tappedVocal(steps: VocalSteps, taps: readonly Tap[]): VocalStep[][] {
+  const moved = tappedLines(songOf(steps.doc!), taps);
+  const own = withExtras(steps);
+  return vocalLines(steps).map((line, ln) => (moved.has(ln) ? own(moved.get(ln)!) : line));
+}
 
 /** Склади рядка стають, як у `line`, — в усіх голосах. */
 const moveLine = (steps: VocalSteps, line: readonly SungStep[] | null): VocalEdit | null =>

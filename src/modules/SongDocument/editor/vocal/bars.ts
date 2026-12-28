@@ -1,5 +1,5 @@
 /** Такти редактора вокалу: що в кожному звучить і співається — з рядків пісні в такти (`VocalBar` їх малює). */
-import { barNumber, layout, lineKind, rowBefore, songBars, type BarPart, type Song, type VocalStep } from "../../model";
+import { barNumber, layout, lineKind, lineStarts, MIN_STEP, songBars, type BarPart, type Song, type VocalStep } from "../../model";
 
 /** Склад (чи його частина) в такті: `from`–`to` — від початку такту; `past` — скільки з усіх `whole` тіків складу минуло до цієї частини; `ends` — тут він і закінчується. */
 export type BarSyllable = Omit<VocalStep, "ln" | "len"> & { past: number; whole: number; ends: boolean; picked: boolean };
@@ -24,17 +24,21 @@ export type VocalBarData = { view: BarView; parts: readonly BarPart[] };
 /** Такти пісні підряд; `lines` — кроки за рядками (`vocalLines`), `picked` — ключ вибраного. */
 export function vocalBars(song: Song, lines: readonly (readonly VocalStep[])[], timeSignature: string, picked: string | null): VocalBarData[] {
   const times = songBars(song, timeSignature);
-  // Рядок тягнуть раніше за його початок — він уже в тактах попереднього (`SONG-197`).
-  const early = lines.findIndex((l) => l[0]?.from < 0);
-  const before = early < 0 ? -1 : rowBefore(song, early);
-  const inRow = (ln: number): readonly VocalStep[] => {
-    if (ln !== before) return lines[ln] ?? [];
-    const { ticks } = times[ln];
-    return [...lines[ln], ...lines[early].map((s) => ({ ...s, from: s.from + ticks, to: s.to + ticks })).filter((s) => s.from < ticks)];
-  };
+  const starts = lineStarts(song);
+  // Доки складу не записали, він буває й поза своїм рядком (`SONG-197`, `SONG-203`): він там, де звучить.
+  const sung: VocalStep[][] = times.map(() => []);
+  lines.forEach((line, ln) =>
+    line.forEach((s) => {
+      const [from, to] = [starts[ln] + s.from, starts[ln] + s.to];
+      let row = ln;
+      while (row > 0 && starts[row] > from) row--;
+      for (; row < sung.length && starts[row] < to; row++) {
+        if (from < starts[row] + times[row].ticks) sung[row].push(row === ln ? s : { ...s, from: from - starts[row], to: to - starts[row] });
+      }
+    }),
+  );
   const out: VocalBarData[] = [];
   let section: string | null = null;
-  let start = 0;
   layout(song).forEach((line, ln) => {
     if (lineKind(line) === "note") section = line.words.replace(/^\/\s*/, "");
     for (const { bar, at } of times[ln].parts) {
@@ -45,17 +49,16 @@ export function vocalBars(song: Song, lines: readonly (readonly VocalStep[])[], 
         view: {
           parts: parts.map(({ ln, at, from, to }) => ({ ln, at, from, to })),
           ticks: bar.ticks,
-          label: barNumber(start + at, timeSignature),
+          label: barNumber(starts[ln] + at, timeSignature),
           section,
           chords: parts.flatMap((p) => inPart(p, times[p.ln].blocks).flatMap(({ tail, name, from }) => (tail ? [] : [{ name, from }]))),
           syllables: parts.flatMap((p) =>
-            inPart(p, inRow(p.ln)).map(({ key, text, extra, midi, from, to, past, whole, ends }) => ({ key, text, extra, midi, from, to, past, whole, ends, picked: key === picked })),
+            inPart(p, sung[p.ln]).map(({ key, text, extra, midi, from, to, past, whole, ends }) => ({ key, text, extra, midi, from, to, past, whole, ends, picked: key === picked })),
           ),
         },
       });
       section = null;
     }
-    start += times[ln].ticks;
   });
   return out;
 }
@@ -82,6 +85,19 @@ export function nearBeat(bars: readonly VocalBarData[], i: number, time: number,
   const near = Math.round(time / beat) * beat;
   if (near < ticks) return start + near;
   return i + 1 < bars.length ? start + ticks : start + (Math.ceil(ticks / beat) - 1) * beat;
+}
+
+/**
+ * Куди стає настуканий склад (`SONG-203`): лінія сітки `grid`, найближча до тіку
+ * `time` такту `i`, — тік від початку пісні. Там уже стоїть попередній (`after`)
+ * — тапнули швидше, ніж крок сітки: тоді сітка дрібніша, аж до 1/32.
+ */
+export function tapTick(bars: readonly VocalBarData[], { i, time }: { i: number; time: number }, grid: number, after: number): number {
+  for (let step = grid; step > MIN_STEP; step /= 2) {
+    const at = nearBeat(bars, i, time, step);
+    if (at > after) return at;
+  }
+  return Math.max(nearBeat(bars, i, time, MIN_STEP), after + MIN_STEP);
 }
 
 /** Що з рядка (`from`–`to` — його тіки) припадає на частину такту — у тіках такту. */

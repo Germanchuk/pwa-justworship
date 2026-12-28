@@ -201,13 +201,25 @@ class LanePlayer {
   /** Проміжок, запланований останнім (звучить чи от-от); до кінця відліку — `null`. */
   lastSpan = (): Span | null => this.session?.played[this.session.played.length - 1]?.span ?? null;
 
-  /** Голка зараз; `null` — не грає або йде відлік. */
-  needle = (): Needle | null => {
+  /** Голка зараз (чи `ago` секунд тому); `null` — не грає або йде відлік. */
+  needle = (ago = 0): Needle | null => {
     const s = this.session;
     if (!s) return null;
-    const now = Tone.getContext().currentTime;
+    const now = Tone.getContext().currentTime - ago;
     const p = s.played.find((x) => x.at <= now && now < x.end);
     return p ? { line: p.span.line, tick: p.span.from + (now - p.at) / p.spt } : null;
+  };
+
+  /**
+   * Де була голка, коли тапнули `ago` секунд тому (`SONG-203`). На першу долю
+   * тиснуть і трохи наперед, тож за пів долі до кінця відліку — це вже старт;
+   * раніше — `null`.
+   */
+  tapped = (ago: number): Needle | null => {
+    const s = this.session;
+    const early = s ? s.countEnd - Tone.getContext().currentTime + ago : 0;
+    if (!s || early <= 0) return this.needle(ago);
+    return early < s.beat / 2 ? { line: s.start.from.line, tick: s.start.from.from } : null;
   };
 
   /** Нота вокалу, що звучить зараз, — та сама, доки не скінчиться; пауза чи не грає — `null`. */

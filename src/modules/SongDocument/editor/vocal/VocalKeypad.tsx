@@ -1,18 +1,18 @@
 /**
- * Клавіатура редактора вокалу (`SONG-183`–`SONG-185`, `SONG-191`) — знизу, лише в правці.
+ * Клавіатура редактора вокалу (`SONG-183`–`SONG-185`, `SONG-191`, `SONG-203`) — знизу, лише в правці.
  *
  *   Не ┃ бе ┃ са                                        ← вікно слова (`VocalWord`): поділ на склади
- *   [←] [→]  [−] [+]  [1/16]  [розспів] [скинути час]   ← крок: коли й скільки
- *   ┌┬█┬█┬┬█┬█┬█┬┬█┬█┬┐                                 ← піаніно, гортається вбік
+ *   [←] [→]  [−] [+]  [1/16]  [розспів] [скинути час] [●]   ← крок: коли й скільки; ● — запис ритму
+ *   ┌┬█┬█┬┬█┬█┬█┬┬█┬█┬┐                                 ← піаніно, гортається вбік; у запису — кнопка тапу
  *   ⌄  ↶  DEL  ←  →    ↻ ⏱ ♩ ▶                          ← ▶ — під великим пальцем
  *
  * Крок рухають кнопками, а не пальцем по такту: 1/32 на телефоні — 10 px. На ПК
  * його ще й тягнуть мишею (`useNoteDrag`) — тією ж сіткою, що й кнопки.
  */
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Minus, MoveLeft, MoveRight, Plus, RotateCcw, Spline, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Circle, Minus, MoveLeft, MoveRight, Plus, RotateCcw, Spline, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { INK } from "../staff/shared";
+import { CURSOR, INK } from "../staff/shared";
 import { ACTION, PAD_BG } from "../staff/StaffKeypad";
 import { isBlackKey, KEYS, noteColor, noteName } from "./pitch";
 
@@ -24,11 +24,18 @@ const GRIDS: { ticks: number; name: string }[] = [
   { ticks: 12, name: "1/32" },
 ];
 
+/** Запис ритму: `next` — склад, який стане з наступним тапом (`null` — склади скінчились), `tapped` — чи вже щось настукали. */
+type Take = { next: string | null; tapped: boolean; onTap: (stamp: number) => void };
+
 type Props = {
   open: boolean;
   setOpen: (open: boolean) => void;
-  /** Склад вибрано — крок і DEL доступні. */
+  /** Склад вибрано — крок доступний. */
   picked: boolean;
+  /** Пишуть ритм; `null` — ні. */
+  take: Take | null;
+  /** ● — почати чи закінчити запис; `null` — писати нічого. */
+  onRecord: (() => void) | null;
   /** Нота вибраного складу; `null` — ще немає. */
   midi: number | null;
   /** Біля якої ноти стоїть піаніно: немає своєї — біля попередньої, бо мелодія йде поруч. */
@@ -61,7 +68,7 @@ export function VocalKeypad(p: Props) {
     <div className="shrink-0 border-t border-stone-300" style={{ background: PAD_BG, paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Клавіатура вокалу">
       {p.open && (
         <>
-          <div className="border-b border-stone-300/70">{p.word}</div>
+          <div className={cn("border-b border-stone-300/70", p.take && "pointer-events-none")}>{p.word}</div>
           <div className="mx-auto flex max-w-xl gap-0.5 px-1 py-0.5">
             <Step label="раніше" disabled={!p.picked} onClick={() => p.onMove(-1)} icon={<MoveLeft className="size-5" />} />
             <Step label="пізніше" disabled={!p.picked} onClick={() => p.onMove(1)} icon={<MoveRight className="size-5" />} />
@@ -70,8 +77,9 @@ export function VocalKeypad(p: Props) {
             <Step label="крок" onClick={() => p.setGrid(next.ticks)} icon={<span className="text-base font-semibold">{GRIDS.find((g) => g.ticks === p.grid)?.name}</span>} />
             <Step label="розспів" disabled={!p.picked} onClick={p.onSplit} icon={<Spline className="size-5" />} />
             <Step label="скинути час" disabled={!p.onReset} onClick={() => p.onReset?.()} icon={<RotateCcw className="size-5" />} />
+            <Step label="запис" on={!!p.take} disabled={!p.onRecord} onClick={() => p.onRecord?.()} icon={<Circle className="size-5 fill-red-600 stroke-red-600" />} />
           </div>
-          <Piano midi={p.midi} near={p.near} chord={p.chord} flats={p.flats} onNote={p.onNote} />
+          {p.take ? <TapPad {...p.take} /> : <Piano midi={p.midi} near={p.near} chord={p.chord} flats={p.flats} onNote={p.onNote} />}
         </>
       )}
       <div className="border-t border-stone-300/70">
@@ -98,17 +106,39 @@ export function VocalKeypad(p: Props) {
   );
 }
 
-/** Кнопка кроку: значок і слово під ним. */
-function Step({ label, icon, disabled, onClick }: { label: string; icon: ReactNode; disabled?: boolean; onClick: () => void }) {
+/** Кнопка кроку: значок і слово під ним; `on` — увімкнена (у вмикача). */
+function Step({ label, icon, on, disabled, onClick }: { label: string; icon: ReactNode; on?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex h-12 min-w-0 flex-auto touch-manipulation flex-col items-center justify-center gap-0.5 rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35"
+      aria-pressed={on}
+      className={cn("flex h-12 min-w-0 flex-auto touch-manipulation flex-col items-center justify-center gap-0.5 rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35", on && "bg-red-600/20")}
     >
       <span className="flex h-5 items-center">{icon}</span>
       <span className="w-full truncate text-center text-[10px] leading-3">{label}</span>
+    </button>
+  );
+}
+
+/**
+ * Кнопка тапу — на місці піаніно й такої ж висоти: у неї влучають, не дивлячись.
+ * На ній — склад, який стане під голку. Рахує натиск, а не відпускання: інакше
+ * склад спізнювався б на довжину дотику.
+ */
+function TapPad({ next, tapped, onTap }: Take) {
+  return (
+    <button
+      type="button"
+      disabled={next === null}
+      onPointerDown={(e) => e.button === 0 && onTap(e.timeStamp)}
+      className="flex h-[117px] w-full touch-none flex-col items-center justify-center gap-1 border-t border-stone-300/70 select-none [-webkit-touch-callout:none] active:brightness-90 disabled:opacity-50"
+      style={{ background: CURSOR, color: INK }}
+    >
+      <span className="text-4xl leading-tight font-semibold">{next ?? "Склади скінчились"}</span>
+      <span className="text-xs">{next === null ? "■ — записати в пісню" : tapped ? "тапніть, коли він починається" : "перший склад — тапніть, коли він починається"}</span>
+      <span className="hidden text-[10px] text-black/55 pointer-fine:block">Enter</span>
     </button>
   );
 }
