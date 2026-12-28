@@ -19,6 +19,7 @@ import { useSetSongMode, useSongMode, type SongMode } from "#modules/SingleSong/
 import { useConnectionIndicator } from "#modules/SingleSong/components/ConnectionStatus/useConnectionIndicator";
 import { SongActions } from "#modules/SingleSong/components/SongControls/SongActions";
 import { readCapo, readMeta, type Song } from "../../model";
+import { useDocVersion } from "../useLinesDoc";
 import { SongHeader } from "./SongHeader";
 
 /** Кругла кнопка панелі горизонтальних редакторів (смуга, нотний стан). */
@@ -77,6 +78,8 @@ export function SongTitle({ song, me, capoApplies, open, onToggle, className }: 
 }
 
 export function SongTopBar({ song, me, canEdit, capoApplies, simple, className }: Props) {
+  // Шапка — екрана, а не редактора: на правки назви, темпу, капо й показу вона перемальовується сама.
+  useDocVersion(song.doc);
   const [open, setOpen] = useState(false);
   return (
     <header
