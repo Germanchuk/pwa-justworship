@@ -55,7 +55,7 @@ export function StripSong({ song, format }: { song: Song; format: "desktop" | "l
   const reading = useCanPlay();
   const [metaOpen, setMetaOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const paneScroller = usePaneScroller();
+  const paneScroller = usePaneScroller("strip");
   const dynamicsLanes = useDynamicsLanes(song, me);
   // Задуми й примітки на доріжках — в обох режимах (`SONG-106`, `SONG-120`).
   const plans = usePlanEdit({ song, me, zoom: view.zoom, stepPx: view.stepPx, on: canAnnotate });

@@ -64,7 +64,7 @@ export { SongScreen as SongEditor } from "../views/SongScreen";
 export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   const me = useCurrentUsername() ?? null;
   const pane = usePane();
-  const paneScroller = usePaneScroller();
+  const paneScroller = usePaneScroller("rows");
   const scroller = useRef<HTMLDivElement>(null);
   // Над табами Аркуш лише показує (`SONG-173`): як у читанні, а в розмірі «рядок» — і без нових приміток.
   const canEdit = useCanEditContent() && !pane?.companion;

@@ -6,6 +6,7 @@
  */
 import { createContext, useCallback, useContext, useMemo, type RefObject } from "react";
 import { useNotesViewers } from "#modules/SingleSong/redux/selectors";
+import type { Where } from "../autoscroll/axes";
 import { setPaneViewers, type Pane } from "./layout";
 
 /** Розмір вигляду (`SONG-173`): увесь, пів екрана над табами (читання) чи рядок (правка). */
@@ -22,7 +23,7 @@ export type PaneCtx = {
   companion: boolean;
   /** Коробка прокрутки вигляду: редактор ставить її `ref` на свій елемент, що гортається. */
   scroller: RefObject<HTMLElement | null>;
-  setScroller: (el: HTMLElement | null) => void;
+  setScroller: (el: HTMLElement | null, where: Where) => void;
 };
 
 export const PaneContext = createContext<PaneCtx | null>(null);
@@ -30,12 +31,13 @@ export const usePane = () => useContext(PaneContext);
 
 /**
  * `ref` для елемента, що гортається в редакторі, — він і є коробкою вигляду
- * (`data-pane-box`). Поза виглядом — нічого (старі місця, статичний показ).
+ * (`data-pane-box`); куди гортається, каже теж редактор (`where`). Поза
+ * виглядом — нічого (старі місця, статичний показ).
  */
-export function usePaneScroller(): (el: HTMLElement | null) => void {
+export function usePaneScroller(where: Where): (el: HTMLElement | null) => void {
   const pane = usePane();
   const setScroller = pane?.setScroller;
-  return useCallback((el: HTMLElement | null) => setScroller?.(el), [setScroller]);
+  return useCallback((el: HTMLElement | null) => setScroller?.(el, where), [setScroller, where]);
 }
 
 /** Чиїми очима дивиться цей вигляд (`SONG-169`): свій вибір вигляду чи спільний з «⋯». */

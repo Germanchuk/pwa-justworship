@@ -11,7 +11,8 @@
  * спільного скролу гурту: лише на цьому пристрої.
  *
  * Такт, що грає, підсвічений, по ньому йде голка; пісня гортається за ним, доки
- * людина не погортає сама. Голку й підсвітку малює цикл кадрів прямо в DOM, як у
+ * людина не погортає сама. У вокалі такти йдуть убік (`roll`): голка стоїть на
+ * чверті ширини, а такти плавно течуть під нею, як у смузі. Голку й підсвітку малює цикл кадрів прямо в DOM, як у
  * вертикальному транспорті: React на кожен кадр перемальовував би всі такти.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
@@ -23,8 +24,9 @@ import { lanePlayer } from "../../playback/player";
 import type { LinePlan, Span } from "../../playback/timeline";
 import { TempoMenu } from "../playback/Transport";
 import { STRIP_BUTTON } from "../header/SongTopBar";
-import { staffSpot } from "../../autoscroll/axes";
-import { needleLeft } from "./shared";
+import { hideNeedle, rollX, showNeedle, staffSpot } from "../../autoscroll/axes";
+import { followNeedle, frameClock } from "../playback/follow";
+import { KEYS_PX } from "../vocal/roll";
 
 /** Такт, що грає, — жовта накладка з множенням: тонує й підкладки ладів. */
 const PLAYING_CSS =
@@ -56,9 +58,11 @@ type Props = {
   countIn?: DeviceFlag;
   /** Коробка вигляду табів: такти шукаю лише в ній (зміна `song-views`). */
   scroller: RefObject<HTMLElement | null>;
+  /** Такти стоять у ряд і гортаються вбік (вокал). */
+  roll?: boolean;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, scroller: box }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, scroller: box, roll }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -114,12 +118,13 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
     let raf = 0;
     let bar: HTMLElement | null = null;
     let shownCount: number | null = null;
+    const clock = frameClock();
     const clear = () => {
       bar?.removeAttribute("data-playing");
-      const needle = bar?.querySelector<HTMLElement>("[data-needle]");
-      if (needle) needle.style.display = "";
+      hideNeedle(bar);
     };
-    const frame = () => {
+    const frame = (now: number) => {
+      const dt = clock(now);
       const left = lanePlayer.countLeft();
       if (left !== shownCount) setCount((shownCount = left));
       const needle = lanePlayer.needle();
@@ -128,13 +133,10 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
         clear();
         bar = spot?.bar ?? null;
         bar?.setAttribute("data-playing", "");
-        if (bar && followRef.current) toBar(bar);
+        if (bar && followRef.current && !roll) toBar(bar);
       }
-      const el = bar?.querySelector<HTMLElement>("[data-needle]");
-      if (el && spot) {
-        el.style.display = "block";
-        el.style.left = needleLeft(spot.inBar, spot.ticks);
-      }
+      if (spot) showNeedle(spot);
+      if (spot && roll && followRef.current) followNeedle(box.current!, rollX(box.current!, spot), dt, KEYS_PX);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -143,17 +145,17 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
       clear();
       setCount(null);
     };
-  }, [state]);
+  }, [state, roll]);
 
-  // Стеження повернули — одразу до такту, що грає.
+  // Стеження повернули — одразу до такту, що грає (убік доїжджає сам цикл кадрів).
   useEffect(() => {
-    const bar = follow ? (box.current?.querySelector<HTMLElement>("[data-staff-bar][data-playing]") ?? null) : null;
+    const bar = follow && !roll ? (box.current?.querySelector<HTMLElement>("[data-staff-bar][data-playing]") ?? null) : null;
     if (bar) toBar(bar);
-  }, [follow]);
+  }, [follow, roll]);
 
   return (
     <>
-      {playing && <style>{PLAYING_CSS}</style>}
+      {playing && !roll && <style>{PLAYING_CSS}</style>}
       {playing && !follow && (
         <button type="button" className={STRIP_BUTTON} onClick={() => setFollow(true)} aria-label="До такту, що грає" title="До такту, що грає">
           <Crosshair className="size-5" />

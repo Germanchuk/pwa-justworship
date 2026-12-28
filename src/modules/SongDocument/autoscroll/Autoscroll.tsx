@@ -1,8 +1,8 @@
 /**
  * Автоскрол на екрані (`changes/autoscroll/`, ADR-0012) — за одними правилами
  * у вертикальному редакторі (рядки згори вниз), у горизонтальному (смуга
- * вбік) і в редакторах доріжок на нотному стані (таби, кахон: такти згори
- * вниз), щоб на репетиції всі були на одному рядку, хоч би як тримали
+ * вбік) і в редакторах доріжок (таби, кахон: такти згори вниз; вокал: такти
+ * убік), щоб на репетиції всі були на одному рядку, хоч би як тримали
  * телефон (Герман 2026-12-09, JUS-60).
  *
  *   кнопка:  [⌄⌄] / [»]  біля дрона, лише в читанні; іде — залита, тап — стоп;
@@ -16,8 +16,8 @@
  *   рух:     плавний, кадр за кадром (Герман 2026-12-09): вертикально пісня
  *            тече вгору так, що рядок автоскролу тримається біля центру; у
  *            смузі мить (тонка синя риска) тримається на чверті видимої
- *            ширини — зліва видно, що щойно пройшло; на нотному стані такт
- *            миті стоїть під зоною «де ми», по ньому йде голка
+ *            ширини — зліва видно, що щойно пройшло, і у вокалі так само; на
+ *            нотному стані такт миті стоїть згори, по ньому йде голка
  *   голка:   аркуш — та сама лінія, що й мітка, проходить рядок згори донизу
  *            за його час; смуга — синя риска на чверті ширини; нотний стан —
  *            голка в такті під «де ми»
@@ -59,10 +59,9 @@ import { leadAxis, setPlaceSuspended } from "../views/place";
 import { dropFrame, onFrame } from "../views/frame";
 import { focusAt, scrollFor } from "./focus";
 import { STRIP_GUTTER } from "../editor/strip/Strip";
-import { axisOf, focusStart, markStartBar, spanAt, staffSpot, trackOf, type StartBarMark, type Where } from "./axes";
+import { axisOf, focusStart, hideNeedle, markStartBar, rollX, showNeedle, spanAt, staffSpot, trackOf, type StartBarMark, type Where } from "./axes";
 import { clickAlong } from "./click";
 import { CUES_KEY, partEntries, unlockSpeech } from "./cues";
-import { needleLeft } from "../editor/staff/shared";
 import { followerStopAt, locate, hasSegments, momentAt, phaseAt, phaseKey, reanchor, rebase, startRun, timedKeys, timedLines, type AutoscrollRun, type Moment, type Phase, type Timed, type TimedLine } from "./run";
 
 export type { Where } from "./axes";
@@ -189,8 +188,7 @@ function aimStrip(box: HTMLElement | null, marker: HTMLElement | null, lines: Ti
 /** Такт нотного стану, на якому зараз голка автоскролу (свій у кожного вигляду): його голку треба сховати, коли мить піде далі. */
 type StaffNeedle = { bar: HTMLElement | null };
 function staffNeedleOff(n: StaffNeedle) {
-  const needle = n.bar?.querySelector<HTMLElement>("[data-needle]");
-  if (needle) needle.style.display = "";
+  hideNeedle(n.bar);
   n.bar = null;
 }
 
@@ -198,27 +196,25 @@ function staffNeedleOff(n: StaffNeedle) {
  * Нотний стан: такт миті стоїть під зоною «де ми» цілим, як і такт, що грає, у
  * програванні доріжки (`StaffPlay`), — по ньому йде голка, а на новий такт
  * екран плавно переїжджає. Плавно крізь такт, як рядки, тут не можна: такт —
- * на всю висоту, і посеред такту він ховався б під зону.
+ * на всю висоту, і посеред такту він ховався б під зону. У вокалі такти йдуть
+ * убік, тож там — плавно крізь такт, як у смузі.
  */
-function aimStaff(box: HTMLElement | null, lines: TimedLine[], m: Moment, n: StaffNeedle): Aim | null {
+function aimBars(where: "staff" | "roll", box: HTMLElement | null, lines: TimedLine[], m: Moment, n: StaffNeedle): Aim | null {
   if (!box) return null;
   const spot = staffSpot(box, lines[m.at].ln, m.tick);
-  const axis = axisOf("staff", box)!;
+  const axis = axisOf(where, box)!;
   const track = trackOf(axis, lines);
   if (!spot || !track) return null;
-  const { bar, inBar, ticks } = spot;
-  const top = bar.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  const { bar } = spot;
+  const at = where === "roll" ? rollX(box, spot) : bar.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
   return {
-    want: scrollFor(track, top),
+    want: scrollFor(track, at),
     read: axis.read,
     write: axis.write,
     paint: () => {
       if (n.bar !== bar) staffNeedleOff(n);
-      const needle = bar.querySelector<HTMLElement>("[data-needle]");
-      if (!needle) return;
       n.bar = bar;
-      needle.style.display = "block";
-      needle.style.left = needleLeft(inBar, ticks);
+      showNeedle(spot);
     },
   };
 }
@@ -289,7 +285,7 @@ function useGlide(where: Where, song: Song, songId: string | number | null, run:
     const needle: StaffNeedle = { bar: null };
     const aimOf: AimOf = (m) => {
       const box = scroller?.current ?? null;
-      return where === "rows" ? aimRows(box, lines, marker.current, m) : where === "strip" ? aimStrip(box, marker.current, lines, m) : aimStaff(box, lines, m, needle);
+      return where === "rows" ? aimRows(box, lines, marker.current, m) : where === "strip" ? aimStrip(box, marker.current, lines, m) : aimBars(where, box, lines, m, needle);
     };
     let pos: number | null = null; // де екран, з дробом: браузер округлює, і малі кроки губились би
     let wrote: number | null = null; // що браузер показав після мого запису (з округленням і межами)
@@ -565,7 +561,7 @@ export function AutoscrollScreen({ song }: { song: Song }) {
   const on = phase?.kind !== "count-in" || phase.on;
   return (
     <>
-      {/* Рядок автоскролу — в усіх виглядах одразу: правило за номером, а вигляди бувають усі три. */}
+      {/* Рядок автоскролу — в усіх виглядах одразу: правило за номером, а вигляди бувають різні (вокал — тими ж тактами, що й стан). */}
       <style>{(["rows", "strip", "staff"] as const).map((w) => markCss(w, ln, on)).join("\n")}</style>
       <div aria-hidden className="pointer-events-none fixed inset-0 z-[60]" style={{ boxShadow: EDGE[mine ? "starter" : "follower"] }} />
     </>

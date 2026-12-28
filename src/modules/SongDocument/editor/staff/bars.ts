@@ -23,7 +23,7 @@ export function spotOf<B extends InSong>(bars: readonly B[], ln: number, tick: n
 }
 
 /** Перший такт, що здебільшого видно згори вигляду: його `data-staff-bar`. Такти йдуть згори вниз — двійковий пошук. */
-function topBar(box: HTMLElement | null): string | null {
+export function topBar(box: HTMLElement | null): string | null {
   if (!box) return null;
   const bottom = box.getBoundingClientRect().top;
   const staves = box.querySelectorAll<HTMLElement>("[data-staff-bar]");
@@ -43,25 +43,25 @@ type From = {
   time: number;
   /** Виділені такти — їх крутить ↻. */
   selected: readonly InSong[];
-  /** Коробка вигляду: без курсора грає такт згори (звідки й читають). */
-  box: () => HTMLElement | null;
+  /** Без курсора грає такт, з якого читають, — його `data-staff-bar`: згори вигляду чи під міткою вокалу. */
+  first: () => string | null;
 };
 
-/** Програвання (`SONG-150`): від курсора чи такту згори вигляду; по колу — виділені чи такт, що звучить. */
-export function barsPlan(bars: readonly InSong[], { at, time, selected, box }: From): StaffPlan {
-  const barOnTop = () => {
-    const key = topBar(box());
+/** Програвання (`SONG-150`): від курсора чи такту, з якого читають; по колу — виділені чи такт, що звучить. */
+export function barsPlan(bars: readonly InSong[], { at, time, selected, first }: From): StaffPlan {
+  const firstBar = () => {
+    const key = first();
     const [ln, from] = (key ?? "").split(":").map(Number);
     return key ? (spotOf(bars, ln, from)?.i ?? -1) : -1;
   };
   return {
     toEnd: () => {
-      const i = at >= 0 ? at : Math.max(0, barOnTop());
+      const i = at >= 0 ? at : Math.max(0, firstBar());
       return bars.slice(i).flatMap((b, k) => spansOf(b, k === 0 && i === at ? time : 0));
     },
     loop: (last) => {
       if (selected.length) return selected.flatMap((b) => spansOf(b));
-      const i = last ? (spotOf(bars, last.line, last.from)?.i ?? -1) : at >= 0 ? at : barOnTop();
+      const i = last ? (spotOf(bars, last.line, last.from)?.i ?? -1) : at >= 0 ? at : firstBar();
       return bars[i] ? spansOf(bars[i]) : [];
     },
     after: (last) => {

@@ -26,8 +26,8 @@ export type Hit = { tick: number; lane: string } & (
   | { kind: "cajon"; hit: CajonHit }
   /** Нота піаніно: `length` — тіки, скільки звучить; 0 — ваншот, як удар. */
   | { kind: "note"; midi: number; length: number }
-  /** Нота вокалу — головний голос, гучніший за решту (`PLAY-68`). */
-  | { kind: "voice"; midi: number; length: number }
+  /** Нота вокалу — головний голос, гучніший за решту (`PLAY-68`); `key` — її крок у доріжці (`VocalStep`). */
+  | { kind: "voice"; midi: number; length: number; key: string }
   /** Акорд звучить до наступного акорду або до кінця такту. */
   | { kind: "chord"; name: string; length: number }
 );
@@ -91,7 +91,7 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
   if (!bars?.ticks) return null;
   const steps = vocalStepsOf(song.doc, lane);
   const voice = (steps ? vocalLines(steps)[ln] : []).flatMap((s): Hit[] =>
-    s.midi === null ? [] : [{ tick: s.from, lane, kind: "voice", midi: s.midi, length: s.to - s.from }],
+    s.midi === null ? [] : [{ tick: s.from, lane, kind: "voice", midi: s.midi, length: s.to - s.from, key: s.key }],
   );
   const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: b.to - b.from }));
   return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick) };

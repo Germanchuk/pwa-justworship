@@ -4,20 +4,24 @@
  * що гортається, де мітка, де стоять рядки пісні й як намалювати лінію мітки.
  *
  * Кожна вісь — у коробці свого вигляду (ADR-0025): Аркуш гортається згори
- * вниз рядками, смуга — убік часом, нотний стан — згори вниз тактами. До
- * 2026-12-20 Аркуш гортав саме вікно.
+ * вниз рядками, смуга — убік часом, нотний стан — згори вниз тактами, вокал —
+ * убік тактами. До 2026-12-20 Аркуш гортав саме вікно.
  */
 import { STRIP_GUTTER } from "../editor/strip/Strip";
+import { KEYS_PX } from "../editor/vocal/roll";
 import type { TimedLine } from "./run";
 import { focusAt, type Track } from "./focus";
 
 /**
  * Де пісня: рядки згори вниз (вертикальний редактор), смуга вбік
- * (горизонтальний) чи такти згори вниз (таби й кахон на нотному стані).
+ * (горизонтальний), такти згори вниз (таби й кахон на нотному стані) чи такти
+ * підряд убік (піаніно-рол вокалу, `SONG-180`).
  */
-export type Where = "rows" | "strip" | "staff";
+export type Where = "rows" | "strip" | "staff" | "roll";
+/** Пісня гортається вбік. */
+export const isSideways = (where: Where) => where === "strip" || where === "roll";
 
-/** Де в смузі стоїть мить — частка видимої ширини пісні: зліва видно, що щойно пройшло (Герман 2026-12-09). */
+/** Де в смузі й у вокалі стоїть мить — частка видимої ширини пісні: зліва видно, що щойно пройшло (Герман 2026-12-09). */
 export const AT = 0.25;
 
 /**
@@ -44,6 +48,24 @@ export function staffSpot(box: HTMLElement, ln: number, tick: number): { bar: HT
   const inBar = Number(parts[i].dataset.from) + tick - placeIn(parts[i].dataset.staffPart).tick;
   return { bar, inBar: Math.min(Math.max(inBar, 0), ticks), ticks };
 }
+/** Мить у такті: де він і який у ньому тік. */
+type Spot = NonNullable<ReturnType<typeof staffSpot>>;
+/** X миті в піаніно-ролі, px від початку вмісту коробки. */
+export function rollX(box: HTMLElement, { bar, inBar, ticks }: Spot): number {
+  const r = bar.getBoundingClientRect();
+  return r.left - contentStart(box, true) + (inBar / ticks) * r.width;
+}
+/** Голка такту: де саме вона стоїть, каже стиль самого такту — за часткою `--at`. */
+export function showNeedle({ bar, inBar, ticks }: Spot) {
+  const needle = bar.querySelector<HTMLElement>("[data-needle]");
+  needle?.style.setProperty("--at", String(inBar / ticks));
+  if (needle) needle.style.display = "block";
+}
+export function hideNeedle(bar: HTMLElement | null) {
+  const needle = bar?.querySelector<HTMLElement>("[data-needle]");
+  if (needle) needle.style.display = "";
+}
+
 /** Такт миті стоїть трохи нижче верху вигляду табів (до 2026-12-20 — під зоною «де ми»). */
 const STAFF_TOP = 4;
 
@@ -54,7 +76,7 @@ export type Axis = {
   read: () => number;
   write: (v: number) => void;
   max: number;
-  /** Місце мітки — px від початку видимої області: центр вигляду, чверть ширини смуги, верх вигляду табів. */
+  /** Місце мітки — px від початку видимої області: центр вигляду, чверть ширини смуги й вокалу, верх вигляду табів. */
   spot: number;
   /** Де рядок `ln` на осі, px від початку вмісту: вертикально — верх, у смузі — початок тактів, на нотному стані — верх першого такту. */
   pos: (ln: number) => number | null;
@@ -161,24 +183,45 @@ function rowsAxis(box: HTMLElement): Axis {
   };
 }
 
+/** Де на екрані початок вмісту коробки: його лівий край (`side`) чи верх. */
+function contentStart(box: HTMLElement, side: boolean): number {
+  const r = box.getBoundingClientRect();
+  return side ? r.left - box.scrollLeft : r.top - box.scrollTop;
+}
+
+/** Спільне в осей убік: прокрутка, мітка на чверті ширини пісні й лінія мітки. `gutter` — поле зліва, що не гортається. */
+const sideAxis = (box: HTMLElement, gutter: number): Pick<Axis, "read" | "write" | "max" | "spot" | "show"> => ({
+  read: () => box.scrollLeft,
+  write: (v) => void (box.scrollLeft = v),
+  max: box.scrollWidth - box.clientWidth,
+  spot: gutter + (box.clientWidth - gutter) * AT,
+  show: (c) => {
+    const r = box.getBoundingClientRect();
+    const at = c - box.scrollLeft;
+    const [width, height] = [box.clientWidth, box.clientHeight];
+    return (el) => {
+      el.style.transform = `translate(${r.left + at}px, ${r.top}px)`;
+      el.style.width = "1px";
+      el.style.height = `${height}px`;
+      el.style.opacity = at < gutter || at > width ? "0" : "1";
+    };
+  },
+});
+
 function stripAxis(box: HTMLElement): Axis {
-  const left = () => box.getBoundingClientRect().left;
   const span = (ln: number): Span | null => {
     const cell = box.querySelector<HTMLElement>(`[data-strip-line="${ln}"]`);
     if (!cell) return null;
     const r = cell.getBoundingClientRect();
-    const origin = left() - box.scrollLeft;
+    const origin = contentStart(box, true);
     return { a: r.left - origin, b: r.right - origin };
   };
   return {
-    read: () => box.scrollLeft,
-    write: (v) => void (box.scrollLeft = v),
-    max: box.scrollWidth - box.clientWidth,
-    spot: STRIP_GUTTER + (box.clientWidth - STRIP_GUTTER) * AT,
+    ...sideAxis(box, STRIP_GUTTER),
     pos: (ln) => span(ln)?.a ?? null,
     span,
     lineAt: (c) => {
-      const x = c - box.scrollLeft + left();
+      const x = c + contentStart(box, true);
       const cells = Array.from(box.querySelectorAll<HTMLElement>("[data-strip-line]"));
       const hit = cells.find((cell) => cell.getBoundingClientRect().right > x + 0.5) ?? cells[cells.length - 1];
       return hit ? Number(hit.dataset.stripLine) : null;
@@ -186,7 +229,7 @@ function stripAxis(box: HTMLElement): Axis {
     barAt: (ln, c) => {
       const cell = box.querySelector<HTMLElement>(`[data-strip-line="${ln}"]`);
       if (!cell) return null;
-      const x = c - box.scrollLeft + left();
+      const x = c + contentStart(box, true);
       const bars = Array.from(cell.children) as HTMLElement[];
       let b = bars.findIndex((bar) => bar.getBoundingClientRect().right > x + 0.5);
       if (b < 0) b = bars.length - 1;
@@ -194,62 +237,59 @@ function stripAxis(box: HTMLElement): Axis {
       if (!key) return null;
       return { ...placeIn(key), els: Array.from(box.querySelectorAll<HTMLElement>(`[data-strip-line] > [data-bar="${key}"]`)) };
     },
-    show: (c) => {
-      const r = box.getBoundingClientRect();
-      const at = c - box.scrollLeft;
-      const [width, height] = [box.clientWidth, box.clientHeight];
-      return (el) => {
-        el.style.transform = `translate(${r.left + at}px, ${r.top}px)`;
-        el.style.width = "1px";
-        el.style.height = `${height}px`;
-        el.style.opacity = at < STRIP_GUTTER || at > width ? "0" : "1";
-      };
-    },
   };
 }
 
-function staffAxis(box: HTMLElement): Axis {
-  const top = () => box.getBoundingClientRect().top;
+/** Такти редакторів доріжок: згори вниз на нотному стані чи підряд убік у вокалі (`side`). */
+function barsAxis(box: HTMLElement, side: boolean): Axis {
+  const [from, to] = side ? (["left", "right"] as const) : (["top", "bottom"] as const);
   const span = (ln: number): Span | null => {
     const parts = staffPartsOf(box, ln);
     if (!parts.length) return null;
-    const origin = top() - box.scrollTop;
-    return { a: parts[0].getBoundingClientRect().top - origin, b: parts[parts.length - 1].getBoundingClientRect().bottom - origin };
+    const origin = contentStart(box, side);
+    return { a: parts[0].getBoundingClientRect()[from] - origin, b: parts[parts.length - 1].getBoundingClientRect()[to] - origin };
+  };
+  /** Такт під точкою `c` — з тих, що підходять під `selector`. */
+  const barUnder = (c: number, selector: string): HTMLElement | undefined => {
+    const at = c + contentStart(box, side);
+    const bars = Array.from(box.querySelectorAll<HTMLElement>(selector));
+    return bars.find((bar) => bar.getBoundingClientRect()[to] > at + 0.5) ?? bars[bars.length - 1];
   };
   return {
-    read: () => box.scrollTop,
-    write: (v) => void (box.scrollTop = v),
-    max: box.scrollHeight - box.clientHeight,
-    spot: STAFF_TOP,
+    ...(side ? sideAxis(box, KEYS_PX) : staffScroll(box)),
     pos: (ln) => span(ln)?.a ?? null,
     span,
     lineAt: (c) => {
-      const y = c - box.scrollTop + top();
-      const bars = Array.from(box.querySelectorAll<HTMLElement>(STAFF_BAR));
-      const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
+      const hit = barUnder(c, STAFF_BAR);
       return hit ? placeIn(hit.dataset.staffBar).ln : null;
     },
     barAt: (ln, c) => {
-      const y = c - box.scrollTop + top();
-      const bars = Array.from(box.querySelectorAll<HTMLElement>(`[data-staff-bar^="${ln}:"]`));
-      const hit = bars.find((bar) => bar.getBoundingClientRect().bottom > y + 0.5) ?? bars[bars.length - 1];
+      const hit = barUnder(c, `[data-staff-bar^="${ln}:"]`);
       return hit ? { ...placeIn(hit.dataset.staffBar), els: [hit] } : null;
-    },
-    show: (c) => {
-      const r = box.getBoundingClientRect();
-      const y = r.top + c - box.scrollTop;
-      const width = box.clientWidth;
-      return (el) => {
-        el.style.transform = `translate(${r.left}px, ${y}px)`;
-        el.style.width = `${width}px`;
-        el.style.height = "1px";
-        el.style.opacity = "1";
-      };
     },
   };
 }
 
-export const axisOf = (where: Where, box: HTMLElement | null): Axis | null => (!box ? null : where === "rows" ? rowsAxis(box) : where === "strip" ? stripAxis(box) : staffAxis(box));
+const staffScroll = (box: HTMLElement): Pick<Axis, "read" | "write" | "max" | "spot" | "show"> => ({
+  read: () => box.scrollTop,
+  write: (v) => void (box.scrollTop = v),
+  max: box.scrollHeight - box.clientHeight,
+  spot: STAFF_TOP,
+  show: (c) => {
+    const r = box.getBoundingClientRect();
+    const y = r.top + c - box.scrollTop;
+    const width = box.clientWidth;
+    return (el) => {
+      el.style.transform = `translate(${r.left}px, ${y}px)`;
+      el.style.width = `${width}px`;
+      el.style.height = "1px";
+      el.style.opacity = "1";
+    };
+  },
+});
+
+export const axisOf = (where: Where, box: HTMLElement | null): Axis | null =>
+  !box ? null : where === "rows" ? rowsAxis(box) : where === "strip" ? stripAxis(box) : barsAxis(box, where === "roll");
 
 /**
  * Межі мітки на осі: від першого рядка, що звучить, до останнього (`focus.ts`)

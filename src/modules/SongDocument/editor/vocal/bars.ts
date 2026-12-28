@@ -1,8 +1,8 @@
 /** Такти редактора вокалу: що в кожному звучить і співається — з рядків пісні в такти (`VocalBar` їх малює). */
 import { barNumber, layout, lineKind, rowBefore, songBars, type BarPart, type Song, type VocalStep } from "../../model";
 
-/** Склад (чи його частина) в такті: `from`–`to` — від початку такту; `starts`, `ends` — тут він починається й закінчується, а не в сусідньому. */
-export type BarSyllable = Omit<VocalStep, "ln" | "len"> & { starts: boolean; ends: boolean; picked: boolean };
+/** Склад (чи його частина) в такті: `from`–`to` — від початку такту; `past` — скільки з усіх `whole` тіків складу минуло до цієї частини; `ends` — тут він і закінчується. */
+export type BarSyllable = Omit<VocalStep, "ln" | "len"> & { past: number; whole: number; ends: boolean; picked: boolean };
 export type BarView = {
   parts: Omit<BarPart, "bar">[];
   ticks: number;
@@ -43,7 +43,7 @@ export function vocalBars(song: Song, lines: readonly (readonly VocalStep[])[], 
           section,
           chords: parts.flatMap((p) => inPart(p, times[p.ln].blocks).flatMap(({ tail, name, from }) => (tail ? [] : [{ name, from }]))),
           syllables: parts.flatMap((p) =>
-            inPart(p, inRow(p.ln)).map(({ key, text, extra, midi, from, to, starts, ends }) => ({ key, text, extra, midi, from, to, starts, ends, picked: key === picked })),
+            inPart(p, inRow(p.ln)).map(({ key, text, extra, midi, from, to, past, whole, ends }) => ({ key, text, extra, midi, from, to, past, whole, ends, picked: key === picked })),
           ),
         },
       });
@@ -57,5 +57,5 @@ export function vocalBars(song: Song, lines: readonly (readonly VocalStep[])[], 
 /** Що з рядка (`from`–`to` — його тіки) припадає на частину такту — у тіках такту. */
 const inPart = <T extends { from: number; to: number }>({ at, from, to }: BarPart, items: readonly T[]) =>
   items
-    .map((s) => ({ ...s, from: Math.max(s.from - at, 0) + from, to: Math.min(s.to - at, to - from) + from, starts: s.from >= at, ends: s.to - at <= to - from }))
+    .map((s) => ({ ...s, from: Math.max(s.from - at, 0) + from, to: Math.min(s.to - at, to - from) + from, past: Math.max(at - s.from, 0), whole: s.to - s.from, ends: s.to - at <= to - from }))
     .filter((s) => s.from < s.to);

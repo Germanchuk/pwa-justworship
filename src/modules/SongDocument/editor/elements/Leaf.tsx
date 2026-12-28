@@ -23,16 +23,9 @@ import { RenderLeafProps } from "slate-react";
 import { cn } from "@/lib/utils";
 import { isStrike, OTHERS_NEUTRAL_COLOR, STRIKE_INK, textMarkBg } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { chordInk } from "../chordInk";
-import { LINE_EM } from "./gutter";
-import { SHEET_FONT } from "./sheetFont";
+import { FILL_LINE } from "./sheetFont";
 
 export const NOTE_KEY = "n:";
-/**
- * Фон рядкового елемента — лише висота шрифту (`SHEET_FONT.boxEm`, менша за рядок), тож над і під
- * підсвіткою лишалися смужки паперу й вона не зливалась із карткою примітки над рядком (`NOTE-55`).
- * Відступ на половину інтерліньяжу дотягує її до країв рядка; розкладки рядкові відступи не змінюють.
- */
-const FILL_LINE = `calc((${LINE_EM}em - ${SHEET_FONT.boxEm}em) / 2)`;
 
 export function Leaf({ attributes, children, leaf }: RenderLeafProps) {
   const props = leaf as unknown as Record<string, unknown>;

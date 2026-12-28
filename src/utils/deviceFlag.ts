@@ -1,22 +1,21 @@
 /**
- * Вмикач на цьому пристрої (`localStorage`): так чи ні, один на всі пісні. Без
- * сховища — завжди типове значення, і так годиться.
+ * Вибір на цьому пристрої (`localStorage`), один на всі пісні. Без сховища чи з
+ * незнайомим значенням — типове, і так годиться.
  */
-export type DeviceFlag = { read: () => boolean; write: (on: boolean) => void; subscribe: (fn: () => void) => () => void };
+export type DeviceChoice<T> = { read: () => T; write: (value: T) => void; subscribe: (fn: () => void) => () => void };
 
-export function deviceFlag(key: string, fallback: boolean): DeviceFlag {
+function deviceValue<T>(key: string, parse: (raw: string | null) => T, format: (value: T) => string): DeviceChoice<T> {
   const listeners = new Set<() => void>();
-  const read = (): boolean => {
+  const read = (): T => {
     try {
-      const v = localStorage.getItem(key);
-      return v === null ? fallback : v !== "off";
+      return parse(localStorage.getItem(key));
     } catch {
-      return fallback;
+      return parse(null);
     }
   };
-  const write = (on: boolean) => {
+  const write = (value: T) => {
     try {
-      localStorage.setItem(key, on ? "on" : "off");
+      localStorage.setItem(key, format(value));
     } catch {
       // див. вище
     }
@@ -28,3 +27,11 @@ export function deviceFlag(key: string, fallback: boolean): DeviceFlag {
   };
   return { read, write, subscribe };
 }
+
+/** Вмикач: так чи ні. */
+export type DeviceFlag = DeviceChoice<boolean>;
+export const deviceFlag = (key: string, fallback: boolean): DeviceFlag => deviceValue(key, (raw) => (raw === null ? fallback : raw !== "off"), (on) => (on ? "on" : "off"));
+
+/** Одне з чисел `options`. */
+export const deviceChoice = (key: string, options: readonly number[], fallback: number): DeviceChoice<number> =>
+  deviceValue(key, (raw) => (raw !== null && options.includes(Number(raw)) ? Number(raw) : fallback), String);

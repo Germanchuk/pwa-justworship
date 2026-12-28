@@ -11,6 +11,7 @@
  * підкладки — з `attr()`, а не вузлами: у скопійоване з форматуванням (копія
  * DOM) він не потрапляє.
  */
+import { Ghost } from "./Ghost";
 import { LINE_EM } from "./gutter";
 import { SHEET_FONT } from "./sheetFont";
 
@@ -51,5 +52,3 @@ export function ChordGuides({ text, at, over }: { text: string; at: readonly num
     </div>
   );
 }
-
-const Ghost = ({ text }: { text: string }) => <span data-text={text} className="before:content-[attr(data-text)]" />;

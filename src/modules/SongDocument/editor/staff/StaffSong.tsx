@@ -85,7 +85,7 @@ import { useDocVersion } from "../useLinesDoc";
 import { DrumGrid } from "./DrumGrid";
 import { DrumPads } from "./DrumPads";
 import { drumPadsPx, kitOf, type Kit } from "./kits";
-import { barsPlan, spotOf } from "./bars";
+import { barsPlan, spotOf, topBar } from "./bars";
 import { BarFrame } from "./parts";
 import { barsWord, GRID_STEP, PAPER, SELECTED_BLEED } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
@@ -122,7 +122,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const me = useCurrentUsername() ?? null;
   useDocVersion(song.doc);
   const pane = usePane();
-  const paneScroller = usePaneScroller();
+  const paneScroller = usePaneScroller("staff");
   const scroller = useRef<HTMLDivElement>(null);
   const meta = readMeta(song.doc);
   const ts = meta.timeSignature;
@@ -319,7 +319,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     onRepeat: (side: "start" | "end") => cursorBar && writeAll((slotOf) => toggleRepeat(slotOf(cursorBar.row.at.line), cursorBar.index, side)),
   };
 
-  const plan = barsPlan(bars, { at, time, selected, box: () => scroller.current });
+  const plan = barsPlan(bars, { at, time, selected, first: () => topBar(scroller.current) });
   const hidden = () => songLanes(song.doc).filter((l) => l.id !== laneRef.current).map((l) => l.id);
 
   // Клавіші на ПК: стрілки й стирання (undo/redo — `useSongSession`); виглядів кілька — лише тому, якого торкались останнім.

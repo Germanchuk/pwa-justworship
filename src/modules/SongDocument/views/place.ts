@@ -18,7 +18,7 @@
  * лише показує рядок місця, низом до низу коробки.
  */
 import { layout, lineKind, lineTicks, readMeta, type Song } from "../model";
-import { axisOf, spanAt, trackOf, type Span, type Where } from "../autoscroll/axes";
+import { axisOf, isSideways, spanAt, trackOf, type Span, type Where } from "../autoscroll/axes";
 import { focusAt, scrollFor, type Track } from "../autoscroll/focus";
 import type { TimedLine } from "../autoscroll/run";
 import { onFrameFirst } from "./frame";
@@ -33,9 +33,11 @@ type Place = { k: number; f: number };
 
 /**
  * Межі вигляду вздовж осі мітки: початок, далі для кожного рядка — його
- * початок і кінець, наприкінці — кінець. Не спадають.
+ * початок і кінець, наприкінці — кінець. Не спадають. `size` — довжина вмісту,
+ * за якої їх міряли: такти вокалу стали ширші — прокрутка міняється раніше,
+ * ніж про це скаже `ResizeObserver`, і старі межі на кадр зсунули б решту виглядів.
  */
-type Geometry = { stops: number[]; track: Track | null };
+type Geometry = { size: number; stops: number[]; track: Track | null };
 type Entry = {
   id: string;
   where: Where;
@@ -71,7 +73,8 @@ function linesOf(song: Song): TimedLine[] {
 }
 
 function geometry(e: Entry, lines: TimedLine[]): Geometry | null {
-  if (e.geo) return e.geo;
+  const size = isSideways(e.where) ? e.box.scrollWidth : e.box.scrollHeight;
+  if (e.geo?.size === size) return e.geo;
   const axis = axisOf(e.where, e.box);
   if (!axis) return null;
   const own = new Map<number, Span | null>();
@@ -80,7 +83,7 @@ function geometry(e: Entry, lines: TimedLine[]): Geometry | null {
     return own.get(ln)!;
   };
   const track = trackOf(axis, lines);
-  if (!track) return (e.geo = { stops: [], track: null });
+  if (!track) return (e.geo = { size, stops: [], track: null });
   const stops = [Math.min(focusAt(track, 0), track.first)];
   for (let i = 0; i < lines.length; i++) {
     const s = spanAt(span, lines, i);
@@ -89,13 +92,13 @@ function geometry(e: Entry, lines: TimedLine[]): Geometry | null {
     stops.push(a, Math.max(a, s?.b ?? a));
   }
   stops.push(Math.max(stops[stops.length - 1], focusAt(track, axis.max)));
-  e.geo = { stops, track };
+  e.geo = { size, stops, track };
   return e.geo;
 }
 
-const read = (e: Entry) => (e.where === "strip" ? e.box.scrollLeft : e.box.scrollTop);
+const read = (e: Entry) => (isSideways(e.where) ? e.box.scrollLeft : e.box.scrollTop);
 const write = (e: Entry, v: number) => {
-  if (e.where === "strip") e.box.scrollLeft = v;
+  if (isSideways(e.where)) e.box.scrollLeft = v;
   else e.box.scrollTop = v;
   e.wrote = read(e);
 };
@@ -123,7 +126,7 @@ function placeTo(e: Entry, p: Place, lines: TimedLine[]) {
   const g = geometry(e, lines);
   if (!g?.track || g.stops.length !== lines.length * 2 + 2) return;
   const { stops } = g;
-  const max = e.where === "strip" ? e.box.scrollWidth - e.box.clientWidth : e.box.scrollHeight - e.box.clientHeight;
+  const max = isSideways(e.where) ? e.box.scrollWidth - e.box.clientWidth : e.box.scrollHeight - e.box.clientHeight;
   let target: number;
   if (e.row) {
     // Рядок: увесь рядок пісні низом до низу коробки — над ним картка примітки, якщо є (`SONG-173`).

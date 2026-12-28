@@ -1,3 +1,5 @@
+import { LINE_EM } from "./gutter";
+
 /**
  * Шрифт Аркуша — слова, акорди й структурні примітки (`SONG-161`). Повернутись
  * до попереднього вигляду — `SHEET_FONT = SHEET_FONTS.manrope`, більше нічого.
@@ -22,3 +24,10 @@ const SHEET_FONTS = {
 } satisfies Record<string, SheetFont>;
 
 export const SHEET_FONT: SheetFont = SHEET_FONTS.notoCondensed;
+
+/**
+ * Фон рядкового елемента — лише висота шрифту (`boxEm`, менша за рядок), тож над і під підсвіткою
+ * лишалися смужки паперу й вона не зливалась із карткою примітки над рядком (`NOTE-55`). Відступ на
+ * половину інтерліньяжу дотягує її до країв рядка; розкладки рядкові відступи не змінюють.
+ */
+export const FILL_LINE = `calc((${LINE_EM}em - ${SHEET_FONT.boxEm}em) / 2)`;

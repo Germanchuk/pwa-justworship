@@ -12,9 +12,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Minus, MoveLeft, MoveRight, Plus, RotateCcw, Spline, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CURSOR } from "../staff/shared";
+import { INK } from "../staff/shared";
 import { ACTION, PAD_BG } from "../staff/StaffKeypad";
-import { isBlackKey, KEYS, noteName } from "./pitch";
+import { isBlackKey, KEYS, noteColor, noteName } from "./pitch";
 
 /** Сітки, якими рухається крок. */
 const GRIDS: { ticks: number; name: string }[] = [
@@ -120,7 +120,7 @@ const whites = keys.filter((m) => !isBlackKey(m));
 /** Лівий край клавіші: біла — за порядком, чорна — на межі білих. */
 const leftOf = (midi: number) => whites.filter((m) => m < midi).length * WHITE_PX - (isBlackKey(midi) ? BLACK_PX / 2 : 0);
 
-/** Піаніно: ноти акорду, що звучить під складом, — з крапкою; нота складу — під кольором курсора. */
+/** Піаніно: ноти акорду, що звучить під складом, — з крапкою; нота складу — своїм кольором. */
 function Piano({ midi, before, chord, flats, onNote }: Pick<Props, "midi" | "before" | "chord" | "flats" | "onNote">) {
   const box = useRef<HTMLDivElement>(null);
   const near = midi ?? before ?? 62;
@@ -147,7 +147,7 @@ function Piano({ midi, before, chord, flats, onNote }: Pick<Props, "midi" | "bef
                 "absolute top-0 flex touch-manipulation flex-col items-center justify-end gap-1 rounded-b-md border border-stone-400 pb-1.5 text-[11px] leading-none",
                 black ? "z-[1] h-[70px] bg-stone-700 text-stone-200 active:bg-stone-500" : "h-full bg-white text-stone-500 active:bg-stone-200",
               )}
-              style={{ left: leftOf(m), width: black ? BLACK_PX : WHITE_PX, ...(m === midi && { background: CURSOR, color: "#292524" }) }}
+              style={{ left: leftOf(m), width: black ? BLACK_PX : WHITE_PX, ...(m === midi && { background: noteColor(m), color: INK, boxShadow: `inset 0 0 0 2px ${INK}` }) }}
             >
               {chord.includes(m % 12) && <span className={cn("size-1.5 rounded-full", black && m !== midi ? "bg-amber-300" : "bg-[#1e3a8a]")} />}
               {!black && `${noteName(m, flats)}${m % 12 ? "" : Math.floor(m / 12) - 1}`}

@@ -132,15 +132,15 @@ function useNarrow(root: React.RefObject<HTMLElement | null>, initial: boolean):
   return narrow;
 }
 
-const whereOf = (format: SongFormat): Where => (format === "lane" ? "staff" : format === "landscape" || format === "desktop" ? "strip" : "rows");
-
-/** Коробка вигляду: її реєструє місце в пісні, щойно редактор її поставив. */
-function usePaneBox(id: string, where: Where, song: Song, row = false) {
+/** Коробка вигляду: її реєструє місце в пісні, щойно редактор її поставив і сказав, куди вона гортається. */
+function usePaneBox(id: string, song: Song, row = false) {
   const scroller = useRef<HTMLElement | null>(null);
   const [box, setBox] = useState<HTMLElement | null>(null);
-  const setScroller = useCallback((el: HTMLElement | null) => {
+  const [where, setWhere] = useState<Where>("rows");
+  const setScroller = useCallback((el: HTMLElement | null, to: Where) => {
     scroller.current = el;
     setBox(el);
+    setWhere(to);
   }, []);
   useEffect(() => (box ? registerPane(id, where, box, song, { row }) : undefined), [box, id, where, song, row]);
   return { scroller, setScroller };
@@ -151,7 +151,7 @@ function PaneView({ pane, index, count, column, song }: { pane: Pane; index: num
   const narrow = useNarrow(root, !!media(NARROW)?.matches);
   useMedia(DESKTOP);
   const format = formatOf(pane.kind, narrow);
-  const { scroller, setScroller } = usePaneBox(pane.id, whereOf(format), song);
+  const { scroller, setScroller } = usePaneBox(pane.id, song);
   const ctx = useMemo<PaneCtx>(() => ({ pane, count, size: "full", narrow, companion: false, scroller, setScroller }), [pane, count, narrow, scroller, setScroller]);
   return (
     <PaneContext.Provider value={ctx}>
@@ -236,8 +236,7 @@ export function CompanionPane({ song, size }: { song: Song; size: Exclude<PaneSi
   const id = `${parent?.pane.id ?? "solo"}:companion`;
   const desktop = useMedia(DESKTOP);
   const narrow = parent?.narrow ?? true;
-  const where: Where = kind === "horizontal" ? "strip" : "rows";
-  const { scroller, setScroller } = usePaneBox(id, where, song, actual === "row");
+  const { scroller, setScroller } = usePaneBox(id, song, actual === "row");
   const pane = useMemo<Pane>(() => ({ id, kind, lane: null, viewers: parent?.pane.viewers ?? null }), [id, kind, parent?.pane.viewers]);
   const ctx = useMemo<PaneCtx>(() => ({ pane, count: 1, size: actual, narrow, companion: true, scroller, setScroller }), [pane, actual, narrow, scroller, setScroller]);
   return (

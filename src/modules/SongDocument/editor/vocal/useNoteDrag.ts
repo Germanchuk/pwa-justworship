@@ -5,8 +5,8 @@
  *     ▐свя───┃ ↔ за правий край — скільки тягнеться
  *        ↔ коли починається
  *
- * Одним рухом міняється щось одне — куди повели далі: півтон на екрані — 6 px,
- * і рух убік збивав би ще й ноту, а рух угору — ритм усього рядка. Пальцем
+ * Одним рухом міняється щось одне — куди повели далі: інакше рух убік збивав би
+ * ще й ноту, а рух угору — ритм усього рядка. Пальцем
  * такти гортають, тож на телефоні крок рухають кнопками (`VocalKeypad`).
  *
  * Поки тягнуть, пісня стоїть, а крок видно там, де він стане (`drag`); пишеться
@@ -16,9 +16,8 @@
 import { useEffect, useRef, useState, type PointerEvent as Press } from "react";
 import * as Tone from "tone";
 import { nearGrid, type VocalChange, type VocalStep } from "../../model";
-import { GUT } from "../staff/shared";
 import { sameProps } from "../strip/sameProps";
-import { midiAt, topOf, type PitchWindow } from "./pitch";
+import { inWindow, rowsOf, type PitchWindow } from "./pitch";
 
 /** Що тягнуть: крок `key` і що в ньому зміниться, коли відпустять. */
 export type NoteDrag = VocalChange & { key: string };
@@ -52,21 +51,32 @@ export function useNoteDrag({ stepOf, grid, range, onNote, onDrop }: Options) {
     // Ноти звучать, поки мишу ведуть, а ввімкнути звук Safari дає лише з натиску.
     Tone.start().catch((error) => console.warn("vocal drag: audio", error));
     const { clientX, clientY } = e;
-    const ticksPerPx = Number(block.closest<HTMLElement>("[data-ticks]")!.dataset.ticks) / (block.parentElement!.clientWidth - GUT);
+    const bar = block.closest<HTMLElement>("[data-ticks]")!;
+    const ticksPerPx = Number(bar.dataset.ticks) / bar.clientWidth;
+    const field = bar.querySelector("[data-pitch-field]")!.getBoundingClientRect();
+    const rowPx = field.height / rowsOf(range);
     const edge = target.dataset.edge !== undefined;
     let last: NoteDrag | null = null;
 
-    const changeBy = (dx: number, dy: number): VocalChange => {
+    /** Нота під мишею; сірий склад дістає її, щойно його витягли на рядки. */
+    const pitchBy = (dy: number): number | null => {
+      if (step.midi !== null) return inWindow(step.midi - Math.round(dy / rowPx), range);
+      return clientY + dy > field.top ? inWindow(range.hi - Math.floor((clientY + dy - field.top) / rowPx), range) : null;
+    };
+    const changeBy = (dx: number, dy: number): VocalChange | null => {
       if (edge) return { to: nearGrid(step.to + dx * ticksPerPx, grid, step.to) };
       if (Math.abs(dx) > Math.abs(dy)) return { from: nearGrid(step.from + dx * ticksPerPx, grid, step.from) };
-      return { midi: midiAt(topOf(step.midi, range) + dy, range) };
+      const midi = pitchBy(dy);
+      return midi === null ? null : { midi };
     };
     const move = (ev: PointerEvent) => {
       // Кнопку відпустили там, звідки подія не дійшла (системне меню), — протягу вже немає.
       if (!ev.buttons) return end();
       const [dx, dy] = [ev.clientX - clientX, ev.clientY - clientY];
       if (!last && Math.hypot(dx, dy) < SLOP_PX) return;
-      const next = { key: step.key, ...changeBy(dx, dy) };
+      const change = changeBy(dx, dy);
+      if (!change) return setDrag((last = null));
+      const next = { key: step.key, ...change };
       // Миша рухається частіше, ніж переходить на іншу поділку чи півтон, а кожен новий показ перемальовує такти.
       if (last && same(last, next)) return;
       setDrag((last = next));

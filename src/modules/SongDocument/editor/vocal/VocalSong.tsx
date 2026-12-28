@@ -5,17 +5,17 @@
  * а Аркуш розсувається слідом (ADR-0028).
  *
  *   [←] [Вокал · Оля ⌄]            [⋯] [📖|✏️]
- *   Приспів
- *   1  Am          F                              ← такти пісні підряд (`VocalBar`)
- *      ▐Ти▌  ▐свя▌▐тий▔▔▔▌
- *   2  C   …
+ *   │ Приспів                                     ← усі такти пісні в ряд, гортаються
+ *   │1            │2            │3                   вбік; зліва — піаніно (`VocalRoll`)
+ *   │Am    F      │C            │
+ *   │▐Ти▌ ▐свя▌▐тий▔▔▔▌         │
  *   [клавіатура: слово, крок, піаніно, ↻ ⏱ ▶]     ← лише в правці (`VocalKeypad`)
  *
  * У читанні — як у табів: зверху сама пісня, ↻ ⏱ ▶ — плитками екрана. ▶ грає
  * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора; ⏱ —
  * чи відлічувати перед тим такт.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
@@ -30,7 +30,6 @@ import {
   setVocalNote,
   songBars,
   splitVocalStep,
-  staffBarTicks,
   staffBeatTicks,
   syllableOf,
   toggleBorder,
@@ -48,6 +47,8 @@ import {
   type VocalSteps,
 } from "../../model";
 import { AutoscrollPane } from "../../autoscroll/Autoscroll";
+import { focusStart } from "../../autoscroll/axes";
+import { timedLines } from "../../autoscroll/run";
 import { chordPitches, soundNote } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
 import { soundName, vocalPlan } from "../../playback/timeline";
@@ -59,9 +60,10 @@ import { PAPER } from "../staff/shared";
 import { StaffPlay } from "../staff/StaffPlay";
 import { vocalBars } from "./bars";
 import { pitchWindow, usesFlats } from "./pitch";
+import { KEYS_PX, rowsIn } from "./roll";
 import { useNoteDrag } from "./useNoteDrag";
-import { VocalBar } from "./VocalBar";
 import { VocalKeypad } from "./VocalKeypad";
+import { VocalRoll } from "./VocalRoll";
 import { VocalWord } from "./VocalWord";
 
 const NOTHING_HIDDEN = () => [];
@@ -72,7 +74,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const canEdit = useCanEditContent();
   const me = useCurrentUsername() ?? null;
   const pane = usePane();
-  const paneScroller = usePaneScroller();
+  const paneScroller = usePaneScroller("roll");
   const scroller = useRef<HTMLDivElement>(null);
   const { timeSignature: ts, key } = readMeta(song.doc);
   const steps = lane && vocalStepsOf(song.doc, lane.id);
@@ -84,7 +86,17 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const [cursor, setCursor] = useState<string | null>(null);
   const [grid, setGrid] = useState(24);
   const [keypad, setKeypad] = useState(true);
-  const range = pitchWindow(sung.flat().flatMap((s) => s.midi ?? []));
+  /** Скільки рядків вміщає вигляд: вищий показує більше висот. */
+  const [fit, setFit] = useState(0);
+  useLayoutEffect(() => {
+    const box = scroller.current!;
+    const measure = () => setFit(rowsIn(box.clientHeight));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  const range = pitchWindow(sung.flat().flatMap((s) => s.midi ?? []), fit);
 
   /** Дати почути ноту; під час програвання її й так чути. */
   const sound = (midi: number) => {
@@ -172,22 +184,29 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Склад пішов за край видимого — гортаємо до нього. Нота за вікном висот робить вищими всі такти, тож і вона його зсуває.
+  // Склад пішов за край видимого — гортаємо до нього.
   useEffect(() => {
-    scroller.current?.querySelector("[data-staff-cursor]")?.scrollIntoView({ block: "nearest" });
-  }, [cursor, range.lo, range.hi]);
+    scroller.current?.querySelector("[data-staff-cursor]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [cursor]);
+
+  /** Такт під міткою: без курсора ▶ грає звідти, звідки рушив би й автоскрол. */
+  const underMark = () => {
+    const at = focusStart("roll", scroller.current, timedLines(song));
+    return at && `${at.line}:${at.tick}`;
+  };
 
   const play = lane && (
     <StaffPlay
       song={song}
       me={me}
-      plan={barsPlan(bars, { at: barAt, time: 0, selected: [], box: () => scroller.current })}
+      plan={barsPlan(bars, { at: barAt, time: 0, selected: [], first: underMark })}
       sound={(ln) => vocalPlan(song, lane.id, ln)}
       what="вокал"
       selectionKey=""
       hidden={NOTHING_HIDDEN}
       countIn={countIn}
       scroller={scroller}
+      roll
     />
   );
   const untimed = untimedLines(song, ts);
@@ -208,7 +227,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       {/* У читанні — як над табами: сама пісня й плитки екрана. У правці слова й акорди вже в тактах, а місця треба більше. */}
       {!canEdit && (!pane || pane.count === 1) && !pane?.companion && <CompanionPane song={song} size="half" />}
       {!canEdit && play && <PaneTiles>{play}</PaneTiles>}
-      <AutoscrollPane song={song} where="staff" scroller={scroller} />
+      <AutoscrollPane song={song} where="roll" scroller={scroller} />
+      {hint && <p className="mx-2 my-2 shrink-0 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
       <div
         ref={(el) => {
           scroller.current = el;
@@ -217,32 +237,34 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
         data-staff-scroller=""
         data-pane-box=""
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          "min-h-0 flex-1 overflow-auto overscroll-contain",
           // Поки ноту тягнуть, такти миші не бачать: курсор скрізь один, чужі краї не підсвічуються, а клік наприкінці нічого не вибирає.
           drag && ["*:pointer-events-none", "to" in drag ? "cursor-ew-resize" : "cursor-grabbing"],
         )}
+        // Піаніно зліва складу не закриває: гортання до нього рахує від краю піаніно.
+        style={{ scrollPaddingLeft: KEYS_PX }}
         onPointerDown={canEdit ? onPointerDown : undefined}
+        // Вгору й вниз гортати нічого — колесо миші веде пісню вбік.
+        onWheel={({ currentTarget: box, deltaX, deltaY }) => {
+          if (!deltaX && box.scrollHeight <= box.clientHeight) box.scrollLeft += deltaY;
+        }}
       >
-        <div className="mx-auto w-full max-w-xl pr-2 pb-8 pl-1">
-          {hint && <p className="mx-2 my-2 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
-          {lane &&
-            bars.map(({ view }) => (
-              <VocalBar
-                key={`${view.parts[0].ln}:${view.parts[0].at}`}
-                view={view}
-                viewKey={JSON.stringify(view)}
-                perBar={staffBarTicks(ts)}
-                beat={staffBeatTicks(ts)}
-                {...range}
-                tonic={tonic}
-                flats={flats}
-                onPick={canEdit ? pick : undefined}
-              />
-            ))}
-          {lane && untimed > 0 && flat.length > 0 && (
-            <p className="mx-2 mt-3 text-sm text-stone-500">Рядків слів без тактів: {untimed}. Тут їх немає — розмітьте над ними такти «|» в Аркуші.</p>
-          )}
-        </div>
+        {lane && bars.length > 0 && (
+          <VocalRoll
+            bars={bars}
+            range={range}
+            beat={staffBeatTicks(ts)}
+            tonic={tonic}
+            flats={flats}
+            onPick={canEdit ? pick : undefined}
+            onKey={sound}
+            scroller={scroller}
+          >
+            {untimed > 0 && flat.length > 0 && (
+              <p className="w-64 px-3 py-6 text-sm text-stone-500">Рядків слів без тактів: {untimed}. Тут їх немає — розмітьте над ними такти «|» в Аркуші.</p>
+            )}
+          </VocalRoll>
+        )}
       </div>
       {canEdit && lane && (
         <VocalKeypad

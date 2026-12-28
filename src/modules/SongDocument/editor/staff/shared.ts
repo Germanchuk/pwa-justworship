@@ -16,8 +16,8 @@ export const x = (t: number, ticks: number, plus = 0) => `calc(${GUT + plus}px +
 export const w = (dt: number, ticks: number) => `calc((100% - ${GUT}px) * ${dt / ticks})`;
 /** Середина клітинки 1/32, що починається на `t`, — там стоять знаки нот (лад, штиль, пауза). */
 export const mid = (t: number, ticks: number, plus = 0) => x(t + GRID_STEP / 2, ticks, plus);
-/** Голка програвання на тіку `t` такту з `ticks` тіків: іде крізь клітинку, на початку ноти — на її лівому краю. */
-export const needleLeft = (t: number, ticks: number) => x(t, ticks);
+/** Голка програвання: іде крізь клітинку, на початку ноти — на її лівому краю. `--at` — частка такту (`showNeedle`). */
+export const NEEDLE_LEFT = `calc(${GUT}px + (100% - ${GUT}px) * var(--at, 0))`;
 /** Ширина такту: неповний останній — своєю часткою. */
 export const barWidth = (ticks: number, perBar: number) => (ticks < perBar ? `calc(${GUT}px + (100% - ${GUT}px) * ${ticks / perBar})` : "100%");
 

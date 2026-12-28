@@ -32,6 +32,8 @@ export type PlayState = "idle" | "count" | "playing";
 export type Sequence = { spans: Span[]; cycle: boolean };
 /** Де зараз голка: рядок і тік від його початку. */
 export type Needle = { line: number; tick: number };
+/** Нота вокалу, що звучить: крок доріжки й висота. */
+export type Voice = { key: string; midi: number };
 
 type Start = {
   song: Song;
@@ -70,6 +72,8 @@ class LanePlayer {
     seq: Sequence | null;
     seqAt: number;
     played: Played[];
+    /** Заплановані ноти вокалу — від `at` до `end`. */
+    voices: (Voice & { at: number; end: number })[];
     /** Коли закінчується відлік. */
     countEnd: number;
     beat: number;
@@ -120,6 +124,7 @@ class LanePlayer {
       seq,
       seqAt: 0,
       played: [],
+      voices: [],
       countEnd,
       beat: unitTicks * spt,
       beats,
@@ -194,6 +199,12 @@ class LanePlayer {
     return p ? { line: p.span.line, tick: p.span.from + (now - p.at) / p.spt } : null;
   };
 
+  /** Нота вокалу, що звучить зараз, — та сама, доки не скінчиться; пауза чи не грає — `null`. */
+  voice = (): Voice | null => {
+    const now = Tone.getContext().currentTime;
+    return this.session?.voices.find((v) => v.at <= now && now < v.end) ?? null;
+  };
+
   /** Скільки долей відліку лишилось (4, 3, 2, 1); `null` — відліку немає. */
   countLeft = (): number | null => {
     const s = this.session;
@@ -231,12 +242,17 @@ class LanePlayer {
         if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time, hit.length ? (to < plan.length ? Math.min(hit.length, to - hit.tick) : hit.length) * spt : 0);
         else if (hit.kind === "cajon") s.kit.cajon(hit.hit, time);
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
-        else if (hit.kind === "voice") s.kit.voice(hit.midi, time, Math.min(hit.length, this.runsTo(s, to) - hit.tick) * spt);
+        else if (hit.kind === "voice") {
+          const seconds = Math.min(hit.length, this.runsTo(s, to) - hit.tick) * spt;
+          s.kit.voice(hit.midi, time, seconds);
+          s.voices.push({ key: hit.key, midi: hit.midi, at: time, end: time + seconds });
+        }
         else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);
       });
       const end = s.cursor + (to - span.from) * spt;
       s.played.push({ span: { ...span, to }, at: s.cursor, end, spt });
       s.played = s.played.filter((p) => p.end > now - 1);
+      s.voices = s.voices.filter((v) => v.end > now);
       s.cursor = end;
       s.next = s.seq ? this.afterSeq(s) : (this.loopSpan ?? nextLine(s.start.song, span.line, s.start.hidden()));
     }

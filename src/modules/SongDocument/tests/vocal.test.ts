@@ -43,7 +43,7 @@ import {
   type VocalStep,
 } from "../model";
 import { vocalBars } from "../editor/vocal/bars";
-import { KEYS, midiAt, pitchWindow, topOf } from "../editor/vocal/pitch";
+import { inWindow, KEYS, noteColor, pitchWindow, rowsOf } from "../editor/vocal/pitch";
 import { transposeSong } from "../editor/header/transposeSong";
 import { vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";
@@ -284,11 +284,28 @@ describe("вокал: крок мишею (SONG-196)", () => {
     expect([50, 53, 60, 66].map((tick) => nearGrid(tick, 24, 56))).toEqual([48, 56, 56, 72]);
   });
 
-  it("нота на висоті — та, що там і намальована; за край клавіатури не виходить", () => {
+  it("вікно висот: усі ноти з місцем над і під ними, не менше октави, у межах клавіатури", () => {
+    for (let lo = KEYS.lo; lo <= KEYS.hi; lo++) {
+      for (let hi = lo; hi <= KEYS.hi; hi++) {
+        const range = pitchWindow([hi, lo]);
+        expect(rowsOf(range)).toBeGreaterThanOrEqual(13);
+        expect([range.lo >= KEYS.lo, range.hi <= KEYS.hi]).toEqual([true, true]);
+        expect([range.lo < lo || lo === KEYS.lo, range.hi > hi || hi === KEYS.hi]).toEqual([true, true]);
+        // Вищий вигляд — ті самі ноти й рядки з запасом, а зайвих рядків за клавіатурою не буває.
+        const tall = pitchWindow([hi, lo], 27);
+        expect(rowsOf(tall)).toBe(Math.max(27, rowsOf(range)));
+        expect([tall.lo <= range.lo || tall.hi === KEYS.hi, tall.lo <= lo && tall.hi >= hi, tall.lo >= KEYS.lo && tall.hi <= KEYS.hi]).toEqual([true, true, true]);
+      }
+    }
+    expect(rowsOf(pitchWindow([], 99))).toBe(KEYS.hi - KEYS.lo + 1);
     const range = pitchWindow([60, 71]);
-    for (let midi = KEYS.lo; midi <= KEYS.hi; midi++) expect(midiAt(topOf(midi, range), range)).toBe(midi);
-    expect([midiAt(-9999, range), midiAt(9999, range)]).toEqual([KEYS.hi, KEYS.lo]);
-    expect(topOf(null, range)).toBeGreaterThan(topOf(range.lo, range)); // сірий ряд — під вікном висот
+    expect([0, 65, 127].map((midi) => inWindow(midi, range))).toEqual([range.lo, 65, range.hi]);
+  });
+
+  it("колір ноти — свій у кожної з дванадцяти, однаковий в усіх октавах", () => {
+    const octave = Array.from({ length: 12 }, (_, i) => noteColor(60 + i));
+    expect(new Set(octave).size).toBe(12);
+    expect(octave).toEqual(Array.from({ length: 12 }, (_, i) => noteColor(36 + i)));
   });
 });
 
@@ -404,8 +421,8 @@ describe("вокал: програвання (PLAY-68)", () => {
       length: 768,
       hits: [
         { tick: 0, lane: "chords", kind: "chord", name: "Am", length: 384 },
-        { tick: 0, lane: v.id, kind: "voice", midi: 69, length: 48 },
-        { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384 },
+        { tick: 0, lane: v.id, kind: "voice", midi: 69, length: 48, key: v.lines()[0][0].key },
+        { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384, key: v.lines()[0][2].key },
         { tick: 384, lane: "chords", kind: "chord", name: "B/D#", length: 384 },
       ],
     });
@@ -425,9 +442,9 @@ describe("вокал: такти редактора (SONG-180)", () => {
     stretch(v, 0, 192, 1, 1);
     const bars = vocalBars(v.A, v.lines(), TS, step.key).map((b) => b.view);
     expect(bars.map((b) => [b.label, b.section])).toEqual([["1", "Куплет"], ["2", null]]);
-    expect(bars.map((b) => b.syllables.map(({ text, from, to, starts, ends, picked }) => ({ text, from, to, starts, ends, picked })))).toEqual([
-      [{ text: "О", from: 0, to: 384, starts: true, ends: false, picked: true }],
-      [{ text: "О", from: 0, to: 192, starts: false, ends: true, picked: true }],
+    expect(bars.map((b) => b.syllables.map(({ text, from, to, past, whole, ends, picked }) => ({ text, from, to, past, whole, ends, picked })))).toEqual([
+      [{ text: "О", from: 0, to: 384, past: 0, whole: 576, ends: false, picked: true }],
+      [{ text: "О", from: 0, to: 192, past: 384, whole: 576, ends: true, picked: true }],
     ]);
   });
 

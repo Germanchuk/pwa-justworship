@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { snapTime, type StaffColumn } from "../../model";
 import type { Kit } from "./kits";
 import { RepeatSign } from "./parts";
-import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
+import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, NEEDLE_LEFT, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
 
 /** Верх сітки (над нею — номер такту), висота рядка удару з швом, поле під сіткою. */
 const TOP = 14;
@@ -128,7 +128,7 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
         });
       })}
       {/* Голка — `left` їй ставить програвач: на початку клітинки, що звучить, далі крізь неї. */}
-      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ top: TOP - 6, height: gridH + 12 }} />
+      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: TOP - 6, height: gridH + 12 }} />
       {/* Виділення — накладкою поверх, з множенням (тонує й клітинки), від краю до краю екрана. */}
       {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />}
     </div>

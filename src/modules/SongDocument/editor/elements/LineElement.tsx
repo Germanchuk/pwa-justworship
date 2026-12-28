@@ -7,6 +7,7 @@
  * рядком пісні — скільки в ньому тактів (`SONG-93`, лише показ). Акорди —
  * двох кольорів: у тактах, що займають час, і поза ними (`SONG-132`); з капо
  * транспоновані назви малює листок поверх самих акордів (`Leaf`, `KEY-20`).
+ * Склад, який співає програвач вокалу, — кольором його ноти (`SungNow`).
  */
 import { RenderElementProps } from "slate-react";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ import { setPlayMark, usePlayMark } from "../playback/mark";
 import { ChordGuides } from "./ChordGuides";
 import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 import { SHEET_FONT } from "./sheetFont";
+import { SungNow } from "./SungNow";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
 /** Клітинки під символи (`SONG-178`): `1ch` — ширина символу моноширинного шрифту, тож лінія стоїть перед кожним. */
@@ -98,6 +100,7 @@ export function LineElement({ attributes, children, element }: RenderElementProp
         {guides.length > 0 && <ChordGuides text={t!.text} at={guides} over={chords} />}
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
+        {kind === "words" && row >= 0 && <SungNow song={ctx.song} ln={row} text={t!.text} noPads={!ctx.lanes.isShown(row, "chords")} />}
       </div>
     </div>
   );

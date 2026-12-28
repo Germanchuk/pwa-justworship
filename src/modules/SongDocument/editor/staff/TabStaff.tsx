@@ -22,7 +22,7 @@ import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { barRhythm, snapTime, TAB_STRINGS, type StaffColumn, type TabEffect } from "../../model";
 import { BarGrid, Beams, RepeatSign, RestGlyph } from "./parts";
-import { barWidth, CURSOR, GRID_STEP, GUT, HIT_PX, inShade, INK, mid, PAPER, PICK, SELECTED_BLEED, SHADE, SOUND, tupletMarks, useLongPress, w, x } from "./shared";
+import { barWidth, CURSOR, GRID_STEP, GUT, HIT_PX, inShade, INK, mid, NEEDLE_LEFT, PAPER, PICK, SELECTED_BLEED, SHADE, SOUND, tupletMarks, useLongPress, w, x } from "./shared";
 
 /**
  * Висота смуги номера такту, крок між струнами, висота штиля. Стан щільний
@@ -182,7 +182,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           {n}
         </span>
       ))}
-      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ top: TOP - 8, height: 5 * GAP + 16 }} />
+      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: TOP - 8, height: 5 * GAP + 16 }} />
       {/* Виділення — накладкою поверх, з множенням (тонує й підкладки ладів), від краю до краю екрана. */}
       {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />}
     </div>
