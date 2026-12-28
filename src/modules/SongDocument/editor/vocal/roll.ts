@@ -4,10 +4,12 @@
  * тож ні ширша сітка, ні інше вікно висот тактів не перемальовують:
  *
  *   --step  ширина 1/16, px                 --hi    найвища нота вікна
+ *   --grid  ширина клітинки — вибраного кроку
  *   --rows  скільки рядків (півтонів)       --row   висота рядка — частка поля нот
  *   --keys  тло поля нот: рядки чорних клавіш, тоніка, межі рядків
  *
- * Ширину задає 1/16, а не такт: кожна лінія сітки стоїть на цілому пікселі.
+ * Ширину задає 1/16, а не такт, і вона парна: кожна лінія сітки, до 1/32,
+ * стоїть на цілому пікселі.
  */
 import type { CSSProperties } from "react";
 import { deviceChoice } from "#utils/deviceFlag";
@@ -26,11 +28,11 @@ const ROW = { min: 8, good: 28 };
 /** Склад не нижчий за свій текст, хоч би який низький рядок. */
 export const BLOCK_PX = 15;
 
-/** Скільки тіків у 1/16 — клітинці сітки. */
+/** Скільки тіків у 1/16. */
 const STEP = 24;
 /** Ширина 1/16, px, — на пристрої: телефон і широкий екран хочуть різного. */
-export const STEP_SIZES = [10, 15, 25] as const;
-export const stepSize = deviceChoice("vocal-step-px", STEP_SIZES, 15);
+export const STEP_SIZES = [10, 16, 26] as const;
+export const stepSize = deviceChoice("vocal-step-px", STEP_SIZES, 16);
 /** Ширина проміжку в `ticks` тіків. */
 export const widthOf = (ticks: number) => `calc(var(--step) * ${ticks / STEP})`;
 /** Скільки рядків зручної висоти вміщає вигляд заввишки `height`. */
@@ -52,12 +54,12 @@ const EVEN_BEAT = "rgba(120, 95, 50, 0.055)";
 const BLACK = "rgba(120, 95, 50, 0.1)";
 const TONIC = "rgba(30, 58, 138, 0.1)";
 
-/** Лінії через кожні `ticks` тіків: перша — на початку такту. */
-const lines = (color: string, ticks: number) => `repeating-linear-gradient(to right, ${color} 0 1px, transparent 1px ${widthOf(ticks)})`;
+/** Лінії через кожну `width`: перша — на початку такту. */
+const lines = (color: string, width: string) => `repeating-linear-gradient(to right, ${color} 0 1px, transparent 1px ${width})`;
 
-/** Тло поля нот такту: 1/16, долі, кожна друга доля темніша; під ними — рядки (`--keys`). */
+/** Тло поля нот такту: вибраний крок, долі, кожна друга доля темніша; під ними — рядки (`--keys`). */
 export const gridOf = (beat: number) =>
-  [lines(BEAT, beat), lines(LINE, STEP), `repeating-linear-gradient(to right, transparent 0 ${widthOf(beat)}, ${EVEN_BEAT} ${widthOf(beat)} ${widthOf(2 * beat)})`, "var(--keys)"].join(", ");
+  [lines(BEAT, widthOf(beat)), lines(LINE, "var(--grid)"), `repeating-linear-gradient(to right, transparent 0 ${widthOf(beat)}, ${EVEN_BEAT} ${widthOf(beat)} ${widthOf(2 * beat)})`, "var(--keys)"].join(", ");
 
 /** Рядки вікна згори вниз; `tonic` — тоніка пісні (0 — до). */
 function keysBackground(range: PitchWindow, tonic: number | null): string {
@@ -71,11 +73,12 @@ function keysBackground(range: PitchWindow, tonic: number | null): string {
 }
 
 /** Стиль усього ролу: змінні й висота — на весь вигляд. */
-export function rollStyle(range: PitchWindow, tonic: number | null, step: number): CSSProperties {
+export function rollStyle(range: PitchWindow, tonic: number | null, step: number, grid: number): CSSProperties {
   const rows = rowsOf(range);
   return {
     height: `max(${rows * ROW.min + HEAD_PX + REST_PX}px, 100%)`,
     "--step": `${step}px`,
+    "--grid": widthOf(grid),
     "--hi": range.hi,
     "--rows": rows,
     "--row": "calc(100% / var(--rows))",

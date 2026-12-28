@@ -25,6 +25,8 @@ type Props = {
   bars: readonly VocalBarData[];
   range: PitchWindow;
   beat: number;
+  /** Вибраний крок — клітинка сітки. */
+  grid: number;
   /** Тоніка пісні (0 — до); немає — її рядка не позначено. */
   tonic: number | null;
   flats: boolean;
@@ -37,14 +39,14 @@ type Props = {
   children?: ReactNode;
 };
 
-export function VocalRoll({ bars, range, beat, tonic, flats, onPick, onKey, scroller, children }: Props) {
+export function VocalRoll({ bars, range, beat, grid, tonic, flats, onPick, onKey, scroller, children }: Props) {
   const step = useSyncExternalStore(stepSize.subscribe, stepSize.read);
   // Частина пісні — від такту з її назвою до наступної.
   const sections: VocalBarData[][] = [];
   bars.forEach((b) => (b.view.section !== null || !sections.length ? sections.push([b]) : sections[sections.length - 1].push(b)));
 
   return (
-    <div className="flex w-max min-w-full" style={rollStyle(range, tonic, step)}>
+    <div className="flex w-max min-w-full" style={rollStyle(range, tonic, step, grid)}>
       <SungBlock scroller={scroller} />
       <Keys range={range} tonic={tonic} flats={flats} onKey={onKey} scroller={scroller} />
       {/* Свій контекст накладання: без нього Safari дає окремий шар кожному складу, що проїжджає під піаніно. */}

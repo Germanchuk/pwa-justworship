@@ -318,13 +318,34 @@ export function stretchedSyllable(song: Song, ln: number, key: string, tick: num
   return ended(out, ticks);
 }
 
-/** Сусідня поділка сітки `grid` від `tick` у бік `dir`: туди рухають кнопки. */
-export const nextGrid = (tick: number, grid: number, dir: 1 | -1) => (dir > 0 ? Math.floor(tick / grid) + 1 : Math.ceil(tick / grid) - 1) * grid;
+/**
+ * Такт, у якому стоїть `tick` рядка `ln`, — тіками того самого рядка. Рядок може
+ * початись посеред такту, а сітку рахують від риски, як її й видно (`SONG-180`).
+ * До початку рядка — такти рядка перед ним (`SONG-197`).
+ */
+function barAround(song: Song, ln: number, tick: number) {
+  const all = songBars(song, readMeta(song.doc).timeSignature);
+  const before = tick < 0 ? rowBefore(song, ln) : -1;
+  const { parts, ticks } = all[before < 0 ? ln : before];
+  const shift = before < 0 ? 0 : ticks;
+  const { at, from, bar } = parts.filter((p) => p.at - shift <= tick).pop() ?? parts[0];
+  const start = at - shift - from;
+  return { start, end: start + bar.ticks };
+}
+
+/** Сусідня поділка сітки `grid` від `tick` рядка `ln` у бік `dir`: туди рухають кнопки. Риска такту — теж поділка. */
+export function nextGrid(song: Song, ln: number, tick: number, grid: number, dir: 1 | -1) {
+  const { start, end } = barAround(song, ln, dir > 0 ? tick : tick - 1);
+  const cells = (tick - start) / grid;
+  return Math.min(start + (dir > 0 ? Math.floor(cells) + 1 : Math.ceil(cells) - 1) * grid, end);
+}
 
 /** Найближча до `tick` поділка: до неї прилипає миша. Місце, звідки рушили (`home`), теж поділка — записаний час не завжди на сітці. */
-export function nearGrid(tick: number, grid: number, home: number) {
-  const line = Math.round(tick / grid) * grid;
-  return Math.abs(tick - home) <= Math.abs(tick - line) ? home : line;
+export function nearGrid(song: Song, ln: number, tick: number, grid: number, home: number) {
+  const { start, end } = barAround(song, ln, tick);
+  const line = start + Math.floor((tick - start) / grid) * grid;
+  const nearest = (a: number, b: number) => (Math.abs(tick - a) <= Math.abs(tick - b) ? a : b);
+  return nearest(home, nearest(line, Math.min(line + grid, end)));
 }
 
 // ── Правки (у транзакції) ──────────────────────────────────────────────────

@@ -15,7 +15,7 @@
  */
 import { useEffect, useRef, useState, type PointerEvent as Press } from "react";
 import * as Tone from "tone";
-import { nearGrid, type VocalChange, type VocalStep } from "../../model";
+import { nearGrid, type Song, type VocalChange, type VocalStep } from "../../model";
 import { sameProps } from "../strip/sameProps";
 import { inWindow, rowsOf, type PitchWindow } from "./pitch";
 
@@ -28,6 +28,7 @@ const SLOP_PX = 4;
 const same = sameProps<NoteDrag>();
 
 type Options = {
+  song: Song;
   stepOf: (key: string) => VocalStep | undefined;
   grid: number;
   range: PitchWindow;
@@ -37,7 +38,7 @@ type Options = {
 };
 
 /** `onPointerDown` — на елемент із тактами: блоки складів він упізнає за `data-syllable`, їхні краї — за `data-edge`. */
-export function useNoteDrag({ stepOf, grid, range, onNote, onDrop }: Options) {
+export function useNoteDrag({ song, stepOf, grid, range, onNote, onDrop }: Options) {
   const [drag, setDrag] = useState<NoteDrag | null>(null);
   const stop = useRef<() => void>();
   useEffect(() => () => stop.current?.(), []);
@@ -64,8 +65,8 @@ export function useNoteDrag({ stepOf, grid, range, onNote, onDrop }: Options) {
       return clientY + dy > field.top ? inWindow(range.hi - Math.floor((clientY + dy - field.top) / rowPx), range) : null;
     };
     const changeBy = (dx: number, dy: number): VocalChange | null => {
-      if (edge) return { to: nearGrid(step.to + dx * ticksPerPx, grid, step.to) };
-      if (Math.abs(dx) > Math.abs(dy)) return { from: nearGrid(step.from + dx * ticksPerPx, grid, step.from) };
+      if (edge) return { to: nearGrid(song, step.ln, step.to + dx * ticksPerPx, grid, step.to) };
+      if (Math.abs(dx) > Math.abs(dy)) return { from: nearGrid(song, step.ln, step.from + dx * ticksPerPx, grid, step.from) };
       const midi = pitchBy(dy);
       return midi === null ? null : { midi };
     };

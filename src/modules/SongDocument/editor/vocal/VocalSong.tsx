@@ -84,6 +84,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
 
   /** Вибраний склад — ключем кроку: чужі правки його не зсувають. */
   const [cursor, setCursor] = useState<string | null>(null);
+  /** Крок часу, тіки: ним рухають склад, його ж показує сітка. */
   const [grid, setGrid] = useState(24);
   const [keypad, setKeypad] = useState(true);
   /** Скільки рядків вміщає вигляд: вищий показує більше висот. */
@@ -105,6 +106,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   /** Змінити час чи ноту кроку одним кроком undo. */
   const change = (at: VocalStep, to: VocalChange) => steps && undoable(song, () => vocalEdit(steps, at, to)?.write());
   const { drag, onPointerDown } = useNoteDrag({
+    song,
     stepOf,
     grid,
     range,
@@ -163,8 +165,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     undoable(song, () => (merged = toggleBorder(song, step.ln, letter)));
     if (!vocalLines(steps)[step.ln].some((s) => s.key === step.key)) setCursor(merged);
   };
-  const move = (dir: 1 | -1) => step && change(step, { from: nextGrid(step.from, grid, dir) });
-  const stretch = (dir: 1 | -1) => step && change(step, { to: nextGrid(step.to, grid, dir) });
+  const move = (dir: 1 | -1) => step && change(step, { from: nextGrid(song, step.ln, step.from, grid, dir) });
+  const stretch = (dir: 1 | -1) => step && change(step, { to: nextGrid(song, step.ln, step.to, grid, dir) });
 
   // Клавіші на ПК: ← → склад, ↑ ↓ півтон, Shift+← → час; виглядів кілька — лише тому, якого торкались останнім.
   useEffect(() => {
@@ -254,6 +256,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
             bars={bars}
             range={range}
             beat={staffBeatTicks(ts)}
+            grid={grid}
             tonic={tonic}
             flats={flats}
             onPick={canEdit ? pick : undefined}

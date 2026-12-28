@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.53.0",
+    date: "2026-12-28",
+    changes: [
+      "Вокал: сітка показує вибраний крок — 1/4, 1/8, 1/16 чи 1/32. Склад стає рівно на її лінії, і в рядках, що починаються посеред такту.",
+    ],
+  },
+  {
     version: "2.52.0",
     date: "2026-12-28",
     changes: [

@@ -135,8 +135,8 @@ function edited(v: Vocal, i: number, change: (step: VocalStep) => VocalChange, l
   return true;
 }
 /** Кнопки «раніше», «пізніше» й «коротше», «довше». */
-const move = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => edited(v, i, (s) => ({ from: nextGrid(s.from, grid, dir) }), ln);
-const stretch = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => edited(v, i, (s) => ({ to: nextGrid(s.to, grid, dir) }), ln);
+const move = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => edited(v, i, (s) => ({ from: nextGrid(v.A, ln, s.from, grid, dir) }), ln);
+const stretch = (v: Vocal, i: number, grid: number, dir: 1 | -1, ln = 0) => edited(v, i, (s) => ({ to: nextGrid(v.A, ln, s.to, grid, dir) }), ln);
 
 describe("вокал: правка кроку (SONG-183, SONG-184)", () => {
 
@@ -280,8 +280,27 @@ describe("вокал: крок мишею (SONG-196)", () => {
   });
 
   it("час прилипає до найближчої поділки чи до місця, звідки рушили", () => {
-    expect([10, 13, 35, 37].map((tick) => nearGrid(tick, 24, 0))).toEqual([0, 24, 24, 48]);
-    expect([50, 53, 60, 66].map((tick) => nearGrid(tick, 24, 56))).toEqual([48, 56, 56, 72]);
+    const { A } = vocal();
+    expect([10, 13, 35, 37].map((tick) => nearGrid(A, 0, tick, 24, 0))).toEqual([0, 24, 24, 48]);
+    expect([50, 53, 60, 66].map((tick) => nearGrid(A, 0, tick, 24, 56))).toEqual([48, 56, 56, 72]);
+  });
+
+  it("сітку рахують від риски такту, а не від початку рядка (SONG-180)", () => {
+    // Другий рядок починається з останньої 1/8 такту: риска — на його 48-му тіку.
+    const { A } = vocal([{ chords: "| C . . . . . .", words: "Не_бе_са" }, { chords: ". | F . . . |", words: "Ти най_ве_лич_ні_ший" }]);
+    const walk = (tick: number, grid: number, dir: 1 | -1, n: number) => Array.from({ length: n }, () => (tick = nextGrid(A, 1, tick, grid, dir)));
+    expect(walk(0, 96, 1, 4)).toEqual([48, 144, 240, 336]);
+    expect(walk(144, 96, -1, 3)).toEqual([48, -48, -144]); // до початку рядка — той самий такт у рядку перед ним
+    expect([10, 100, -90].map((tick) => nearGrid(A, 1, tick, 96, 1000))).toEqual([48, 144, -48]);
+  });
+
+  it("такт, не кратний крокові: остання поділка — риска, а далі — від неї", () => {
+    const { A } = vocal([{ chords: "| C . . . | F . . . |", words: "Не_бе_са" }]);
+    undoable(A, () => A.doc.getMap("meta").set("timeSignature", "7/8"));
+    let tick = 0;
+    expect(Array.from({ length: 5 }, () => (tick = nextGrid(A, 0, tick, 96, 1)))).toEqual([96, 192, 288, 336, 432]);
+    expect([nextGrid(A, 0, 432, 96, -1), nextGrid(A, 0, 336, 96, -1)]).toEqual([336, 288]);
+    expect([300, 320].map((t) => nearGrid(A, 0, t, 96, 1000))).toEqual([288, 336]);
   });
 
   it("вікно висот: усі ноти з місцем над і під ними, не менше октави, у межах клавіатури", () => {
