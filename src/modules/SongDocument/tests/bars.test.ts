@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { barNumber, barsOfTexts, joinClips, layout, lengthLabel, lengthShort, lineBars, lineLength, pulseTicks, readRange, replaceIn, sliceClip, songBars, textKind, withoutPads, writeRange, addLane, linesOf, staffSlotForWrite, tapNote, type Song } from "../model";
+import { barNumber, barsOfTexts, chordStarts, joinClips, layout, lengthLabel, lengthShort, lineBars, lineLength, pulseTicks, readRange, replaceIn, sliceClip, songBars, textKind, withoutPads, writeRange, addLane, linesOf, staffSlotForWrite, tapNote, type Song } from "../model";
 import { mergeSpans } from "../editor/chordInk";
 import { linePlan } from "../playback/timeline";
 import { change, makePair } from "./harness";
@@ -317,5 +317,17 @@ describe("доріжка табів у такті з двох рядків", () 
     ]);
     change(A, () => parts.forEach((p) => writeRange(slot(A, p.ln, id), "4/4", p.at, p.to - p.from, sliceClip(clip, p.from, p.to))));
     expect(read()).toEqual(clip);
+  });
+});
+
+describe("звідки йде риска до складу (SONG-199)", () => {
+  it("перед кожним акордом — у тактах і поза ними, упритул до рисок теж", () => {
+    expect(chordStarts("| C | G |")).toEqual([2, 6]);
+    expect(chordStarts("Em7   D/F#")).toEqual([0, 6]);
+    expect(chordStarts("|C|G Em|")).toEqual([1, 3, 5]);
+    expect(chordStarts("(Am H)")).toEqual([0, 4]);
+  });
+  it("риски, крапки, тиша, неповний такт, повтори й описки — не акорди", () => {
+    expect(chordStarts("| C.. _ ! | x2 Гм")).toEqual([2]);
   });
 });

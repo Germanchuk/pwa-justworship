@@ -15,11 +15,11 @@
  * хвоста після нього (`SONG-46`) та тактів, де нічого не звучить (`SONG-45`).
  */
 import * as Y from "yjs";
-import { analyzeChain, isBarOff, isCleanDivision, type ChainBar, type ChainToken } from "#modules/SingleSong/services/songChords/chordLineToProgressionMapWithKeys";
+import { analyzeChain, isBarOff, isCleanDivision, tokenizeChordLine, type ChainBar, type ChainToken } from "#modules/SingleSong/services/songChords/chordLineToProgressionMapWithKeys";
 import { SILENCE_MARK } from "#utils/chordSyntax";
 import { pulseTicks } from "./cells";
 import { memoOnDoc } from "./memo";
-import { isChordToken, layoutOf, lineKind } from "./read";
+import { isChordName, isChordToken, layoutOf, lineKind } from "./read";
 import type { Line, Song } from "./song";
 
 /**
@@ -75,6 +75,9 @@ export const pulsesPerBar = (timeSignature: string) => {
 };
 
 const emptyLine = (): LineBars => ({ ticks: 0, parts: [], knots: [], blocks: [], timed: [], issues: [] });
+
+/** З яких символів рядка починаються назви акордів — у тактах чи поза ними (`SONG-199`). */
+export const chordStarts = (chords: string): number[] => tokenizeChordLine(chords).flatMap((tk) => (isChordName(tk.token) ? [tk.charStart] : []));
 
 /** Символи, які токени займають у кожному своєму рядку: номер рядка ланцюжка → `[від, до)`. */
 function extents(tokens: readonly (ChainToken | null)[]) {

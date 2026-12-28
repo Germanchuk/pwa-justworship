@@ -21,6 +21,8 @@ const plainChords = (text: string) =>
 
 /** Чи знайомий запис із рядка акордів: акорд, крапка чи позначка (`_`, `!`); інакше — описка (`SONG-176`). */
 export const isChordToken = (token: string) => token === "." || isChordsLine(plainChords(token).trim());
+/** Чи це акорд — без крапок, `_` і `!`. */
+export const isChordName = (token: string) => isChord(plainChords(token).trim());
 
 /**
  * Вид рядка тексту — з вмісту (`SONG-57`): нічого — порожній, `/…` —

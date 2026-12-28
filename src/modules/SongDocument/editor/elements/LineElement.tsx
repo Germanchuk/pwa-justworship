@@ -9,13 +9,15 @@
  * транспоновані назви малює листок поверх самих акордів (`Leaf`, `KEY-20`).
  */
 import { RenderElementProps } from "slate-react";
-import { CELL_KINDS, laneOfText, layout, lengthLabel, lengthShort, lineKind, lineLength, readMeta, rowOfText, songLanes, textLines, type Line } from "../../model";
+import { cn } from "@/lib/utils";
+import { CELL_KINDS, chordStarts, laneOfText, layout, lengthLabel, lengthShort, lineKind, lineLength, readMeta, rowOfText, songLanes, textLines, type Line } from "../../model";
 import { chordInk } from "../chordInk";
 import { useEditorCtx, useModelLine } from "../context";
 import { DynamicsZone } from "../dynamics/DynamicsZone";
 import { NoteCard } from "../notes/NoteCard";
 import { StickyCards } from "../notes/StickyCards";
 import { setPlayMark, usePlayMark } from "../playback/mark";
+import { ChordGuides } from "./ChordGuides";
 import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 import { SHEET_FONT } from "./sheetFont";
 
@@ -39,6 +41,9 @@ export function LineElement({ attributes, children, element }: RenderElementProp
   // Капо — лише показ (у читанні): назви транспонує листок поверх самих акордів, рядок лишається текстом пісні.
   const chords = kind === "chords";
   const transposed = chords && ctx.capo > 0 && !ctx.canEdit;
+  // Риска від акорду до складу (`SONG-199`) — лише в правці й лише там, де під акордами є слова. З табуляцією
+  // стовпчик на екрані — не номер символу: риска показала б не ту літеру.
+  const guides = t && r && ctx.canEdit && r.texts === 2 && r.words.trim() && !/\t/.test(r.chords + r.words) ? chordStarts(r.chords) : [];
   // Картки приміток — над рядком тексту, до якого примітка; без тексту — лише підсвітка.
   const lane = tl < 0 ? null : laneOfText(ctx.song, tl);
   const cards = ctx.notes.filter(
@@ -89,7 +94,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       {/* Підсвітка позначки — на всю висоту рядка (`Leaf`); що вилазить за рядок, обрізаємо: на сусідові,
           зокрема картці примітки над ним, лягла б другим шаром. Лише по вертикалі — довжина рядка стоїть зліва. */}
       {/* Шрифт — лише тексту пісні, а не картці примітки й підказкам; лігатури (`||`, `!!`) вимкнено: видно те, що набрано. */}
-      <div className="relative" style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none", backgroundImage: ctx.canEdit ? CHAR_GRID : undefined }}>
+      <div className={cn("relative", guides.length && "isolate")} style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none", backgroundImage: ctx.canEdit ? CHAR_GRID : undefined }}>
+        {guides.length > 0 && <ChordGuides text={t!.text} at={guides} over={chords} />}
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
       </div>
