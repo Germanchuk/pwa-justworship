@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.59.3",
+    date: "2026-12-29",
+    changes: [
+      "Вокал: акорд, що вступає рівно посередині між двома складами, стоїть в Аркуші над попереднім.",
+    ],
+  },
+  {
     version: "2.59.2",
     date: "2026-12-29",
     changes: [

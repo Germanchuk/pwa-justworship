@@ -65,18 +65,24 @@ export const chordAtTick = (spans: readonly ChordSpan[], tick: number) => Math.m
 /**
  * Під котрим акордом стати кожному складові, що починається о `times`: акорд стоїть
  * над складом, чий початок до нього найближчий (`SONG-200`, Вова 2026-12-29). Склад,
- * що трохи випередив акорд, — теж під ним, якщо до свого він далі, а в самому акорді
- * ближчого немає. Порівну — той, що вже в акорді.
+ * що випередив акорд, — теж під ним, якщо до свого він далі, а в самому акорді ближчого
+ * немає. Акорд рівно між двома складами — над попереднім (Вова 2026-12-29). Склад
+ * рівно між двома акордами — під правим, коли лівому лишається над чим стояти.
  */
 export function chordsNearest(times: readonly number[], spans: readonly ChordSpan[]): number[] {
   const under = times.map((t) => chordAtTick(spans, t));
+  /** Чи ближче складу `i` до акорду `n`, що вступає після нього, ніж до свого. */
+  const leans = (i: number, n: number): boolean => {
+    const [before, own] = [spans[n].tick - times[i], times[i] - spans[n - 1].tick];
+    return before < own || (before === own && i > 0 && (under[i - 1] === n - 1 || (n > 1 && under[i - 1] === n - 2 && spans[n - 1].tick - times[i - 1] <= own && leans(i - 1, n - 1))));
+  };
   // Справа наліво: склад, який забрав ближчий акорд, для попереднього вже не його.
   for (let n = spans.length - 2; n > 0; n--) {
     const { tick } = spans[n];
     const early = under.lastIndexOf(n - 1);
     const before = tick - times[early];
     const after = (times[under.indexOf(n)] ?? Infinity) - tick;
-    if (early >= 0 && before < after && before < times[early] - spans[n - 1].tick) under[early] = n;
+    if (early >= 0 && before <= after && leans(early, n)) under[early] = n;
   }
   return under;
 }

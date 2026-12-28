@@ -269,11 +269,14 @@ export function spellRows(song: Song, prev: number, ln: number, times: readonly 
   const sung = [...(last === undefined ? [] : [last]), ...times.map((t) => rows.length + t)];
   const over = chordsNearest(sung, [...chords, Infinity].map((tick) => ({ tick, col: 0 }))).map((n) => chords[n]);
   const first = over[sung.length - times.length];
-  // Перший склад трохи випередив акорд — рядок починається з того акорду.
-  const early = first > entry ? spellAt(rows, first) : null;
-  if (early) return early;
   const under = chords.filter((t) => t <= entry).pop();
   const next = chords.find((t) => t > entry);
+  const timed = rows.left && chordSpans(rows.left.chords, barsOf(song)[prev]);
+  // Вступив рівно посеред акорду: той і так лишиться вгорі, а наступний стає над цим складом, якщо другий не ближчий.
+  const even = timed && under !== undefined && next !== undefined && next - entry === entry - under && !(rows.length + times[1] - next < next - entry);
+  // Перший склад випередив акорд — рядок починається з того акорду.
+  const early = first > entry || even ? spellAt(rows, even ? next : first) : null;
+  if (early) return early;
   // Рядок зі словами віддати всі свої акорди не може: без них його слова лишились би без часу.
   const least = prev >= 0 && lineAt(song, prev).words.trim() ? Math.max(busy, 1) : busy;
   // Акорд ближчий до останнього складу попереднього рядка — він там і лишається, якщо цьому є з чого початись.
@@ -283,7 +286,6 @@ export function spellRows(song: Song, prev: number, ln: number, times: readonly 
   const own = () => (under !== undefined && under >= least && !taken ? spellAt(rows, under) : null);
   const kept = late ? null : own();
   if (kept) return kept;
-  const timed = rows.left && chordSpans(rows.left.chords, barsOf(song)[prev]);
   const pickup = timed && under !== undefined && (under < least || taken || late) && next !== undefined ? spellAt(rows, next, true) : null;
   if (pickup) return pickup;
   const only = late ? own() : null; // нагорі дописати нікуди
