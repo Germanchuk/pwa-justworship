@@ -1,9 +1,8 @@
 /**
  * Розкладка рядка в Аркуші: які склади стоять під яким акордом (`SONG-18`,
  * ADR-0028). Часу Аркуш не показує, лише співвідношення: склад стоїть під
- * акордом, у межах якого звучить; рівно під ним — вступає разом з ним (`SONG-200`).
- * Читає його `sungTime.ts`; тут — і зворотний бік: склад зсунули в редакторі
- * вокалу, тож Аркуш розсувається під нього.
+ * акордом, у межах якого звучить. Читає його `sungTime.ts`; тут — і зворотний
+ * бік: склад зсунули в редакторі вокалу, тож Аркуш розсувається під нього.
  *
  *   | G | G |                              | G          | G              |
  *   Погляд здійми, бо вже йде наш Цар  →   Погляд здійми, бо вже йде наш Цар
@@ -52,10 +51,9 @@ const resize = (at: number, was: number, now: number, char: string): SpaceEdit[]
 /**
  * Як розсунути рядок, щоб склади стали під акорди своїх часів `times`. Акорди вже
  * записано найкоротше (`rowBreak.ts`), тож тут лише додаються пробіли — перед
- * наступним акордом, коли інакше він став би над чужим складом. Склад, що
- * починається з акордом, стає рівно під ним, а той, що вступає пізніше, — на
- * символ далі (`SONG-200`); решта йдуть за ним, а рядок слів починається з першої
- * позиції.
+ * наступним акордом, коли інакше він став би над чужим складом. Перший склад
+ * акорду стає рівно під ним, решта йдуть за ним, а рядок слів починається з
+ * першої позиції.
  *
  * `spans` і `times` — у тіках рядка `chords`; `syllables` — у словах, як вони є.
  * `fresh` — з якого акорду рядок записано заново: лівіше все лишається, де було.
@@ -76,12 +74,10 @@ export function layOut(chords: string, words: string, spans: readonly ChordSpan[
   let col = spans[0].col; // де тепер починається акорд
   let end = syllables[0].from - pads[0].size; // де скінчилось написане перед складом `i`
   let letters = 0; // те саме без пробілу після слова
-  /** Чи вступає склад `i` пізніше за свій акорд, хоч і перший під ним: тоді акорд стоїть на символ раніше. */
-  const late = (i: number) => i > 0 && under[i] !== under[i - 1] && times[i] > spans[under[i]].tick;
   /** Де стати складу `i` під акордом `n`: першому — рівно під ним, а під першим акордом рядка — з першої позиції. */
   const place = (n: number) => {
     if (n < fresh) return i ? Math.max(end, col + syllables[i].from - spans[n].col) : pads[0].size + end;
-    return n && under[i - 1] !== n ? Math.max(end, col + (late(i) ? 1 : 0)) : end;
+    return n && under[i - 1] !== n ? Math.max(end, col) : end;
   };
   for (let n = 0; n + 1 < spans.length; n++) {
     const piece = chords.slice(spans[n].col, spans[n + 1].col);
@@ -97,7 +93,7 @@ export function layOut(chords: string, words: string, spans: readonly ChordSpan[
     // За останнім акордом розсувати нема чого: усе, що правіше, — і так під ним.
     if (n + 2 === spans.length) break;
     // Наступний акорд — не над цим складом; починається з ним свій — ще й пробіл перед тим.
-    if (n + 1 >= fresh) room = Math.max(room, (under[i] === n + 1 && !late(i) ? end : letters) - col);
+    if (n + 1 >= fresh) room = Math.max(room, (under[i] === n + 1 ? end : letters) - col);
     if (room > piece.length) {
       edits.chords.push({ at: spans[n].col + piece.length - /[\s|]*$/.exec(piece)![0].length, add: room - piece.length });
     }
