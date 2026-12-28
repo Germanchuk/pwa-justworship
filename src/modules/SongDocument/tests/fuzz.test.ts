@@ -157,7 +157,7 @@ function transpose(song: Song, r: () => number) {
       return Array.from(text.matchAll(/[^\s|.]+/g), (m) => m.index).flatMap((at) => (at < words.length ? [words.slice(0, at).replace(/[\s_]/g, "").length] : []));
     });
   // Крапки без акорду (`|D|..  E|`) — тиша, і над літерами транспонування тримає лише назви: склад на її межі може опинитись по інший бік.
-  const silent = songBars(song, readMeta(song.doc).timeSignature).map((b) => b.blocks.some((x, i) => x.from !== (b.blocks[i - 1]?.to ?? 0)));
+  const silent = songBars(song, readMeta(song.doc).timeSignature).map((b) => b.blocks.some((x, i) => x.from !== (b.blocks[i - 1]?.to ?? 0)) || b.blocks[b.blocks.length - 1]?.to !== b.ticks);
   const times = () => sungTimes(song).map((line, ln) => (!silent[ln] && line.some((s) => sungTimeMap(song.doc).has(s.key)) ? line.map((s) => s.from) : []));
   const before = [over(), times()];
   undoable(song, () => transposeSong(song, key, to));
@@ -165,17 +165,20 @@ function transpose(song: Song, r: () => number) {
   return `тональність ${key} → ${to}`;
 }
 
-/** Час складів: за зростанням і в межах рядка, хоч би що сталося з текстом. */
+/** Час складів: за зростанням і в межах рядка, хоч би що сталося з текстом. Затакт (`SONG-200`) — ще до рядка, але не раніше, ніж доспівали попередній. */
 function timed(song: Song) {
   const bars = songBars(song, readMeta(song.doc).timeSignature);
   const lines = sungTimes(song);
-  lines.forEach((line, ln) =>
+  let [start, sungTo] = [0, 0]; // тіки пісні
+  lines.forEach((line, ln) => {
     line.forEach((s, i) => {
-      expect(s.from).toBeGreaterThanOrEqual(line[i - 1]?.to ?? 0);
+      expect(s.from).toBeGreaterThanOrEqual(line[i - 1]?.to ?? sungTo - start);
       expect(s.to).toBeGreaterThan(s.from);
       expect(s.to).toBeLessThanOrEqual(bars[ln].ticks);
-    }),
-  );
+    });
+    if (line.length) sungTo = start + line[line.length - 1].to;
+    start += bars[ln].ticks;
+  });
   return lines;
 }
 

@@ -26,6 +26,7 @@ import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPl
 import { useCanEditContent } from "#modules/SingleSong/mode";
 import { deviceFlag } from "#utils/deviceFlag";
 import {
+  chordAt,
   hasSungTime,
   layout,
   lineStarts,
@@ -35,7 +36,6 @@ import {
   removeVocalExtra,
   resetSungTime,
   setVocalNote,
-  songBars,
   splitVocalStep,
   staffBeatTicks,
   syllableOf,
@@ -98,7 +98,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   /** Вибраний склад — ключем кроку: чужі правки його не зсувають. */
   const [cursor, setCursor] = useState<string | null>(null);
   /** Крок часу, тіки: ним рухають склад, його ж показує сітка. */
-  const [grid, setGrid] = useState(24);
+  const [grid, setGrid] = useState(48);
   const [keypad, setKeypad] = useState(true);
   /**
    * Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні, а не
@@ -155,7 +155,6 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const at = canEdit ? flat.findIndex((s) => s.key === (drag?.key ?? cursor)) : -1;
   const step: VocalStep | undefined = flat[at];
 
-  const times = songBars(song, ts);
   const bars = vocalBars(song, lines, ts, step?.key ?? null);
   const flats = usesFlats(layout(song).map((l) => l.chords));
   const startAt = start === null ? null : barAtTick(bars, start);
@@ -170,7 +169,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     },
     [beat],
   );
-  const barAt = step ? bars.findIndex((b) => b.parts.some((p) => p.ln === step.ln && step.from >= p.at && step.from < p.at + p.to - p.from)) : -1;
+  // Затакт стоїть у такті попереднього рядка (`SONG-200`) — тож такт шукаємо за часом пісні.
+  const barAt = step ? (barAtTick(bars, lineStarts(song)[step.ln] + step.from)?.i ?? -1) : -1;
 
   // ── Правки ───────────────────────────────────────────────────────────────
   const pick = useCallback((key: string) => setCursor(key), []);
@@ -307,7 +307,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     />
   );
   const untimed = untimedLines(song, ts);
-  const chord = step && times[step.ln].blocks.find((b) => step.from >= b.from && step.from < b.to);
+  const chord = step && chordAt(song, ts, step);
 
   const hint = !lane
     ? "Доріжки вокалу в пісні немає. Додати — «⋯» → «Редактор» → «Нова доріжка»."

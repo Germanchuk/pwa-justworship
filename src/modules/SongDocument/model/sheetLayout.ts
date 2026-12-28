@@ -17,7 +17,11 @@ import type { Song } from "./song";
 import type { Syllable } from "./sung";
 import { insertIn } from "./write";
 
-/** Акорд рядка чи тиша між ними: з якого тіку й стовпчика. Останній — край: де скінчився час. */
+/**
+ * Акорд рядка чи тиша між ними: з якого тіку й стовпчика. Останній — край: де
+ * скінчився час. Рядок із затактом (`pickupSpan`) починається з акорду попереднього
+ * рядка: його тік менший за 0.
+ */
 export type ChordSpan = { tick: number; col: number };
 
 /**
@@ -32,8 +36,32 @@ export function chordSpans(chords: string, { ticks, knots, blocks }: LineBars): 
   return [...new Set([0, ...blocks.flatMap((b) => [b.from, b.to]), ticks])].sort((a, b) => a - b).map((tick) => ({ tick, col: cols.get(tick)! }));
 }
 
+/** Чи лишився останній такт рядка акордів відкритим: він закриється в наступному. */
+const isOpen = (chords: string, { knots }: LineBars) => knots.length > 0 && !chords.slice(knots[knots.length - 1].char - 1).replace(/^[^|]/, "").trim();
+
+/**
+ * Затакт (`SONG-200`): слова рядка `words` починаються ще перед його першим
+ * акордом чи рискою, а такт попереднього рядка `above` туди ще йде, — отже, їх
+ * співають під останнім акордом `above`. Цей акорд — у тіках і стовпчиках нижнього
+ * рядка; `null` — рядок починається зі свого акорду чи з крапок.
+ *
+ *   |G                |G
+ *   … наш Цар
+ *                |Em
+ *   Світло для світу          ← «Світло для сві» — під G
+ */
+export function pickupSpan(above: { chords: string; bars: LineBars }, chords: string, bars: LineBars, words: string): (ChordSpan & { above: ChordSpan }) | null {
+  const col = bars.knots[0]?.char;
+  if (col === undefined || chords[col] === "." || !words.trim() || words.search(/\S/) >= col) return null;
+  if (chords.startsWith(" /")) return null; // «/F#» і без затакту стоїть з відступом: інакше це структурна примітка
+  const spans = isOpen(above.chords, above.bars) ? chordSpans(above.chords, above.bars) : null;
+  if (!spans) return null; // верхній рядок набрано довільно — співати під його акордом нічого не означає
+  const last = spans[spans.length - 2];
+  return { tick: last.tick - above.bars.ticks, col: 0, above: last };
+}
+
 /** Котрий акорд звучить у тік. */
-export const chordAtTick = (spans: readonly ChordSpan[], tick: number) => Math.min(spans.filter((s) => s.tick <= tick).length, spans.length - 1) - 1;
+export const chordAtTick = (spans: readonly ChordSpan[], tick: number) => Math.max(Math.min(spans.filter((s) => s.tick <= tick).length, spans.length - 1), 1) - 1;
 /**
  * Під котрим акордом кожен склад рядка (`SONG-182`): під тим, що над його
  * першою літерою. Що перед першим акордом — під ним, що за краєм — під останнім.

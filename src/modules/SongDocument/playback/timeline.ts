@@ -11,7 +11,7 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart, type ChordBlock, type LineBars } from "../model";
+import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, lineStarts, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart, type ChordBlock, type LineBars, type VocalStep } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
@@ -100,7 +100,7 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
   const bars = rows[ln];
   if (!bars?.ticks) return null;
   const steps = vocalStepsOf(song.doc, lane);
-  const voice = (steps ? vocalLines(steps)[ln] : []).map((s): Hit => ({
+  const voice = (steps ? sungIn(song, vocalLines(steps), ln, bars.ticks) : []).map((s): Hit => ({
     tick: s.from,
     lane,
     kind: "voice",
@@ -111,6 +111,12 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
   }));
   const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: ringsFor(rows, ln, b), ...(b.tail && { tail: true }) }));
   return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick), beats: beatsOf(bars.parts, pulseTicks(timeSignature)) };
+}
+
+/** Склади, що починаються в рядку `ln`: свої, крім затакту, і затакт наступного (`SONG-200`), — у тіках цього рядка. */
+function sungIn(song: Song, lines: readonly VocalStep[][], ln: number, ticks: number): VocalStep[] {
+  const starts = lineStarts(song);
+  return lines.flatMap((line, k) => line.map((s) => ({ ...s, from: s.from + starts[k] - starts[ln], to: s.to + starts[k] - starts[ln] })).filter((s) => s.from >= 0 && s.from < ticks));
 }
 
 /** Скільки тягнеться акорд `block` рядка `ln` — разом із продовженнями в наступних рядках. */

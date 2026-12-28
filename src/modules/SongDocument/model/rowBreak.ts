@@ -10,12 +10,20 @@
  *
  * **Рядок починається, де вступають слова.** Вони завжди з першої позиції, тож
  * усе, що звучить перед першим складом, — кінець попереднього рядка акордів.
- * Склад вступає посеред акорду — рядок починається з крапок, рівно звідти, де
- * вступ, з точністю до 1/16 (`SONG-200`).
+ * Межа рядків — завжди акорд, а не точна доля (`SONG-200`, ADR-0039): акорд
+ * стоїть над складом, який заспівали під ним першим. Склад вступає посеред
+ * акорду, під яким уже співав попередній рядок, — це затакт: такт лишається
+ * відкритим, а слова починаються перед першою рискою.
+ *
+ *   |G            |G
+ *   … йде наш Цар
+ *                |Em
+ *   Світло для світу
  *
  * **Запис найкоротший.** Такт ділиться на свої слоти порівну (`SONG-30`), тож
  * `| G . . . |` і `|G|` — той самий час. Слотів лишається рівно стільки, щоб на
- * них припали акорди, початок рядка й межі приміток, поставлених на крапку.
+ * них припали акорди й межі приміток, поставлених на крапку: крапки — лише про
+ * частки акордів у такті.
  * Пробіл — лише між двома акордами.
  *
  * Часу пісні це не міняє — лише від котрого рядка його лічать. Тому за межею
@@ -30,14 +38,14 @@ import { carryNotes, markedEdges } from "./notes/move";
 import { layout, lineAt, lineKind, textKind, textLine } from "./read";
 import { splitLine } from "./rules/enter";
 import { mergeLine } from "./rules/merge";
-import type { Pad } from "./sheetLayout";
+import { chordSpans, type Pad } from "./sheetLayout";
 import type { Pos, Song } from "./song";
 import { moveStaffBorder } from "./staff";
 import { removeLine, replaceIn } from "./write";
 
 /** «x2» у кінці рядка акордів: дописане за ним читалось би як повторене. */
 const REPEATED = /\(?[xхXХ×]\d+\)?\s*$/;
-/** З якої поділки може початись рядок — 1/16: дрібніше довелось би писати три десятки крапок на такт. */
+/** З якої поділки починається рядок, коли з акорду його не записати, — 1/16. */
 const START_GRID = 24;
 
 const barsOf = (song: Song) => songBars(song, readMeta(song.doc).timeSignature);
@@ -78,6 +86,8 @@ type Item = { text: string; from: number; to: number; pos: number; was: Token[] 
 export type Spelled = { text: string; items: Item[]; head: number; since: number };
 /** Два сусідні рядки, записані заново: `by` — на скільки тіків пізніше (раніше — менше за 0) починається другий. */
 export type RowSpelling = { rows: Rows; by: number; left: Spelled | null; right: Spelled };
+/** Із затактом рядок акордів починається з пробілу: слова — перед першим акордом. */
+const PICKUP = " ";
 
 const isDot = (t: { text: string }) => t.text === ".";
 const isBar = (t: { text: string }) => t.text === "|";
@@ -144,8 +154,8 @@ function shortest(rows: Rows, slots: readonly Token[], start: number, edges: rea
 }
 
 /** Поставити записи в рядок після `head`: пробіл — лише між двома акордами (крапки — частина свого) і довкола повторів (`x2`), бо впритул вони не читаються. */
-function setRow(head: string, items: readonly Omit<Item, "pos">[], since: number): Spelled {
-  let text = head || (items[0]?.text.startsWith("/") ? " " : ""); // «/F#» без відступу — вже структурна примітка
+function setRow(head: string, items: readonly Omit<Item, "pos">[], since: number, lead = ""): Spelled {
+  let text = head || lead + (items[0]?.text.startsWith("/") ? " " : ""); // «/F#» без відступу — вже структурна примітка
   let named = false; // чи був у цьому такті акорд
   const placed = items.map((item, i) => {
     const before = items[i - 1];
@@ -164,8 +174,9 @@ function setRow(head: string, items: readonly Omit<Item, "pos">[], since: number
  * Обидва рядки заново, коли другий починається з тіку `border`. Попередній
  * міняється лише від такту, де межа була чи є. `null` — так не записати: якийсь
  * рядок уже не читався б як акорди з тактами (описка в акорді, самі крапки).
+ * `pickup` — другий рядок вступає ще до `border`: такт перед ним лишається відкритим.
  */
-function spellAt(rows: Rows, border: number): RowSpelling | null {
+function spellAt(rows: Rows, border: number, pickup = false): RowSpelling | null {
   const { length, holds } = rows;
   const by = border - length;
   const [before, own] = rows.tokens;
@@ -173,7 +184,7 @@ function spellAt(rows: Rows, border: number): RowSpelling | null {
   // З котрого запису попереднього рядка писати заново: з риски, що відкриває такт із межею.
   const startOf = (i: number) => before.slice(i).find((t) => t.time)?.time![0] ?? length;
   let first = before.length;
-  if (by || joined) do first = before.slice(0, first).map(isBar).lastIndexOf(true); while (first > 0 && startOf(first) > border);
+  if (by || joined || pickup) do first = before.slice(0, first).map(isBar).lastIndexOf(true); while (first > 0 && startOf(first) > border);
   first = Math.max(first, 0);
   const since = startOf(first);
 
@@ -198,13 +209,14 @@ function spellAt(rows: Rows, border: number): RowSpelling | null {
   const onBorder = items.filter((t) => isBar(t) && t.from === border);
   const side = (t: Omit<Item, "pos">): (0 | 1)[] => {
     if (!isBar(t) || t.from !== border) return [t.from < border ? 0 : 1];
+    if (pickup) return [1];
     if (!by) return t.was.map((w) => w.row);
     return onBorder.length === 1 ? [0, 1] : [t === onBorder[0] ? 0 : 1];
   };
   const row = (n: 0 | 1) => items.filter((t) => side(t).includes(n));
   const head = rows.left && before[first] ? rows.left.chords.slice(0, before[first].start) : "";
-  const left = by || joined ? setRow(head, row(0), since) : null;
-  const right = setRow("", row(1), 0);
+  const left = by || joined || pickup ? setRow(pickup && !row(0).length ? head.trimEnd() : head, row(0), since) : null;
+  const right = setRow("", row(1), 0, pickup ? PICKUP : "");
   const reads = (text: string) => textKind(text) === "chords" && text.includes("|");
   if (!reads(right.text) || (left && !isEmpty(left) && !reads(left.text))) return null;
   return { rows, by, left, right };
@@ -224,11 +236,18 @@ const startsOf = (rows: Rows): number[] =>
     return [...(text === "." ? [] : [time[0]]), ...steps.filter((t) => t < time[1])];
   }))].sort((a, b) => a - b);
 
-/** Скільки тіків з кінця рядка `prev` може перейти в рядок `ln`, коли склади `prev` звучать до тіку `busy`. */
+/** Звідки починаються акорди обох рядків — і тиша на початку такту. Крапки, що тягнуть акорд, не рахуються. */
+const chordTicks = (rows: Rows): number[] => {
+  const all = rows.tokens.flat();
+  return all.flatMap((t, i) => (t.time && (!isDot(t) || !i || isBar(all[i - 1])) ? [t.time[0]] : []));
+};
+
+/** Скільки тіків перед рядком `ln` вільні: у рядку `prev` співають до тіку `busy`, а далі рядок `ln` може вступити. */
 export function roomAtEnd(song: Song, prev: number, ln: number, busy: number): number {
-  const rows = rowsToSpell(song, prev, ln);
-  const start = startsOf(rows).find((t) => t >= busy && t < rows.length && spellAt(rows, t));
-  return start === undefined ? 0 : rows.length - start;
+  const { length, ...rows } = rowsToSpell(song, prev, ln);
+  const entries = [busy, ...startsOf({ ...rows, length }).filter((t) => t > busy)].filter((t) => t < length);
+  const entry = entries.find((t) => spellRows(song, prev, ln, t - length, busy));
+  return entry === undefined ? 0 : length - entry;
 }
 
 /**
@@ -238,8 +257,19 @@ export function roomAtEnd(song: Song, prev: number, ln: number, busy: number): n
  */
 export function spellRows(song: Song, prev: number, ln: number, start: number, busy: number): RowSpelling | null {
   const rows = rowsToSpell(song, prev, ln);
-  const least = start < 0 ? busy : rows.length;
-  for (const border of startsOf(rows).filter((t) => t >= least && t <= rows.length + start).reverse()) {
+  const entry = rows.length + start;
+  const chords = chordTicks(rows);
+  const under = chords.filter((t) => t <= entry).pop();
+  const next = chords.find((t) => t > entry);
+  // Рядок зі словами віддати всі свої акорди не може: без них його слова лишились би без часу.
+  const least = prev >= 0 && lineAt(song, prev).words.trim() ? Math.max(busy, 1) : busy;
+  const own = under !== undefined && under >= least ? spellAt(rows, under) : null;
+  if (own) return own;
+  const timed = rows.left && chordSpans(rows.left.chords, barsOf(song)[prev]);
+  const pickup = timed && under !== undefined && under < least && next !== undefined ? spellAt(rows, next, true) : null;
+  if (pickup) return pickup;
+  // Більше в рядку акордів немає чи верхній набрано довільно — рядок починається з крапок.
+  for (const border of startsOf(rows).filter((t) => t >= (start < 0 ? least : rows.length) && t <= entry).reverse()) {
     const spelled = spellAt(rows, border);
     if (spelled) return spelled;
   }
