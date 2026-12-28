@@ -216,7 +216,6 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     if (!taps || !step || !spot) return;
     take.setTaps([...taps, { key: syllableOf(step.key), at: tapTick(bars, spot, grid, taps[taps.length - 1]?.at ?? -1) }]);
     setCursor(flat[at + 1]?.key ?? null);
-    soundNote(step.midi ?? tonic).catch((error) => console.warn("vocal tap", error));
   };
   /** Забрати останній тап: той склад — знову наступний. */
   const untap = () => {

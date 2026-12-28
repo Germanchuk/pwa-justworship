@@ -18,6 +18,11 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.56.1",
+    date: "2026-12-28",
+    changes: ["Вокал: коли настукуєте ритм, нота складу більше не звучить — чути акорди й метроном, якщо він увімкнений."],
+  },
+  {
     version: "2.56.0",
     date: "2026-12-28",
     changes: [

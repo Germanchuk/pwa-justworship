@@ -119,7 +119,7 @@ const padSynth = (volume: number) =>
   });
 
 let sample: Tone.MonoSynth | null = null;
-/** Нота, яку щойно вибрали на клавіатурі чи настукали, — коротко, тим самим голосом і одразу: Tone сам відклав би її на 0,1 с. */
+/** Нота, яку щойно вибрали на клавіатурі, — коротко, тим самим голосом і одразу: Tone сам відклав би її на 0,1 с. */
 export async function soundNote(midi: number) {
   await Tone.start();
   sample ??= singer().connect(new Tone.Volume(-10).toDestination());
