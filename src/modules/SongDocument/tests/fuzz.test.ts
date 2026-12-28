@@ -143,9 +143,7 @@ function retime(song: Song, r: () => number) {
   undoable(song, () => placeSungLine(song, ln, next));
   const now = inSong(song);
   expect(now.chords, name).toEqual(was.chords);
-  // Склад без голосної, на який став акорд («на-в-і»), входить у сусідній (`SONG-194`); час решти — той самий.
-  if (now.sung.size === want.size) expect(now.sung, name).toEqual(want);
-  else now.sung.forEach(([from], key) => expect(from, name).toBe(want.get(key)?.[0]));
+  expect(now.sung, name).toEqual(want);
   return name;
 }
 
@@ -158,7 +156,9 @@ function transpose(song: Song, r: () => number) {
       const words = kind === "chords" && all[tl + 1]?.kind === "words" ? all[tl + 1].text.trimEnd() : "";
       return Array.from(text.matchAll(/[^\s|.]+/g), (m) => m.index).flatMap((at) => (at < words.length ? [words.slice(0, at).replace(/[\s_]/g, "").length] : []));
     });
-  const times = () => sungTimes(song).map((line) => (line.some((s) => sungTimeMap(song.doc).has(s.key)) ? line.map((s) => s.from) : []));
+  // Крапки без акорду (`|D|..  E|`) — тиша, і над літерами транспонування тримає лише назви: склад на її межі може опинитись по інший бік.
+  const silent = songBars(song, readMeta(song.doc).timeSignature).map((b) => b.blocks.some((x, i) => x.from !== (b.blocks[i - 1]?.to ?? 0)));
+  const times = () => sungTimes(song).map((line, ln) => (!silent[ln] && line.some((s) => sungTimeMap(song.doc).has(s.key)) ? line.map((s) => s.from) : []));
   const before = [over(), times()];
   undoable(song, () => transposeSong(song, key, to));
   expect([over(), times()], `${key} → ${to}`).toEqual(before);

@@ -14,7 +14,6 @@ import {
   sungLines,
   textLines,
   toggleBorder,
-  turnAt,
   undo,
   undoable,
   type Song,
@@ -207,43 +206,32 @@ describe("акорд посеред слова (SONG-194)", () => {
     return { ...net, parts, chord };
   };
 
-  it("межа — між літерою перед акордом і літерою під його першим символом", () => {
-    expect(over("|Gm  F|", " Є І_м'я").parts()).toBe("Є І|м'я");
-    expect(over("|Gm  G|", "Осанна").parts()).toBe("О|санн|а");
-    // Голосної з одного боку немає — ділить так само.
-    expect(over("|C G|", "Спас").parts()).toBe("Спа|с");
-    expect(over("|C  D |", "Христос").parts()).toBe("Хрис|тос");
-    // Кілька акордів в одному слові — кожен під собою.
-    expect(over("|C D E |", "Небеса").parts()).toBe("Неб|ес|а");
+  it("акорд над словом поділу не міняє, хоч би над якою літерою став", () => {
+    expect(over("|Gm  F|", " Є І_м'я").parts()).toBe("Є Ім|'я");
+    expect(over("|Gm  G|", "Осанна").parts()).toBe("О|сан|на");
+    expect(over("|C G|", "Спас").parts()).toBe("Спас");
+    expect(over("|C D E |", "Небеса").parts()).toBe("Не|бе|са");
   });
 
-  it("перший акорд рядка, акорди без тактів і крапки не ділять", () => {
-    expect(over("  |C . . |", "Небеса").parts()).toBe("Не|бе|са");
-    expect(over("C  G", "Небеса").parts()).toBe("Не|бе|са");
-  });
-
-  it("акорд пересунули — межа за ним; пішов — слово ділиться, як до нього", () => {
+  it("акорд пересунули — склади й номери ті самі", () => {
     const s = over("|C  G |", "Небеса");
     change(s.A, () => markLine(s.A, 0));
     const keys = () => sungLines(s.A)[0].steps.map((x) => x.key);
     const before = keys();
-    expect(s.parts()).toBe("Не|бе|са");
-    s.chord("|C G |");
-    expect(s.parts()).toBe("Неб|е|са");
-    expect(keys()).toEqual(before);
-    s.chord("|C        G |");
-    expect(s.parts()).toBe("Не|бе|са");
-    expect(s.parts(s.B)).toBe(s.parts());
+    for (const chords of ["|C G |", "|C        G |"]) {
+      s.chord(chords);
+      expect([s.parts(), s.parts(s.B), keys()]).toEqual(["Не|бе|са", "Не|бе|са", before]);
+    }
   });
 
-  it("слово об'єднали руками — акорд його однаково ділить, а поставленої ним межі руками не прибрати", () => {
+  it("межу під акордом ставить і прибирає людина, як і будь-яку іншу", () => {
     const s = over("|C  G |", "Небеса");
-    undoable(s.A, () => void toggleBorder(s.A, 0, 2));
+    const cut = (at: number) => undoable(s.A, () => void toggleBorder(s.A, 0, at));
+    cut(2);
     expect(s.parts()).toBe("Небе|са");
-    const [word] = sungLines(s.A)[0].list;
-    expect(turnAt(word, 4)).toEqual({ at: 4, name: "G" });
-    expect(turnAt(word, 2)).toBeUndefined();
-    undoable(s.A, () => void toggleBorder(s.A, 0, 4));
+    cut(4);
+    expect(s.parts()).toBe("Небеса");
+    cut(4);
     expect(s.parts()).toBe("Небе|са");
   });
 });
