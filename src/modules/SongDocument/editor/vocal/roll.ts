@@ -6,6 +6,7 @@
  *   --step  ширина 1/16, px                 --hi    найвища нота вікна
  *   --grid  ширина клітинки — вибраного кроку
  *   --rows  скільки рядків (півтонів)       --row   висота рядка — частка поля нот
+ *   --tonic рядок складів, яким ноти ще не вибрали
  *   --keys  тло поля нот: рядки чорних клавіш, тоніка, межі рядків
  *
  * Ширину задає 1/16, а не такт, і вона парна: кожна лінія сітки, до 1/32,
@@ -21,8 +22,6 @@ export const KEYS_PX = 36;
 export const SECTION_PX = 16;
 export const NUMBER_PX = 11;
 export const HEAD_PX = SECTION_PX + NUMBER_PX + 19;
-/** Під акордами: склади, яким ноти ще не дали. Не внизу: там їх на Mac накриває смуга прокрутки. */
-export const REST_PX = 24;
 /** Зручна висота рядка: вищий вигляд показує більше рядків, а не вищі (`rowsIn`). Нижчого за `min` не розрізнити — рол гортається. */
 const ROW = { min: 8, good: 28 };
 /** Склад не нижчий за свій текст, хоч би який низький рядок. */
@@ -36,16 +35,16 @@ export const stepSize = deviceChoice("vocal-step-px", STEP_SIZES, 16);
 /** Ширина проміжку в `ticks` тіків. */
 export const widthOf = (ticks: number) => `calc(var(--step) * ${ticks / STEP})`;
 /** Скільки рядків зручної висоти вміщає вигляд заввишки `height`. */
-export const rowsIn = (height: number) => Math.floor((height - HEAD_PX - REST_PX) / ROW.good);
+export const rowsIn = (height: number) => Math.floor((height - HEAD_PX) / ROW.good);
 
 const pct = (part: number) => `${part * 100}%`;
 
 /** Де в такті з `ticks` тіків стоїть проміжок `from`–`to`. */
 export const across = (from: number, to: number, ticks: number): CSSProperties => ({ left: pct(from / ticks), width: pct((to - from) / ticks) });
-/** На якій висоті поля стоїть нота: посередині свого рядка. */
-export const atPitch = (midi: number): CSSProperties => {
+/** На якій висоті поля стоїть склад: посередині рядка своєї ноти, а без неї — тоніки. */
+export const atPitch = (midi: number | null): CSSProperties => {
   const height = `max(var(--row), ${BLOCK_PX}px)`;
-  return { top: `calc((var(--hi) - ${midi} + 0.5) * var(--row) - ${height} / 2)`, height };
+  return { top: `calc((var(--hi) - ${midi ?? "var(--tonic)"} + 0.5) * var(--row) - ${height} / 2)`, height };
 };
 
 const LINE = "rgba(120, 113, 108, 0.13)";
@@ -61,25 +60,26 @@ const lines = (color: string, width: string) => `repeating-linear-gradient(to ri
 export const gridOf = (beat: number) =>
   [lines(BEAT, widthOf(beat)), lines(LINE, "var(--grid)"), `repeating-linear-gradient(to right, transparent 0 ${widthOf(beat)}, ${EVEN_BEAT} ${widthOf(beat)} ${widthOf(2 * beat)})`, "var(--keys)"].join(", ");
 
-/** Рядки вікна згори вниз; `tonic` — тоніка пісні (0 — до). */
-function keysBackground(range: PitchWindow, tonic: number | null): string {
+/** Рядки вікна згори вниз; `tonic` — тоніка пісні: її рядок тонований в усіх октавах. */
+function keysBackground(range: PitchWindow, tonic: number): string {
   const rows = rowsOf(range);
   const stripes = Array.from({ length: rows }, (_, i) => {
     const midi = range.hi - i;
-    const color = midi % 12 === tonic ? TONIC : isBlackKey(midi) ? BLACK : "transparent";
+    const color = midi % 12 === tonic % 12 ? TONIC : isBlackKey(midi) ? BLACK : "transparent";
     return `${color} ${pct(i / rows)} ${pct((i + 1) / rows)}`;
   });
   return `repeating-linear-gradient(to bottom, ${LINE} 0 1px, transparent 1px ${pct(1 / rows)}), linear-gradient(to bottom, ${stripes.join(", ")})`;
 }
 
 /** Стиль усього ролу: змінні й висота — на весь вигляд. */
-export function rollStyle(range: PitchWindow, tonic: number | null, step: number, grid: number): CSSProperties {
+export function rollStyle(range: PitchWindow, tonic: number, step: number, grid: number): CSSProperties {
   const rows = rowsOf(range);
   return {
-    height: `max(${rows * ROW.min + HEAD_PX + REST_PX}px, 100%)`,
+    height: `max(${rows * ROW.min + HEAD_PX}px, 100%)`,
     "--step": `${step}px`,
     "--grid": widthOf(grid),
     "--hi": range.hi,
+    "--tonic": tonic,
     "--rows": rows,
     "--row": "calc(100% / var(--rows))",
     "--keys": keysBackground(range, tonic),

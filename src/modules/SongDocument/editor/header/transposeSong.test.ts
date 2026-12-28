@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { addNote, appendLines, layout, readMeta, resolveNotes, songOf, writeMeta } from "../../model";
-import { keyShift, transposeSong } from "./transposeSong";
+import { addNote, appendLines, keyShift, layout, readMeta, resolveNotes, songOf, writeMeta } from "../../model";
+import { transposeSong } from "./transposeSong";
 
 describe("зміна тональності гри (KEY-2, KEY-21)", () => {
   it("перетоновує акорди на своїх місцях, примітка на акорді лишається на ньому", () => {

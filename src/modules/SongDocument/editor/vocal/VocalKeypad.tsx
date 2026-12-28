@@ -31,8 +31,8 @@ type Props = {
   picked: boolean;
   /** Нота вибраного складу; `null` — ще немає. */
   midi: number | null;
-  /** Нота попереднього складу: мелодія йде поруч, тож клавіатура стоїть біля неї. */
-  before: number | null;
+  /** Біля якої ноти стоїть піаніно: немає своєї — біля попередньої, бо мелодія йде поруч. */
+  near: number;
   /** Висоти акорду, що звучить під складом. */
   chord: readonly number[];
   flats: boolean;
@@ -71,7 +71,7 @@ export function VocalKeypad(p: Props) {
             <Step label="розспів" disabled={!p.picked} onClick={p.onSplit} icon={<Spline className="size-5" />} />
             <Step label="скинути час" disabled={!p.onReset} onClick={() => p.onReset?.()} icon={<RotateCcw className="size-5" />} />
           </div>
-          <Piano midi={p.midi} before={p.before} chord={p.chord} flats={p.flats} onNote={p.onNote} />
+          <Piano midi={p.midi} near={p.near} chord={p.chord} flats={p.flats} onNote={p.onNote} />
         </>
       )}
       <div className="border-t border-stone-300/70">
@@ -121,9 +121,8 @@ const whites = keys.filter((m) => !isBlackKey(m));
 const leftOf = (midi: number) => whites.filter((m) => m < midi).length * WHITE_PX - (isBlackKey(midi) ? BLACK_PX / 2 : 0);
 
 /** Піаніно: ноти акорду, що звучить під складом, — з крапкою; нота складу — своїм кольором. */
-function Piano({ midi, before, chord, flats, onNote }: Pick<Props, "midi" | "before" | "chord" | "flats" | "onNote">) {
+function Piano({ midi, near, chord, flats, onNote }: Pick<Props, "midi" | "near" | "chord" | "flats" | "onNote">) {
   const box = useRef<HTMLDivElement>(null);
-  const near = midi ?? before ?? 62;
   // Потрібна клавіша поза видимим — підгорнути; видима — клавіатура стоїть, щоб палець не промахнувся.
   useEffect(() => {
     const el = box.current;

@@ -11,6 +11,9 @@
  *   │▐Ти▌ ▐свя▌▐тий▔▔▔▌         │
  *   [клавіатура: слово, крок, піаніно, ↻ ⏱ ▶]     ← лише в правці (`VocalKeypad`)
  *
+ * Склад, якому ноти ще не вибрали, стоїть на рядку тоніки й нею звучить: ритм
+ * можна поставити ще до мелодії (`SONG-201`).
+ *
  * У читанні — як у табів: зверху сама пісня, ↻ ⏱ ▶ — плитками екрана. ▶ грає
  * партію голосно, акорди під нею тихо (`vocalPlan`), з початку такту курсора; ⏱ —
  * чи відлічувати перед тим такт.
@@ -33,6 +36,7 @@ import {
   staffBeatTicks,
   syllableOf,
   toggleBorder,
+  tonicNote,
   undo,
   undoable,
   untimedLines,
@@ -97,7 +101,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     observer.observe(box);
     return () => observer.disconnect();
   }, []);
-  const range = pitchWindow(sung.flat().flatMap((s) => s.midi ?? []), fit);
+  const tonic = tonicNote(key);
+  const range = pitchWindow(sung.flat().map((s) => s.midi ?? tonic), fit);
 
   /** Дати почути ноту; під час програвання її й так чути. */
   const sound = (midi: number) => {
@@ -110,6 +115,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     stepOf,
     grid,
     range,
+    tonic,
     onNote: sound,
     onDrop: ({ key, ...to }) => {
       const at = stepOf(key);
@@ -129,7 +135,6 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const times = songBars(song, ts);
   const bars = vocalBars(song, lines, ts, step?.key ?? null);
   const flats = usesFlats(layout(song).map((l) => l.chords));
-  const tonic = chordPitches(key.replace("sharp", "#"))?.bass ?? null;
   const barAt = step ? bars.findIndex((b) => b.parts.some((p) => p.ln === step.ln && step.from >= p.at && step.from < p.at + p.to - p.from)) : -1;
 
   // ── Правки ───────────────────────────────────────────────────────────────
@@ -177,7 +182,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       if (t?.closest("input, textarea, [contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : -1;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") (e.shiftKey ? move : go)(dir);
-      else if (e.key === "ArrowUp" || e.key === "ArrowDown") note(step?.midi != null ? step.midi + dir : (flat[at - 1]?.midi ?? 62));
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") note((step?.midi ?? tonic) + dir);
       else if (e.key === "Backspace" || e.key === "Delete") erase();
       else return;
       e.preventDefault();
@@ -221,7 +226,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       : !flat.length
         ? "Над словами немає тактів, тож ставити ноти нема на що. Розмітьте такти «|» в акордах над словами в Аркуші."
         : canEdit && !flat.some((s) => s.midi !== null)
-          ? "Торкніться слова й виберіть ноту — далі курсор сам піде на наступне."
+          ? "Торкніться складу, щоб посунути його чи дати ноту. Без ноти він звучить тонікою."
           : null;
 
   return (
@@ -275,7 +280,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           setOpen={setKeypad}
           picked={!!step}
           midi={step?.midi ?? null}
-          before={flat[at - 1]?.midi ?? null}
+          near={step?.midi ?? flat[at - 1]?.midi ?? tonic}
           chord={(chord && chordPitches(soundName(chord.name))?.pcs) ?? []}
           flats={flats}
           grid={grid}

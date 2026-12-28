@@ -11,7 +11,7 @@
  * перемикачів звуку немає).
  */
 import * as Y from "yjs";
-import { CAJON_ROWS, noteLength, partAt, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, vocalLines, vocalStepsOf, type BarPart } from "../model";
+import { CAJON_ROWS, noteLength, partAt, pianoMidi, CellKind, CELL_KINDS, layout, lineKind, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, type BarPart } from "../model";
 
 export type CajonHit = (typeof CAJON_ROWS)[number];
 
@@ -26,8 +26,11 @@ export type Hit = { tick: number; lane: string } & (
   | { kind: "cajon"; hit: CajonHit }
   /** Нота піаніно: `length` — тіки, скільки звучить; 0 — ваншот, як удар. */
   | { kind: "note"; midi: number; length: number }
-  /** Нота вокалу — головний голос, гучніший за решту (`PLAY-68`); `key` — її крок у доріжці (`VocalStep`). */
-  | { kind: "voice"; midi: number; length: number; key: string }
+  /**
+   * Нота вокалу — головний голос, гучніший за решту (`PLAY-68`); `key` — її крок у доріжці (`VocalStep`).
+   * `open` — ноти ще не вибрали, звучить тоніка (`SONG-201`).
+   */
+  | { kind: "voice"; midi: number; length: number; key: string; open: boolean }
   /** Акорд звучить до наступного акорду або до кінця такту. */
   | { kind: "chord"; name: string; length: number }
 );
@@ -83,16 +86,22 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
 /**
  * Що звучить у рядку редактора вокалу (`PLAY-68`): ноти складів доріжки `lane`
  * — голосно, акорди рядка — тихо, хоч би хто їх собі сховав. Склад без ноти
- * мовчить.
+ * звучить тонікою: ритм чути ще до мелодії (`SONG-201`).
  */
 export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null {
-  const { timeSignature } = readMeta(song.doc);
+  const { timeSignature, key } = readMeta(song.doc);
   const bars = songBars(song, timeSignature)[ln];
   if (!bars?.ticks) return null;
   const steps = vocalStepsOf(song.doc, lane);
-  const voice = (steps ? vocalLines(steps)[ln] : []).flatMap((s): Hit[] =>
-    s.midi === null ? [] : [{ tick: s.from, lane, kind: "voice", midi: s.midi, length: s.to - s.from, key: s.key }],
-  );
+  const voice = (steps ? vocalLines(steps)[ln] : []).map((s): Hit => ({
+    tick: s.from,
+    lane,
+    kind: "voice",
+    midi: s.midi ?? tonicNote(key),
+    length: s.to - s.from,
+    key: s.key,
+    open: s.midi === null,
+  }));
   const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: b.to - b.from }));
   return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick) };
 }

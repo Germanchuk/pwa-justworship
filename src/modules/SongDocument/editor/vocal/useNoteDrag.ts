@@ -32,13 +32,15 @@ type Options = {
   stepOf: (key: string) => VocalStep | undefined;
   grid: number;
   range: PitchWindow;
+  /** Де стоїть склад, якому ноти ще не вибрали. */
+  tonic: number;
   /** Під мишею інша нота. */
   onNote: (midi: number) => void;
   onDrop: (drag: NoteDrag) => void;
 };
 
 /** `onPointerDown` — на елемент із тактами: блоки складів він упізнає за `data-syllable`, їхні краї — за `data-edge`. */
-export function useNoteDrag({ song, stepOf, grid, range, onNote, onDrop }: Options) {
+export function useNoteDrag({ song, stepOf, grid, range, tonic, onNote, onDrop }: Options) {
   const [drag, setDrag] = useState<NoteDrag | null>(null);
   const stop = useRef<() => void>();
   useEffect(() => () => stop.current?.(), []);
@@ -54,15 +56,14 @@ export function useNoteDrag({ song, stepOf, grid, range, onNote, onDrop }: Optio
     const { clientX, clientY } = e;
     const bar = block.closest<HTMLElement>("[data-ticks]")!;
     const ticksPerPx = Number(bar.dataset.ticks) / bar.clientWidth;
-    const field = bar.querySelector("[data-pitch-field]")!.getBoundingClientRect();
-    const rowPx = field.height / rowsOf(range);
+    const rowPx = bar.querySelector("[data-pitch-field]")!.getBoundingClientRect().height / rowsOf(range);
     const edge = target.dataset.edge !== undefined;
     let last: NoteDrag | null = null;
 
-    /** Нота під мишею; сірий склад дістає її, щойно його витягли на рядки. */
+    /** Нота під мишею; склад без ноти дістає її, щойно зійшов з рядка тоніки. */
     const pitchBy = (dy: number): number | null => {
-      if (step.midi !== null) return inWindow(step.midi - Math.round(dy / rowPx), range);
-      return clientY + dy > field.top ? inWindow(range.hi - Math.floor((clientY + dy - field.top) / rowPx), range) : null;
+      const midi = inWindow((step.midi ?? tonic) - Math.round(dy / rowPx), range);
+      return step.midi === null && midi === tonic ? null : midi;
     };
     const changeBy = (dx: number, dy: number): VocalChange | null => {
       if (edge) return { to: nearGrid(song, step.ln, step.to + dx * ticksPerPx, grid, step.to) };

@@ -11,7 +11,7 @@
 import { chordEdits, type ChordEdit } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
 import { tokenizeChordLine } from "#modules/SingleSong/services/songChords/chordLineToProgressionMapWithKeys";
-import { holdSungTime, insertIn, metaMapOf, notesOf, shiftVocals, Song, textLines, type Line } from "../../model";
+import { holdSungTime, insertIn, keyShift, metaMapOf, notesOf, shiftVocals, Song, textLines, type Line } from "../../model";
 import { isTimeRange, rel, type NoteRecord, type TextNote } from "../../model/notes/marks";
 import { textEnds } from "../../model/notes/time";
 import { APOSTROPHE } from "../../model/syllables";
@@ -65,16 +65,6 @@ function shiftOffset(offset: number, edits: readonly ChordEdit[], end = false) {
     else if (offset > e.start) out = e.start + Math.min(offset - e.start, e.text.length) + (out - offset);
   }
   return out;
-}
-
-const KEYS: readonly SongKeyValue[] = ["C", "Csharp", "D", "Dsharp", "E", "F", "Fsharp", "G", "Gsharp", "A", "Asharp", "B"];
-
-/** Півтонів від тональності до тональності найближчим шляхом; тритон — туди вгору, назад униз, щоб ноти вернулись на місце. */
-export function keyShift(fromKey: string, toKey: string): number {
-  const [from, to] = [fromKey, toKey].map((k) => KEYS.indexOf(k.replace("#", "sharp") as SongKeyValue));
-  if (from < 0 || to < 0) return 0;
-  const up = (to - from + 12) % 12;
-  return up > 6 || (up === 6 && to < from) ? up - 12 : up;
 }
 
 export function transposeSong(song: Song, fromKey: string, toKey: string) {

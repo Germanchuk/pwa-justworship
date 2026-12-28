@@ -29,6 +29,7 @@ import {
   sungLines,
   tapNote,
   toggleBorder,
+  tonicNote,
   undo,
   undoable,
   untimedLines,
@@ -37,6 +38,7 @@ import {
   vocalLines,
   vocalStepsOf,
   withoutPads,
+  writeMeta,
   type LineInit,
   type Song,
   type VocalChange,
@@ -325,6 +327,7 @@ describe("вокал: крок мишею (SONG-196)", () => {
     const octave = Array.from({ length: 12 }, (_, i) => noteColor(60 + i));
     expect(new Set(octave).size).toBe(12);
     expect(octave).toEqual(Array.from({ length: 12 }, (_, i) => noteColor(36 + i)));
+    expect(octave).not.toContain(noteColor(null)); // ноти ще не вибрали — сірий
   });
 });
 
@@ -430,7 +433,7 @@ describe("вокал: доріжка", () => {
 });
 
 describe("вокал: програвання (PLAY-68)", () => {
-  it("ноти складів — голосом, акорди рядка — тихо; склад без ноти мовчить, `H` звучить як `B`", () => {
+  it("ноти складів — голосом, акорди рядка — тихо; склад без ноти — тонікою, `H` звучить як `B`", () => {
     const v = vocal([{ chords: "|  Am  . . . | H/D# . . . |", words: "Не_бе_са" }]);
     v.edit((s) => {
       setVocalNote(s, v.lines()[0][0], 69);
@@ -440,17 +443,34 @@ describe("вокал: програвання (PLAY-68)", () => {
       length: 768,
       hits: [
         { tick: 0, lane: "chords", kind: "chord", name: "Am", length: 384 },
-        { tick: 0, lane: v.id, kind: "voice", midi: 69, length: 48, key: v.lines()[0][0].key },
-        { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384, key: v.lines()[0][2].key },
+        { tick: 0, lane: v.id, kind: "voice", midi: 69, length: 48, key: v.lines()[0][0].key, open: false },
+        { tick: 48, lane: v.id, kind: "voice", midi: 60, length: 48, key: v.lines()[0][1].key, open: true },
+        { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384, key: v.lines()[0][2].key, open: false },
         { tick: 384, lane: "chords", kind: "chord", name: "B/D#", length: 384 },
       ],
     });
   });
 
+  it("склад без ноти: тоніка — біля середини голосу й іде за тональністю, а в пісню не пишеться (SONG-201)", () => {
+    expect(["C", "D", "Fsharp", "G", "Asharp", "B"].map(tonicNote)).toEqual([60, 62, 66, 55, 58, 59]);
+    const v = vocal();
+    const heard = () => vocalPlan(v.A, v.id, 0)!.hits.flatMap((h) => (h.kind === "voice" ? h.midi : []));
+    expect(heard()).toEqual([60, 60, 60]);
+    undoable(v.A, () => transposeSong(v.A, "C", "G"));
+    undoable(v.A, () => writeMeta(v.A.doc, { key: "G" }));
+    expect([heard(), v.lines()[0].some((s) => s.midi !== null)]).toEqual([[55, 55, 55], false]);
+    // Ритм правлять і без нот, а нота його вже не міняє.
+    move(v, 1, 48, 1);
+    const rhythm = v.lines()[0].map((s) => [s.from, s.to]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][1], 62));
+    expect([heard(), v.lines()[0].map((s) => [s.from, s.to])]).toEqual([[55, 62, 55], rhythm]);
+  });
+
   it("рядок без слів грає акорди, без тактів — не грає", () => {
-    const v = vocal([{ chords: "| C |" }, { words: "слова" }]);
+    const v = vocal([{ chords: "| C |" }, { words: "" }, { words: "слова" }]);
+    const last = v.lines().length - 1;
     expect(vocalPlan(v.A, v.id, 0)!.hits).toHaveLength(1);
-    expect(vocalPlan(v.A, v.id, 1)).toBeNull();
+    expect([sungLines(v.A)[last].steps.length, vocalPlan(v.A, v.id, last)]).toEqual([2, null]);
   });
 });
 

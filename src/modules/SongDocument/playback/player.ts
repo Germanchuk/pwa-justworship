@@ -32,8 +32,11 @@ export type PlayState = "idle" | "count" | "playing";
 export type Sequence = { spans: Span[]; cycle: boolean };
 /** Де зараз голка: рядок і тік від його початку. */
 export type Needle = { line: number; tick: number };
-/** Нота вокалу, що звучить: крок доріжки й висота. */
-export type Voice = { key: string; midi: number };
+/** Склади без ноти звучать усі на одній висоті: без паузи між ними, с, межі складів — а отже й ритму — не чути. */
+const OPEN_GAP = 0.03;
+
+/** Нота вокалу, що звучить: крок доріжки й висота; `null` — ноти ще не вибрали. */
+export type Voice = { key: string; midi: number | null };
 
 type Start = {
   song: Song;
@@ -244,8 +247,8 @@ class LanePlayer {
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else if (hit.kind === "voice") {
           const seconds = Math.min(hit.length, this.runsTo(s, to) - hit.tick) * spt;
-          s.kit.voice(hit.midi, time, seconds);
-          s.voices.push({ key: hit.key, midi: hit.midi, at: time, end: time + seconds });
+          s.kit.voice(hit.midi, time, hit.open ? seconds - OPEN_GAP : seconds);
+          s.voices.push({ key: hit.key, midi: hit.open ? null : hit.midi, at: time, end: time + seconds });
         }
         else s.kit.chord(hit.name, Math.min(hit.length, to - hit.tick) * spt, time);
       });

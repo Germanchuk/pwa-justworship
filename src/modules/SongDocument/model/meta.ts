@@ -35,3 +35,20 @@ export function writeMeta(doc: Y.Doc, patch: Partial<SongMeta>) {
     }
   });
 }
+
+const KEYS = ["C", "Csharp", "D", "Dsharp", "E", "F", "Fsharp", "G", "Gsharp", "A", "Asharp", "B"];
+
+/** Півтонів від тональності до тональності найближчим шляхом; тритон — туди вгору, назад униз, щоб ноти вернулись на місце. */
+export function keyShift(fromKey: string, toKey: string): number {
+  const [from, to] = [fromKey, toKey].map((k) => KEYS.indexOf(k.replace("#", "sharp")));
+  if (from < 0 || to < 0) return 0;
+  const up = (to - from + 12) % 12;
+  return up > 6 || (up === 6 && to < from) ? up - 12 : up;
+}
+
+/**
+ * Тоніка пісні біля середини голосу, від G3 до F♯4: нею звучить і на її рядку
+ * стоїть склад, якому ноти ще не вибрали (`SONG-201`). У пісню вона не пишеться —
+ * змінили тональність, зміниться й вона.
+ */
+export const tonicNote = (key: string) => 60 + keyShift("C", key);

@@ -18,7 +18,7 @@ import { useVoiceNow } from "../../playback/voiceNow";
 import { PAPER } from "../staff/shared";
 import type { VocalBarData } from "./bars";
 import { isBlackKey, noteColor, noteName, type PitchWindow } from "./pitch";
-import { HEAD_PX, KEYS_PX, REST_PX, rollStyle, SECTION_PX, STEP_SIZES, stepSize } from "./roll";
+import { HEAD_PX, KEYS_PX, rollStyle, SECTION_PX, STEP_SIZES, stepSize } from "./roll";
 import { VocalBar } from "./VocalBar";
 
 type Props = {
@@ -27,8 +27,8 @@ type Props = {
   beat: number;
   /** Вибраний крок — клітинка сітки. */
   grid: number;
-  /** Тоніка пісні (0 — до); немає — її рядка не позначено. */
-  tonic: number | null;
+  /** Тоніка пісні (`tonicNote`). */
+  tonic: number;
   flats: boolean;
   onPick?: (key: string) => void;
   /** Клавіша піаніно зліва. */
@@ -86,7 +86,7 @@ function Keys({ range, tonic, flats, onKey, scroller }: Pick<Props, "range" | "t
   };
   return (
     <div className="sticky left-0 z-[3] flex shrink-0 flex-col border-r border-stone-500" style={{ width: KEYS_PX, background: PAPER }}>
-      <button type="button" onClick={widen} aria-label="Ширина тактів" title="Ширина тактів" className="flex shrink-0 items-center justify-center border-b border-stone-400 text-stone-600 active:bg-black/10" style={{ height: HEAD_PX + REST_PX }}>
+      <button type="button" onClick={widen} aria-label="Ширина тактів" title="Ширина тактів" className="flex shrink-0 items-center justify-center border-b border-stone-400 text-stone-600 active:bg-black/10" style={{ height: HEAD_PX }}>
         <UnfoldHorizontal className="size-5" />
       </button>
       <div className="flex min-h-0 flex-1 flex-col" role="group" aria-label="Висоти">
@@ -102,7 +102,7 @@ function Keys({ range, tonic, flats, onKey, scroller }: Pick<Props, "range" | "t
               className={cn(
                 "flex min-h-0 flex-1 touch-manipulation items-center overflow-hidden border-b border-stone-300 pl-1 text-[9px] leading-none",
                 black ? "bg-stone-600 text-stone-300 active:bg-stone-500" : "bg-white text-stone-600 active:bg-stone-200",
-                midi % 12 === tonic && "font-bold",
+                midi % 12 === tonic % 12 && "font-bold",
               )}
               style={{ borderRight: `6px solid ${noteColor(midi)}` }}
             >

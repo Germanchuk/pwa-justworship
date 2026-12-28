@@ -14,7 +14,8 @@ export const usesFlats = (chords: readonly string[]) => chords.some((c) => /[A-H
  * Усі світлі: текст складу темний, а в Аркуші вони лягають на папір.
  */
 const COLORS = ["#fc7a75", "#ff9267", "#ffa659", "#fcbf4d", "#f2dd5a", "#7bd77f", "#57d6c3", "#69d6ef", "#6abaf4", "#769ff6", "#998ef3", "#c684ec"];
-export const noteColor = (midi: number) => COLORS[midi % 12];
+/** Ноти ще не вибрали (`null`) — сірий. */
+export const noteColor = (midi: number | null) => (midi === null ? "#d6d3d1" : COLORS[midi % 12]);
 
 /** Клавіатура — від C2 до C6: від баса до сопрано. */
 export const KEYS = { lo: 36, hi: 84 };
