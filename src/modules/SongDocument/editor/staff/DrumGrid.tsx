@@ -18,6 +18,9 @@
  * довгий тап — виділити (далі, поки є виділені, — і звичайний), голка
  * програвання.
  *
+ * Над сіткою — лінійка з поділками долей: дотик до неї ставить червону лінію, від
+ * якої грає ▶ (`PLAY-72`); у читанні ставить її й дотик до сітки.
+ *
  * Порожні клітинки — не елементи: тло з градієнтами (шви між клітинками —
  * папір); елемент — лише в ударів. Геометрія — CSS (`calc` від частки такту):
  * JS лише переводить тап у клітинку.
@@ -29,8 +32,8 @@ import type { Kit } from "./kits";
 import { RepeatSign } from "./parts";
 import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, NEEDLE_LEFT, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
 
-/** Верх сітки (над нею — номер такту), висота рядка удару з швом, поле під сіткою. */
-const TOP = 14;
+/** Верх сітки (над нею — лінійка з номером такту), висота рядка удару з швом, поле під сіткою. */
+const TOP = 22;
 const ROW = 17;
 const SEAM = 2;
 const BOTTOM = 6;
@@ -50,13 +53,17 @@ type Props = {
   repeats?: { start: boolean; end: boolean };
   /** Правка: тап — курсор на клітинку під пальцем (час її початку від початку такту). */
   onPick?: (time: number) => void;
+  /** Червона лінія старту — тік такту; `null` — вона не тут. */
+  start: number | null;
+  /** Дотик до лінійки (у читанні — будь-де): тік під пальцем. */
+  onStart: (time: number) => void;
   selected?: boolean;
   /** Довгий тап — виділити такт чи зняти; поки є виділені (`selecting`), і звичайний тап. */
   onSelect?: () => void;
   selecting?: boolean;
 };
 
-export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat, columns, cursor, repeats, onPick, selected, onSelect, selecting }: Props) {
+export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat, columns, cursor, repeats, onPick, start, onStart, selected, onSelect, selecting }: Props) {
   const press = useLongPress(onSelect);
   const rows = kit.voices.length;
   const gridH = rows * ROW;
@@ -65,16 +72,17 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     if (press.fired()) return; // довгий тап — це виділення
     if (selecting && onSelect) return onSelect();
-    if (!onPick) return;
     const r = e.currentTarget.getBoundingClientRect();
-    onPick(snapTime(((e.clientX - r.left - GUT) / (r.width - GUT)) * ticks, GRID_STEP, ticks));
+    const time = Math.max(0, ((e.clientX - r.left - GUT) / (r.width - GUT)) * ticks);
+    if (!onPick || e.clientY < r.top + TOP) onStart(time);
+    else onPick(snapTime(time, GRID_STEP, ticks));
   };
 
   const grid = { left: x(0, ticks), width: w(ticks, ticks), top: TOP, height: gridH };
   return (
     <div
       className="relative select-none [-webkit-touch-callout:none]"
-      style={{ height: TOP + gridH + BOTTOM, width: barWidth(ticks, perBar), cursor: onPick || selecting ? "pointer" : undefined }}
+      style={{ height: TOP + gridH + BOTTOM, width: barWidth(ticks, perBar), cursor: "pointer" }}
       onClick={onClick}
       {...press.handlers}
     >
@@ -100,7 +108,8 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
           backgroundImage: `repeating-linear-gradient(to right, ${PAPER} 0 1px, transparent 1px ${(100 * GRID_STEP) / ticks}%), repeating-linear-gradient(to bottom, ${PAPER} 0 ${SEAM}px, transparent ${SEAM}px ${ROW}px)`,
         }}
       />
-      <span className={cn("absolute text-[10px] leading-none", selected ? "font-bold text-blue-600" : "text-slate-400")} style={{ left: GUT + 2, top: 1 }}>
+      <div aria-hidden className="absolute" style={{ ...grid, top: TOP - 6, height: 6, backgroundImage: `repeating-linear-gradient(to right, rgb(120 113 108 / 0.6) 0 1px, transparent 1px ${(100 * beat) / ticks}%)` }} />
+      <span className={cn("absolute text-[10px] leading-none", selected ? "font-bold text-blue-600" : "text-slate-400")} style={{ left: GUT + 3, top: 4 }}>
         {label}
       </span>
       {kit.voices.map((v, i) => (
@@ -128,6 +137,12 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
           );
         });
       })}
+      {start !== null && (
+        // Прапорець угорі відрізняє лінію старту від голки.
+        <div data-start-line="" aria-hidden className="pointer-events-none absolute w-[2px] -translate-x-1/2 bg-red-600" style={{ left: x(start, ticks), top: 4, height: TOP - 4 + gridH }}>
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 border-x-[6px] border-t-[9px] border-x-transparent border-t-red-600" />
+        </div>
+      )}
       {/* Голка — `left` їй ставить програвач: на початку клітинки, що звучить, далі крізь неї. */}
       <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: TOP - 6, height: gridH + 12 }} />
       {/* Виділення — накладкою поверх, з множенням (тонує й клітинки), від краю до краю екрана. */}

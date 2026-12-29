@@ -25,7 +25,7 @@ import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { wakeAudio } from "#utils/wakeAudio";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
 import { barTicks, readMeta, Song, TICKS } from "../model";
-import { createKit, loadPiano, loadSamples, type Kit, type Samples } from "./instruments";
+import { createKit, loadSamples, type Kit, type Samples } from "./instruments";
 import { joinedAt, linePlan, nextLine, tickSeconds, type LinePlan, type Span } from "./timeline";
 
 export type PlayState = "idle" | "count" | "playing";
@@ -55,6 +55,8 @@ type Start = {
   sequence?: Sequence;
   /** Що звучить у рядку пісні (читається порядково); без нього — видимі доріжки (`linePlan`). */
   plan?: (line: number) => LinePlan | null;
+  /** Семпли, яких вистачить плану; без них — усі. */
+  samples?: () => Promise<Samples>;
   /** Такт відліку перед стартом; `false` — грати одразу. */
   countIn?: boolean;
   /** Чи клацати в долі плану (`PLAY-71`), — питаю перед кожною. */
@@ -113,8 +115,7 @@ class LanePlayer {
     const generation = ++this.generation;
     const [, samples] = await Promise.all([
       wakeAudio(),
-      // Свій план (вокал) — голос і акорди: гітари й кахона не чекає.
-      (start.plan ? loadPiano : loadSamples)().catch((error): Samples => (console.warn("lane playback: samples", error), {})),
+      (start.samples ?? loadSamples)().catch((error): Samples => (console.warn("lane playback: samples", error), {})),
     ]);
     if (generation !== this.generation) return;
     DronePlayer.getInstance().stop();

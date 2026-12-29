@@ -48,9 +48,9 @@ import {
   type VocalChange,
   type VocalStep,
 } from "../model";
-import { barAtTick, nearBeat, pieceKey, tapTick, vocalBars } from "../editor/vocal/bars";
+import { pieceKey, tapTick, vocalBars } from "../editor/vocal/bars";
 import { inWindow, KEYS, noteColor, pitchWindow, rowsOf } from "../editor/vocal/pitch";
-import { barsPlan } from "../editor/staff/bars";
+import { barAtTick, barsPlan, nearBeat } from "../editor/staff/bars";
 import { transposeSong } from "../editor/header/transposeSong";
 import { joinedAt, takePlan, vocalPlan } from "../playback/timeline";
 import { makePair, change } from "./harness";

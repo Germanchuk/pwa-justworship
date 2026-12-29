@@ -17,7 +17,8 @@
  *   3 e ┤──────────────── │                    такт крізь кінець рядка — один стан (`SONG-174`)
  *   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━       ← межа частин
  *   4 e ┤──────────────── │
- *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи пади
+ *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи пади;
+ *                                                ↻ ▶ кахона — в її нижньому ряду
  *
  * Довгий тап по такту виділяє його чи знімає (`SONG-147`), а поки є виділені,
  * — і звичайний тап (курсор тоді стоїть): виділені такти копіюються й
@@ -79,19 +80,23 @@ import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { usePane, usePaneScroller } from "../../views/pane";
 import { leadPane } from "../../views/place";
 import { CompanionPane, PaneTiles } from "../../views/SongScreen";
+import { loadCajon } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
+import { cajonPlan } from "../../playback/timeline";
+import { click, countIn } from "../playback/flags";
 import { chooseSongEditor } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
 import { DrumGrid } from "./DrumGrid";
 import { DrumPads } from "./DrumPads";
 import { drumPadsPx, kitOf, type Kit } from "./kits";
-import { barsPlan, spotOf, topBar } from "./bars";
+import { barAtTick, barsPlan, nearBeat, spotOf, topBar } from "./bars";
 import { BarFrame } from "./parts";
 import { barsWord, GRID_STEP, PAPER, SELECTED_BLEED } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay } from "./StaffPlay";
 import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
+import { useMoment } from "./useMoment";
 
 /** Тривалість, вибрана на клавіатурі спершу, — восьма. */
 const DEFAULT_DUR = 48;
@@ -149,6 +154,8 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [dur, setDur] = useState(DEFAULT_DUR);
   const [keypad, setKeypad] = useState(true);
+  /** Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні; лише в ударних. */
+  const [start, setStart] = useState<number | null>(null);
   const [clip, setClip] = useState(copiedBars);
   /** Виділені такти (`SONG-147`): маркер рядка й початок такту в ньому. */
   const [selection, setSelection] = useState<{ line: Line; from: number }[]>([]);
@@ -160,14 +167,14 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const lines = layout(song);
   const lineTimes = songBars(song, ts);
   let section = 0;
-  let start = 0;
+  let from = 0;
   lines.forEach((at, ln) => {
     if (lineKind(at) === "note") section++;
     const { ticks } = lineTimes[ln];
     if (!ticks) return;
     const slot = lane ? at.line.get(lane.id) : undefined;
-    rows.set(ln, { at, start, section, columns: staffColumns(kind, slot, ts, ticks), repeats: barRepeats(slot) });
-    start += ticks;
+    rows.set(ln, { at, start: from, section, columns: staffColumns(kind, slot, ts, ticks), repeats: barRepeats(slot) });
+    from += ticks;
   });
   rows.forEach((row, ln) => {
     lineTimes[ln].parts
@@ -319,8 +326,20 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     onRepeat: (side: "start" | "end") => cursorBar && writeAll((slotOf) => toggleRepeat(slotOf(cursorBar.row.at.line), cursorBar.index, side)),
   };
 
-  const plan = barsPlan(bars, { at, time, selected, first: () => topBar(scroller.current) });
+  const startAt = kit && start !== null ? barAtTick(bars, start) : null;
+  /** Лінію — на найближчу долю; вона вже там — прибрати. */
+  const mark = (i: number, time: number) => {
+    const to = nearBeat(bars, i, time, beat);
+    setStart(to === start ? null : to);
+  };
+  // Ударні грають від лінії, а без неї — такт курсора з початку, як у вокалі; таби — від самого курсора.
+  const plan = barsPlan(bars, { at: startAt?.i ?? at, time: startAt?.time ?? (kit ? 0 : time), selected, first: () => topBar(scroller.current) });
   const hidden = () => songLanes(song.doc).filter((l) => l.id !== laneRef.current).map((l) => l.id);
+
+  // Семпли кахона й роялю — наперед: перший ▶ на них не чекає. Не вийшло — спробує сам ▶.
+  useEffect(() => void (kit && loadCajon().catch(() => {})), [kit]);
+
+  useMoment(song, scroller, live && { ln: lines.findIndex((l) => l.line === live.line), tick: live.pos }, canEdit);
 
   // Клавіші на ПК: стрілки й стирання (undo/redo — `useSongSession`); виглядів кілька — лише тому, якого торкались останнім.
   useEffect(() => {
@@ -344,6 +363,20 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     scroller.current?.querySelector("[data-staff-cursor]")?.scrollIntoView({ block: "nearest" });
   }, [live?.line, live?.pos]);
 
+  const play = lane && (
+    <StaffPlay
+      song={song}
+      me={me}
+      plan={plan}
+      what={words.what}
+      selectionKey={selected.map(barNo).join(",")}
+      hidden={hidden}
+      scroller={scroller}
+      // Функції програвача вокалу (`PLAY-74`): акорди тихо під ударами, відлік і метроном за бажанням.
+      {...(kit && { sound: (ln: number) => cajonPlan(song, lane.id, ln), samples: loadCajon, countIn, click, aside: canEdit })}
+    />
+  );
+
   const hint = !bars.length
     ? `У пісні немає тактів, а ${words.what} пишуться в такти рядка акордів. Розмітьте такти «|» в акордах в Аркуші.`
     : canEdit && !lane
@@ -357,12 +390,8 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
       {/* Над тактами — сама пісня: Аркуш чи Смуга, пів екрана в читанні, рядок у правці (`SONG-173`).
           Лише коли вигляд один: поряд з іншими слова й акорди показують вони. */}
       {(!pane || pane.count === 1) && !pane?.companion && <CompanionPane song={song} size={canEdit ? "row" : "half"} />}
-      {/* ↻ ▶ — у стовпчику плиток екрана (`SONG-150`, `SONG-171`), порталом. */}
-      {lane && (
-        <PaneTiles>
-          <StaffPlay song={song} me={me} plan={plan} what={words.what} selectionKey={selected.map(barNo).join(",")} hidden={hidden} scroller={scroller} />
-        </PaneTiles>
-      )}
+      {/* ↻ ▶ — у стовпчику плиток екрана (`SONG-150`, `SONG-171`), порталом; у правці кахона — на клавіатурі. */}
+      {play && !(kit && canEdit) && <PaneTiles>{play}</PaneTiles>}
       <AutoscrollPane song={song} where="staff" scroller={scroller} />
       <div
         ref={(el) => {
@@ -397,6 +426,8 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
                   dur={dur}
                   cursor={b === cursorBar ? { time, span: Math.min(kit ? GRID_STEP : (column?.length ?? dur), b.ticks - time), line: live?.string ?? null } : null}
                   onPick={canEdit ? (to, string) => moveTo(b, to, string) : undefined}
+                  start={startAt?.i === i ? startAt.time : null}
+                  onStart={(time) => mark(i, time)}
                   selected={selected.includes(b)}
                   selecting={selected.length > 0}
                   onSelect={() => toggleBar(b.row.at.line, b.from)}
@@ -440,6 +471,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           onRight={right}
           onUndo={() => undo(song)}
           tools={tools}
+          play={kit && play}
         />
       )}
     </div>
@@ -459,6 +491,9 @@ type StaveProps = {
   cursor: { time: number; span: number; line: number | null } | null;
   /** Тап по такту: курсор сюди; `string` — струна табів під пальцем (ударні — `null`). Немає — читання. */
   onPick: ((time: number, string: number | null) => void) | undefined;
+  /** Лінія старту в цьому такті й дотик, що її ставить, — лише в ударних. */
+  start: number | null;
+  onStart: (time: number) => void;
   selected: boolean;
   /** Є виділені такти — звичайний тап теж виділяє й знімає. */
   selecting: boolean;
@@ -467,13 +502,13 @@ type StaveProps = {
 };
 
 /** Такт — стан на всю ширину, без слів: їх показує вигляд пісні згори (`SONG-173`). */
-function Stave({ bar, label, kit, perBar, beat, dur, cursor, onPick, selected, selecting, onSelect }: StaveProps) {
+function Stave({ bar, label, kit, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
   const { row, ticks, columns, parts, index } = bar;
   const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), selected, selecting, onSelect };
   return (
     <BarFrame parts={parts} ticks={ticks}>
       {kit ? (
-        <DrumGrid {...props} kit={kit} cursor={cursor && cursor.time} onPick={onPick && ((time) => onPick(time, null))} />
+        <DrumGrid {...props} kit={kit} cursor={cursor && cursor.time} onPick={onPick && ((time) => onPick(time, null))} start={start} onStart={onStart} />
       ) : (
         <TabStaff {...props} dur={dur} cursor={cursor} onPick={onPick} />
       )}

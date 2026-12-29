@@ -1,12 +1,14 @@
 /**
  * Програвання доріжки в редакторах на нотному стані (`SONG-150`) — плитки під шапкою справа, стовпчиком:
  *
- *   не грає:  [↻] [⏱] [♩] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`, лише вокал)
+ *   не грає:  [↻] [⏱] [♩] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`, вокал і кахон)
  *   грає:     [⌖] [↻] [70 %] [♩] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
- *                                        ♩ — метроном, поки грає (`PLAY-71`, лише вокал)
+ *                                        ♩ — метроном, поки грає (`PLAY-71`, вокал і кахон)
  *
- * Звучить лише доріжка, що на екрані (таби чи кахон), тактами — послідовністю програвача
- * (`Sequence`). ▶ — від курсора (у читанні — від такту під зоною «де ми») до
+ * У правці вокалу й кахона плитки — в нижньому ряду клавіатури, під великим пальцем.
+ *
+ * Звучить лише доріжка, що на екрані, — у вокалу й кахона під нею тихо акорди (`sound`), —
+ * тактами: послідовністю програвача (`Sequence`). ▶ — від курсора (у читанні — від такту під зоною «де ми») до
  * кінця пісні; з ↻ — по колу виділені такти, без виділення — такт старту. ↻ на
  * ходу й нове виділення діють з кінця такту, що звучить. Це окреме від
  * спільного скролу гурту: лише на цьому пристрої.
@@ -22,7 +24,9 @@ import { cn } from "@/lib/utils";
 import type { DeviceFlag } from "#utils/deviceFlag";
 import { readTempo, Song } from "../../model";
 import { lanePlayer } from "../../playback/player";
+import type { Samples } from "../../playback/instruments";
 import type { LinePlan, Span } from "../../playback/timeline";
+import { PaneTiles } from "../../views/SongScreen";
 import { TempoMenu } from "../playback/Transport";
 import { STRIP_BUTTON } from "../header/SongTopBar";
 import { hideNeedle, rollX, showNeedle, staffSpot } from "../../autoscroll/axes";
@@ -53,8 +57,10 @@ type Props = {
   selectionKey: string;
   /** Доріжки, що не звучать: усі, крім тієї, що на екрані. */
   hidden: () => readonly string[];
-  /** Що звучить у рядку, коли це не сама доріжка (вокал — з акордами, `vocalPlan`). */
+  /** Що звучить у рядку, коли це не сама доріжка, — вона й акорди (`vocalPlan`, `cajonPlan`). */
   sound?: (line: number) => LinePlan | null;
+  /** Семпли, яких вистачить для `sound`. */
+  samples?: () => Promise<Samples>;
   /** Вмикач відліку (⏱); без нього відлік є завжди. */
   countIn?: DeviceFlag;
   /** Вмикач метронома; без нього метронома немає. */
@@ -65,9 +71,11 @@ type Props = {
   roll?: boolean;
   /** Пишуть ритм (`SONG-203`): він іде вперед, тож кола немає. */
   recording?: boolean;
+  /** Плитки стоять у ряду клавіатури, де місця обмаль: «⌖» — окремо, у стовпчику плиток екрана. */
+  aside?: boolean;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, countIn, click, scroller: box, roll, recording }: Props) {
+export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, samples, countIn, click, scroller: box, roll, recording, aside }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -81,7 +89,7 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
     const spans = loop ? plan.loop(null) : plan.toEnd();
     if (!spans.length) return;
     lanePlayer
-      .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, countIn: countIn?.read(), click: click?.read })
+      .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, samples, countIn: countIn?.read(), click: click?.read })
       .catch((error) => console.error("lane playback", error));
   };
 
@@ -158,14 +166,16 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, c
     if (bar) toBar(bar);
   }, [follow, roll]);
 
+  const back = playing && !follow && (
+    <button type="button" className={STRIP_BUTTON} onClick={() => setFollow(true)} aria-label="До такту, що грає" title="До такту, що грає">
+      <Crosshair className="size-5" />
+    </button>
+  );
+
   return (
     <>
       {playing && !roll && <style>{PLAYING_CSS}</style>}
-      {playing && !follow && (
-        <button type="button" className={STRIP_BUTTON} onClick={() => setFollow(true)} aria-label="До такту, що грає" title="До такту, що грає">
-          <Crosshair className="size-5" />
-        </button>
-      )}
+      {aside ? <PaneTiles>{back}</PaneTiles> : back}
       <button
         type="button"
         className={cn(STRIP_BUTTON, "disabled:opacity-35", loop && "bg-primary text-primary-foreground")}

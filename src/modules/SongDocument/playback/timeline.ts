@@ -40,7 +40,7 @@ export type Hit = { tick: number; lane: string } & (
 
 /**
  * Що звучить у рядку `ln`: довжина й події за часом; `null` — рядок часу не
- * займає. `beats` — тіки долей, у які клацає метроном (`PLAY-71`), — лише у вокалу.
+ * займає. `beats` — тіки долей, у які клацає метроном (`PLAY-71`), — лише у вокалу й кахона.
  */
 export type LinePlan = { length: number; hits: Hit[]; beats?: number[] };
 
@@ -96,8 +96,7 @@ export function linePlan(song: Song, ln: number, hidden: readonly string[]): Lin
  */
 export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null {
   const { timeSignature, key } = readMeta(song.doc);
-  const rows = songBars(song, timeSignature);
-  const bars = rows[ln];
+  const bars = songBars(song, timeSignature)[ln];
   if (!bars?.ticks) return null;
   const steps = vocalStepsOf(song.doc, lane);
   const voice = (steps ? sungIn(song, vocalLines(steps), ln, bars.ticks) : []).map((s): Hit => ({
@@ -109,8 +108,23 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
     key: s.key,
     open: s.midi === null,
   }));
+  return withChords(song, ln, voice);
+}
+
+/** Що звучить у рядку редактора кахона (`PLAY-74`): удари доріжки `lane` і під ними — ті самі тихі акорди. */
+export function cajonPlan(song: Song, lane: string, ln: number): LinePlan | null {
+  const others = songLanes(song.doc).flatMap(({ id }) => (id === lane ? [] : [id]));
+  const own = linePlan(song, ln, others);
+  return own && withChords(song, ln, own.hits);
+}
+
+/** До подій рядка `ln` — його акорди, хоч би хто їх собі сховав, і долі для метронома. */
+function withChords(song: Song, ln: number, hits: readonly Hit[]): LinePlan {
+  const { timeSignature } = readMeta(song.doc);
+  const rows = songBars(song, timeSignature);
+  const bars = rows[ln];
   const chords = bars.blocks.map((b): Hit => ({ tick: b.from, lane: "chords", kind: "chord", name: soundName(b.name), length: ringsFor(rows, ln, b), ...(b.tail && { tail: true }) }));
-  return { length: bars.ticks, hits: [...chords, ...voice].sort((a, b) => a.tick - b.tick), beats: beatsOf(bars.parts, pulseTicks(timeSignature)) };
+  return { length: bars.ticks, hits: [...chords, ...hits].sort((a, b) => a.tick - b.tick), beats: beatsOf(bars.parts, pulseTicks(timeSignature)) };
 }
 
 /** Склади, що починаються в рядку `ln`: свої, крім затакту, і затакт наступного (`SONG-200`), — у тіках цього рядка. */

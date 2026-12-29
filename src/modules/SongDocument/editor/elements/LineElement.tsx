@@ -7,11 +7,14 @@
  * рядком пісні — скільки в ньому тактів (`SONG-93`, лише показ). Акорди —
  * двох кольорів: у тактах, що займають час, і поза ними (`SONG-132`); з капо
  * транспоновані назви малює листок поверх самих акордів (`Leaf`, `KEY-20`).
- * Склад, який співає програвач вокалу, — кольором його ноти (`SungNow`).
+ * Склад, який співає програвач вокалу, — кольором його ноти (`SungNow`); акорд,
+ * на якому зараз редактор кахона чи табів, і його склади — теж (`ChordNow`).
  */
 import { RenderElementProps } from "slate-react";
 import { cn } from "@/lib/utils";
-import { CELL_KINDS, chordStarts, laneOfText, layout, lengthLabel, lengthShort, lineKind, lineLength, readMeta, rowOfText, songLanes, textLines, type Line } from "../../model";
+import { CELL_KINDS, chordStarts, laneOfText, layout, lengthLabel, lengthShort, lineKind, lineLength, readMeta, rowOfText, songLanes, textLines, withoutPads, type Line } from "../../model";
+import { transposeChordTextForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
+import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
 import { chordInk } from "../chordInk";
 import { useEditorCtx, useModelLine } from "../context";
 import { DynamicsZone } from "../dynamics/DynamicsZone";
@@ -22,6 +25,7 @@ import { ChordGuides } from "./ChordGuides";
 import { GUTTER, LINE_EM, MARGIN_LINE } from "./gutter";
 import { SHEET_FONT } from "./sheetFont";
 import { SungNow } from "./SungNow";
+import { ChordNow } from "./ChordNow";
 
 const RULE = "inset 0 -1px 0 0 rgba(120, 95, 50, 0.18)";
 /** Клітинки під символи (`SONG-178`): `1ch` — ширина символу моноширинного шрифту, тож лінія стоїть перед кожним. */
@@ -46,6 +50,11 @@ export function LineElement({ attributes, children, element }: RenderElementProp
   // Риска від акорду до складу (`SONG-199`) — лише в правці й лише там, де під акордами є слова. З табуляцією
   // стовпчик на екрані — не номер символу: риска показала б не ту літеру.
   const guides = t && r && ctx.canEdit && r.texts === 2 && r.words.trim() && !/\t/.test(r.chords + r.words) ? chordStarts(r.chords) : [];
+  /** Текст рядка від символу до символу — як його показано: з капо, без схованого вирівнювання (`DISP-13`). */
+  const shown = (from: number, to = t!.text.length) => {
+    if (transposed) return transposeChordTextForCapo(t!.text.slice(from, to), ctx.songKey as SongKeyValue, ctx.capo);
+    return kind === "words" && !ctx.lanes.isShown(row, "chords") ? withoutPads(t!.text, from, to) : t!.text.slice(from, to);
+  };
   // Картки приміток — над рядком тексту, до якого примітка; без тексту — лише підсвітка.
   const lane = tl < 0 ? null : laneOfText(ctx.song, tl);
   const cards = ctx.notes.filter(
@@ -100,7 +109,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
         {guides.length > 0 && <ChordGuides text={t!.text} at={guides} over={chords} />}
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}
-        {kind === "words" && row >= 0 && <SungNow song={ctx.song} ln={row} text={t!.text} noPads={!ctx.lanes.isShown(row, "chords")} />}
+        {row >= 0 && (kind === "words" || kind === "chords") && <ChordNow ln={row} row={kind} shown={shown} />}
+        {kind === "words" && row >= 0 && <SungNow song={ctx.song} ln={row} shown={shown} />}
       </div>
     </div>
   );

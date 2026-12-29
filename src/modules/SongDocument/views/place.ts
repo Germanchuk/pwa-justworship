@@ -15,13 +15,16 @@
  * (`SCROLL-49`), і місце чекає (`setPlaceSuspended`).
  *
  * Вигляд розміру «рядок» (над табами в правці, `SONG-173`) сам не веде: він
- * лише показує рядок місця, низом до низу коробки.
+ * плавно пливе до акорду, на якому людина зараз (`moment.ts`, `SONG-205`): Аркуш —
+ * рядком пісні, низом до низу коробки (над перемикачем), Смуга — самим акордом.
  */
 import { layout, lineKind, lineTicks, readMeta, type Song } from "../model";
 import { axisOf, isSideways, spanAt, trackOf, type Span, type Where } from "../autoscroll/axes";
 import { focusAt, scrollFor, type Track } from "../autoscroll/focus";
 import type { TimedLine } from "../autoscroll/run";
 import { onFrameFirst } from "./frame";
+import { momentNow, onMoment } from "./moment";
+import { frameClock } from "../editor/playback/follow";
 
 /**
  * Місце — точка на ламаній з меж рядків: `k` — відрізок між сусідніми межами
@@ -43,12 +46,17 @@ type Entry = {
   where: Where;
   box: HTMLElement;
   song: Song;
-  /** Лише показує рядок місця (`SONG-173`). */
+  /** Лише показує рядок моменту (`SONG-173`). */
   row: boolean;
+  /** Рух рядка (лише `row`): куди пливе, де зараз — з дробом, бо прокрутку браузер округлює, — і кадр, що його веде. */
+  glide: { goal: number; at: number; raf: number } | null;
   geo: Geometry | null;
   /** Що коробка показала після мого запису — щоб свій запис не вважати жестом. */
   wrote: number | null;
 };
+
+/** Низ вигляду-рядка, який затуляє перемикач «Аркуш / Смуга» на його межі: рядок пісні стає над ним. */
+const ROW_FOOT_PX = 16;
 
 const entries = new Map<string, Entry>();
 let lead: string | null = null;
@@ -122,22 +130,56 @@ function placeOf(e: Entry, lines: TimedLine[]): Place | null {
 /** Рядок місця (номер серед рядків): у проміжку — наступний, до першого — перший. */
 const lineOfPlace = (p: Place, n: number) => (p.k === 0 ? 0 : p.k % 2 === 1 ? (p.k - 1) / 2 : Math.min(n - 1, p.k / 2));
 
+/** За скільки секунд рядок наздоганяє свою ціль (стала згасання). */
+const GLIDE_S = 0.12;
+
+/**
+ * Рядок пливе до `v`; перший раз — одразу там. Не `scrollTo({ behavior: "smooth" })`:
+ * WebKit на довгій Смузі від нього завмирав (Playwright, 2026-12-29).
+ */
+function glide(e: Entry, v: number) {
+  if (!e.glide) {
+    write(e, v);
+    e.glide = { goal: v, at: v, raf: 0 };
+    return;
+  }
+  const move = e.glide;
+  move.goal = v;
+  if (move.raf) return;
+  const clock = frameClock();
+  const step = (now: number) => {
+    const left = move.goal - move.at;
+    const there = Math.abs(left) < 0.5;
+    move.at = there ? move.goal : move.at + left * (1 - Math.exp(-clock(now) / GLIDE_S));
+    write(e, move.at);
+    move.raf = there ? 0 : requestAnimationFrame(step);
+  };
+  move.raf = requestAnimationFrame(step);
+}
+
 function placeTo(e: Entry, p: Place, lines: TimedLine[]) {
   const g = geometry(e, lines);
   if (!g?.track || g.stops.length !== lines.length * 2 + 2) return;
   const { stops } = g;
   const max = isSideways(e.where) ? e.box.scrollWidth - e.box.clientWidth : e.box.scrollHeight - e.box.clientHeight;
   let target: number;
-  if (e.row) {
+  const now = e.row ? momentNow() : null;
+  const at = now ? lines.findIndex((l) => l.ln === now.ln) : -1;
+  if (at >= 0) p = { k: 1 + 2 * at, f: now!.tick / lines[at].ticks };
+  if (e.row && !isSideways(e.where)) {
     // Рядок: увесь рядок пісні низом до низу коробки — над ним картка примітки, якщо є (`SONG-173`).
+    // Довгий, перенесений, вищий за коробку — тією частиною, де акорд: від верху до низу за часткою рядка.
     const i = lineOfPlace(p, lines.length);
-    target = stops[2 + 2 * i] - e.box.clientHeight;
+    const [top, bottom] = [stops[1 + 2 * i], stops[2 + 2 * i]];
+    const room = e.box.clientHeight - ROW_FOOT_PX;
+    target = bottom - room - Math.max(0, bottom - top - room) * (at >= 0 ? 1 - p.f : 0);
   } else {
     const k = Math.min(p.k, stops.length - 2);
     target = scrollFor(g.track, stops[k] + (stops[k + 1] - stops[k]) * p.f);
   }
   const v = Math.min(Math.max(0, target), Math.max(0, max));
-  if (Math.abs(read(e) - v) >= 1) write(e, v);
+  if (e.row) glide(e, v);
+  else if (Math.abs(read(e) - v) >= 1) write(e, v);
 }
 
 /** Вигляд, що веде: останній гортнутий, а як такого немає — перший, що вміє вести. */
@@ -167,7 +209,7 @@ const schedule = () => onFrameFirst(sync);
  * вигляд одразу стає на місце того, що веде.
  */
 export function registerPane(id: string, where: Where, box: HTMLElement, song: Song, opts: { row?: boolean } = {}): () => void {
-  const e: Entry = { id, where, box, song, row: !!opts.row, geo: null, wrote: null };
+  const e: Entry = { id, where, box, song, row: !!opts.row, glide: null, geo: null, wrote: null };
   entries.set(id, e);
   const onScroll = () => {
     // Свій запис повернувся подією — не жест. Решта (рука, курсор, програвання) — цей вигляд веде.
@@ -202,8 +244,11 @@ export function registerPane(id: string, where: Where, box: HTMLElement, song: S
     }, 150);
   };
   song.doc.on("afterTransaction", onDoc);
+  const offMoment = e.row ? onMoment(schedule) : null;
   schedule();
   return () => {
+    offMoment?.();
+    if (e.glide) cancelAnimationFrame(e.glide.raf);
     entries.delete(id);
     if (lead === id) lead = null;
     box.removeEventListener("scroll", onScroll);

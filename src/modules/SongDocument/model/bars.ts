@@ -195,3 +195,13 @@ export function tickCols(knots: readonly ChordKnot[]): Map<number, number> {
 
 /** Частина такту, на яку припадає тік рядка `tick`; за кінцем — остання, рядок без тактів — `undefined`. */
 export const partAt = (parts: readonly BarPart[], tick: number): BarPart | undefined => parts.find((p) => tick < p.at + p.to - p.from) ?? parts[parts.length - 1];
+
+/** Акорд, що звучить у тік рядка `tick`, а де не звучить жоден — уся тиша (крапки, `_`) до сусідніх акордів: блоком без назви. */
+export function blockAt({ ticks, blocks, knots }: LineBars, tick: number): ChordBlock | null {
+  const block = blocks.find((b) => tick >= b.from && tick < b.to);
+  if (block || tick < 0 || tick >= ticks) return block ?? null;
+  const from = Math.max(0, ...blocks.filter((b) => b.to <= tick).map((b) => b.to));
+  const to = Math.min(ticks, ...blocks.filter((b) => b.from > tick).map((b) => b.from));
+  const charsAt = (t: number) => knots.filter((k) => k.tick === t).map((k) => k.char);
+  return { name: "", from, to, charFrom: Math.max(...charsAt(from)), charTo: Math.min(...charsAt(to)) };
+}

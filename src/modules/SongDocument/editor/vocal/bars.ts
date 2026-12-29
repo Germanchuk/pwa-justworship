@@ -1,5 +1,6 @@
 /** Такти редактора вокалу: що в кожному звучить і співається — з рядків пісні в такти (`VocalBar` їх малює). */
 import { barNumber, layout, lineKind, lineStarts, MIN_STEP, songBars, type BarPart, type Song, type VocalStep } from "../../model";
+import { nearBeat } from "../staff/bars";
 
 /** Склад (чи його частина) в такті: `from`–`to` — від початку такту; `past` — скільки з усіх `whole` тіків складу минуло до цієї частини; `ends` — тут він і закінчується. */
 export type BarSyllable = Omit<VocalStep, "ln" | "len"> & { past: number; whole: number; ends: boolean; picked: boolean };
@@ -61,30 +62,6 @@ export function vocalBars(song: Song, lines: readonly (readonly VocalStep[])[], 
     }
   });
   return out;
-}
-
-/** Такт, у якому тік `at` від початку пісні, і тік у цьому такті; пісня вже скінчилась — `null`. */
-export function barAtTick(bars: readonly VocalBarData[], at: number): { i: number; time: number } | null {
-  let time = at;
-  for (let i = 0; i < bars.length; i++) {
-    const { ticks } = bars[i].view;
-    if (time < ticks) return { i, time };
-    time -= ticks;
-  }
-  return null;
-}
-
-/**
- * Доля, найближча до тіку `time` такту `i`, — тік від початку пісні (`PLAY-72`).
- * Долі — від риски такту, як лінії сітки (`gridOf`); риска наступного такту —
- * теж доля, а за останньою рискою пісні грати вже нічого.
- */
-export function nearBeat(bars: readonly VocalBarData[], i: number, time: number, beat: number): number {
-  const { ticks } = bars[i].view;
-  const start = bars.slice(0, i).reduce((sum, b) => sum + b.view.ticks, 0);
-  const near = Math.round(time / beat) * beat;
-  if (near < ticks) return start + near;
-  return i + 1 < bars.length ? start + ticks : start + (Math.ceil(ticks / beat) - 1) * beat;
 }
 
 /**

@@ -70,14 +70,19 @@ const pitchOf = (name: string) => Midi.toMidi(name.replace("s", "#"))!; // Fs2 �
 /** Рояль — усе, що треба редактору вокалу. */
 export const loadPiano = once(async (): Promise<Samples> => ({ piano: await loadSet(PIANO_URLS, pitchOf) }));
 
-/** Семпли всіх доріжок; перший ▶ чекає на них. */
-export const loadSamples = once(async (): Promise<Samples> => {
-  const [guitar, cajon, piano] = await Promise.all([
-    loadSet(GUITAR_URLS, pitchOf),
+/** Кахон і рояль — усе, що треба редактору кахона. */
+export const loadCajon = once(async (): Promise<Samples> => {
+  const [cajon, piano] = await Promise.all([
     loadSet(CAJON_URLS, (name) => CAJON_NOTE[name[0] as CajonHit] + Number(name.slice(1)) - 1), // B2 → другий варіант басу
     loadPiano(),
   ]);
-  return { guitar, cajon, ...piano };
+  return { cajon, ...piano };
+});
+
+/** Семпли всіх доріжок; перший ▶ чекає на них. */
+export const loadSamples = once(async (): Promise<Samples> => {
+  const [guitar, rest] = await Promise.all([loadSet(GUITAR_URLS, pitchOf), loadCajon()]);
+  return { guitar, ...rest };
 });
 
 /** Тиша перед щипком (затримка кодека mp3) запізнила б його проти долі. */
@@ -161,7 +166,7 @@ export async function soundChord(name: string) {
   hush = window.setTimeout(release, 1600);
 }
 
-/** `samples` — з `loadSamples` чи `loadPiano`; чого в них немає, те мовчить. `clickDb` — гучність кліку. */
+/** `samples` — з `loadSamples`, `loadCajon` чи `loadPiano`; чого в них немає, те мовчить. `clickDb` — гучність кліку. */
 export function createKit(samples: Samples, clickDb = -2): Kit {
   const out = new Tone.Volume(-10).toDestination(); // удари кахона й акорд разом не перевантажують вихід
   const nodes: { dispose: () => unknown }[] = [out];

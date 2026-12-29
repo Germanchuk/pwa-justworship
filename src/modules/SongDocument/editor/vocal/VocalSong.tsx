@@ -24,7 +24,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
-import { deviceFlag } from "#utils/deviceFlag";
 import {
   chordAt,
   hasSungTime,
@@ -64,11 +63,12 @@ import { soundName, takePlan, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
 import { leadPane } from "../../views/place";
 import { CompanionPane, PaneTiles } from "../../views/SongScreen";
-import { barsPlan, spotOf } from "../staff/bars";
+import { click, countIn } from "../playback/flags";
+import { barAtTick, barsPlan, nearBeat, spotOf } from "../staff/bars";
 import { PAPER } from "../staff/shared";
 import { StaffPlay } from "../staff/StaffPlay";
 import { historyKey } from "../useUndoKeys";
-import { barAtTick, nearBeat, tapTick, vocalBars } from "./bars";
+import { tapTick, vocalBars } from "./bars";
 import { pitchWindow, usesFlats } from "./pitch";
 import { KEYS_PX, rowsIn } from "./roll";
 import { useNoteDrag } from "./useNoteDrag";
@@ -78,10 +78,6 @@ import { VocalRoll } from "./VocalRoll";
 import { VocalWord } from "./VocalWord";
 
 const NOTHING_HIDDEN = () => [];
-/** Такт відліку перед ▶ (`PLAY-69`): окремо від автоскролу — там відлік чує весь гурт. */
-const countIn = deviceFlag("vocal-count-in", true);
-/** Метроном, поки грає (`PLAY-71`). */
-const click = deviceFlag("vocal-click", false);
 
 export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) {
   const canEdit = useCanEditContent();
@@ -285,6 +281,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       percent: () => (me ? readTempo(song.doc, me) : 100),
       sequence: { spans, cycle: false },
       plan: (ln) => takePlan(song, lane.id, ln),
+      samples: loadPiano,
       countIn: countIn.read(),
       click: click.read,
     });
@@ -296,6 +293,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       me={me}
       plan={plan}
       sound={(ln) => vocalPlan(song, lane.id, ln)}
+      samples={loadPiano}
       what="вокал"
       selectionKey=""
       hidden={NOTHING_HIDDEN}

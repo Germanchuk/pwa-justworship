@@ -9,7 +9,8 @@
  *   ударні — великі пади (`DrumPads`)      такт        такт       такт       попередній
  *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵  (лише таби)  (таби) бенд  реліз  вібрато  |:  :|
  *                                         (таби) P.M.  /  \    ударні — лише |:  :|
- *   ⌄  ≡  ↶  𝄾  DEL  ←  →                 ← сховати, панель, скасувати, пауза (лише таби), стерти колонку, курсор
+ *   ⌄  ≡  ↶  𝄾  DEL  ←  →  ↻ ⏱ ♩ ▶        ← сховати, панель, скасувати, пауза (лише таби), стерти колонку, курсор,
+ *                                           програвач (лише кахон, `PLAY-74`)
  *
  * Виділені такти (`SONG-147`) — дії з ними замість такту курсора; вставка
  * поверх нот перепитує тут же, у панелі (`SONG-148`).
@@ -87,9 +88,11 @@ type Props = {
   onRight: () => void;
   onUndo: () => void;
   tools: StaffTools;
+  /** ↻ ⏱ ♩ ▶ — у кінці нижнього ряду (кахон); таби мають їх у плитках екрана. */
+  play?: ReactNode;
 };
 
-export function StaffKeypad({ label, input, inputPx, open, setOpen, durations, picked, filled, onDel, onLeft, onRight, onUndo, tools }: Props) {
+export function StaffKeypad({ label, input, inputPx, open, setOpen, durations, picked, filled, onDel, onLeft, onRight, onUndo, tools, play }: Props) {
   const [panel, setPanel] = useState<"input" | "tools">("input");
   return (
     <div className="shrink-0 border-t border-stone-300" style={{ background: PAD_BG, paddingBottom: "env(safe-area-inset-bottom)" }} aria-label={label}>
@@ -150,6 +153,7 @@ export function StaffKeypad({ label, input, inputPx, open, setOpen, durations, p
         <button type="button" className={ACTION} onClick={onRight} aria-label="Курсор праворуч">
           <ArrowRight className="size-6" />
         </button>
+        {play}
       </div>
     </div>
   );

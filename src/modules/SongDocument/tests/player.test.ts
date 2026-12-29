@@ -10,7 +10,7 @@ vi.mock("tone", () => ({ getContext: () => audio }));
 vi.mock("#utils/wakeAudio", () => ({ wakeAudio: async () => {} }));
 vi.mock("#modules/SingleSong/services/DronePlayer/DronePlayer", () => ({ default: { getInstance: () => ({ stop: () => {} }) } }));
 vi.mock("../playback/instruments", () => ({
-  loadPiano: async () => ({}),
+  loadSamples: async () => ({}),
   createKit: () => ({
     chord: (name: string, seconds: number, time: number) => audio.chords.push(`${name}@${(time - 0.12).toFixed(1)}+${seconds.toFixed(1)}`),
     voice: () => {},

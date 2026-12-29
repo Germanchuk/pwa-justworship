@@ -30,7 +30,7 @@
  *    лічать від його першого акорду (`pickupSpan`).
  */
 import * as Y from "yjs";
-import { barsOfTexts, songBars, tickCols, type ChordBlock, type LineBars } from "./bars";
+import { barsOfTexts, blockAt, songBars, tickCols, type ChordBlock, type LineBars } from "./bars";
 import { barTicks, TICKS } from "./cells";
 import { memoOnDoc } from "./memo";
 import { readMeta } from "./meta";
@@ -716,4 +716,42 @@ export function chordAt(song: Song, timeSignature: string, { ln, from }: Pick<Su
   const bars = songBars(song, timeSignature);
   const [row, at] = above < 0 ? [ln, from] : [above, bars[above].ticks + from];
   return bars[row].blocks.find((b) => at >= b.from && at < b.to);
+}
+
+/** Акорд і склади під ним у рядку пісні `ln` — символи `[від, до)` рядків акордів і слів. */
+export type ChordSpot = { ln: number; chords?: [number, number]; words?: [number, number] };
+
+/**
+ * Акорд, що звучить у тік `tick` рядка `ln`, — де його видно в Аркуші
+ * (`SONG-205`): назва з крапками й склади, що стоять під ним. Акорд, що тягнеться
+ * крізь кінець рядка, — в обох рядках, і затакт під ним (`SONG-200`) — теж.
+ * Де акорду немає — сама тиша (`blockAt`).
+ */
+export function chordOver(song: Song, ln: number, tick: number): ChordSpot[] {
+  const bars = songBars(song, readMeta(song.doc).timeSignature);
+  let block = blockAt(bars[ln], tick);
+  while (block?.tail) {
+    do ln--;
+    while (!bars[ln].ticks);
+    block = blockAt(bars[ln], bars[ln].ticks - 1);
+  }
+  const lines = timedLines(song);
+  const out: ChordSpot[] = [];
+  while (block) {
+    const { from, to, charFrom, charTo, runs }: ChordBlock = block;
+    out.push({ ln, chords: [charFrom, charTo], ...wordsUnder(lines[ln], from, charFrom, blockAt(bars[ln], to)?.charFrom) });
+    const pickup = to === bars[ln].ticks ? lines.findIndex((l) => l?.pickup && l.above === ln) : -1;
+    if (pickup >= 0) out.push({ ln: pickup, ...wordsUnder(lines[pickup], lines[pickup]!.spans![0].tick) });
+    if (!runs) break;
+    ln = bars.findIndex((row, i) => i > ln && row.ticks > 0);
+    block = blockAt(bars[ln], 0);
+  }
+  return out;
+}
+
+/** Слова рядка під його акордом, що починається о `from`; акорди набрано довільно — за стовпчиками `[col, next)`. */
+function wordsUnder(line: TimedLine | null, from: number, col = 0, next = Infinity): { words?: [number, number] } {
+  const under = line && chordsOf(line);
+  const here = line?.steps.filter((s, i) => (line.spans ? line.spans[under![i]].tick === from : s.first >= col && s.first < next));
+  return here?.length ? { words: [here[0].from, here[here.length - 1].to] } : {};
 }
