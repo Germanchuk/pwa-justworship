@@ -29,8 +29,8 @@ export function useMoment(song: Song, scroller: RefObject<HTMLElement | null>, c
     const at = [needle && { ln: needle.line, tick: needle.tick }, cursor].find((p) => p && isSeen(box, p)) ?? { ln, tick };
     const bars = tick === undefined || !layout(song)[at.ln] ? null : songBars(song, readMeta(song.doc).timeSignature)[at.ln];
     if (!bars) return setMoment(null);
-    // Поки той самий акорд — момент той самий: Аркуш перемальовується лише з новим.
-    setMoment({ ln: at.ln, tick: blockAt(bars, at.tick)?.from ?? 0, spots: chordOver(song, at.ln, at.tick), playing });
+    // Поки той самий акорд того самого такту — момент той самий: перемальовується лише з новим.
+    setMoment({ ln: at.ln, tick: blockAt(bars, at.tick)?.from ?? 0, bar: staffSpot(box, at.ln, at.tick)?.bar.dataset.staffBar ?? null, spots: chordOver(song, at.ln, at.tick), playing });
   };
 
   // Курсор, правка, режим — з кожним показом; прокрутка й голка — між ними.

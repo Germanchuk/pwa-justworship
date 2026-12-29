@@ -33,9 +33,9 @@ import { hideNeedle, rollX, showNeedle, staffSpot } from "../../autoscroll/axes"
 import { followNeedle, frameClock } from "../playback/follow";
 import { KEYS_PX } from "../vocal/roll";
 
-/** Такт, що грає, — жовта накладка з множенням: тонує й підкладки ладів. */
+/** Такт, що грає, — накладка з множенням: тонує й підкладки ладів. Такт моменту (`NOW_BLEED`) підсвічено й без неї. */
 const PLAYING_CSS =
-  "[data-staff-bar][data-playing]::after { content: ''; position: absolute; inset: 0; border-radius: 4px; background: rgba(250, 204, 21, 0.3); mix-blend-mode: multiply; pointer-events: none; }";
+  "[data-staff-bar][data-playing]:not(:has(> [data-staff-now]))::after { content: ''; position: absolute; inset: 0; border-radius: 4px; background: rgba(243, 180, 67, 0.28); mix-blend-mode: multiply; pointer-events: none; }";
 
 /** Що грати — проміжки тактів по черзі. */
 export type StaffPlan = {

@@ -6,7 +6,7 @@
  *
  *   введення:                             функції:
  *   таби — шість рядів ладів (`TabFrets`)  Копіювати · Вставити · Очистити · Повторити
- *   ударні — великі пади (`DrumPads`)      такт        такт       такт       попередній
+ *   ударні — чверть сіткою (`BeatGrid`)    такт        такт       такт       попередній
  *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵  (лише таби)  (таби) бенд  реліз  вібрато  |:  :|
  *                                         (таби) P.M.  /  \    ударні — лише |:  :|
  *   ⌄  ≡  ↶  𝄾  DEL  ←  →  ↻ ⏱ ♩ ▶        ← сховати, панель, скасувати, пауза (лише таби), стерти колонку, курсор,
@@ -72,7 +72,7 @@ export type StaffTools = {
 type Props = {
   /** Назва клавіатури для читалок екрана: «Клавіатура табів». */
   label: string;
-  /** Введення нот над тривалостями: лади (`TabFrets`) чи пади (`DrumPads`), і його висота. */
+  /** Введення нот над тривалостями: лади (`TabFrets`) чи сітка чверті (`BeatGrid`), і його висота. */
   input: ReactNode;
   inputPx: number;
   open: boolean;
@@ -144,7 +144,7 @@ export function StaffKeypad({ label, input, inputPx, open, setOpen, durations, p
             <RestIcon ticks={durations.dur} />
           </button>
         )}
-        <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!picked || !filled} onClick={onDel} aria-label="Стерти колонку">
+        <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!picked || !filled} onClick={onDel} aria-label="Стерти під курсором">
           DEL
         </button>
         <button type="button" className={ACTION} onClick={onLeft} aria-label="Курсор ліворуч">

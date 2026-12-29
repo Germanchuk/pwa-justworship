@@ -7,7 +7,8 @@
  *   один вигляд     — як до 2026-12-20: редактор за екраном (`kind: null`) чи
  *                     вибраний руками для цієї пісні (`songEditor:<id>`, `SONG-124`)
  *   кілька виглядів — однаково для всіх пісень на пристрої (`songViews:layout`),
- *                     доріжки — для кожної пісні (`songViews:<id>`) (`SONG-167`)
+ *                     доріжки — для кожної пісні (`songViews:<id>`) (`SONG-167`);
+ *                     на телефоні вигляд завжди один (`SONG-165`): розкладку не читаємо й не чіпаємо
  *
  * Над табами й кахоном, коли вигляд один, стоїть вигляд пісні (`SONG-173`):
  * Аркуш чи Смуга — пристрій пам'ятає для всіх пісень (`songViews:companion`).
@@ -16,6 +17,7 @@
  * вибір у «⋯ → Показ» (redux), масив — свій вибір вигляду (`SONG-169`).
  */
 import { useSyncExternalStore } from "react";
+import { limitsNow } from "./limits";
 
 /** Назви — за положенням, у якому редактор зручний, а не в якому він обов'язково. */
 export type SongEditorKind = "horizontal" | "vertical" | "lane";
@@ -76,7 +78,7 @@ function readCompanion(): Companion {
 
 /** Що пристрій пам'ятає для пісні; зіпсоване чи чуже — як нічого (старі записи `akim` — це `lane`). */
 function load(songId: string | number): Pane[] {
-  const multi = read<{ kind?: unknown }[]>(LAYOUT_KEY);
+  const multi = limitsNow().max > 1 ? read<{ kind?: unknown }[]>(LAYOUT_KEY) : null;
   const kinds = Array.isArray(multi) ? multi.map((p) => kindOf(p?.kind)).filter((k): k is SongEditorKind => !!k) : [];
   if (kinds.length > 1) {
     const lanes = read<unknown[]>(LANES_KEY(songId));
@@ -96,7 +98,7 @@ function save() {
     write(LANES_KEY(songKey), panes.map((p) => p.lane));
     return;
   }
-  write(LAYOUT_KEY, null);
+  if (limitsNow().max > 1) write(LAYOUT_KEY, null);
   const [p] = panes;
   write(SINGLE_KEY(songKey), p.kind ? { kind: p.kind, lane: p.lane } : null);
 }

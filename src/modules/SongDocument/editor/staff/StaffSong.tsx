@@ -4,7 +4,7 @@
  * (`SONG-124`). Доріжка табів — редактор для Акіма (`SONG-135`–`SONG-150`):
  * шість струн, лади, тривалості й паузи; доріжка кахона — редактор ударних
  * (`SONG-155`–`SONG-159`): сітка кроків 1/32 (рядок — удар набору, `kits.ts`),
- * пади, без тривалостей. Решта в них спільна: такти, курсор, функції,
+ * курсор на цілу чверть, а на клавіатурі — та чверть великими клітинками. Решта в них спільна: такти, курсор, функції,
  * виділення, програвання. Стоїть, як горизонтальний, поверх звичайних барів.
  *
  *   [←] [Назва ⌄]                [⋯] [📖|✏️]  ← шапка екрана, одна на всі вигляди (`SONG-151`)
@@ -17,7 +17,7 @@
  *   3 e ┤──────────────── │                    такт крізь кінець рядка — один стан (`SONG-174`)
  *   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━       ← межа частин
  *   4 e ┤──────────────── │
- *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи пади;
+ *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи чверть;
  *                                                ↻ ▶ кахона — в її нижньому ряду
  *
  * Довгий тап по такту виділяє його чи знімає (`SONG-147`), а поки є виділені,
@@ -78,6 +78,7 @@ import {
 } from "../../model";
 import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { usePane, usePaneScroller } from "../../views/pane";
+import { momentNow, useIsBarNow } from "../../views/moment";
 import { leadPane } from "../../views/place";
 import { CompanionPane, PaneTiles } from "../../views/SongScreen";
 import { loadCajon } from "../../playback/instruments";
@@ -87,11 +88,11 @@ import { click, countIn } from "../playback/flags";
 import { chooseSongEditor } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
 import { DrumGrid } from "./DrumGrid";
-import { DrumPads } from "./DrumPads";
-import { drumPadsPx, kitOf, type Kit } from "./kits";
+import { BeatGrid } from "./BeatGrid";
+import { beatGridPx, kitOf, type Kit } from "./kits";
 import { barAtTick, barsPlan, nearBeat, spotOf, topBar } from "./bars";
 import { BarFrame } from "./parts";
-import { barsWord, GRID_STEP, PAPER, SELECTED_BLEED } from "./shared";
+import { barsWord, GRID_STEP, NOW_BLEED, PAPER, SELECTED_BLEED } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay } from "./StaffPlay";
 import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
@@ -198,10 +199,14 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const live = spot ? cursor : null;
   const cursorBar = spot?.bar ?? null;
   /** Тік курсора від початку такту: рух, тривалості й сітка — у ньому, хоч би з якого рядка. */
-  const time = spot?.time ?? 0;
+  const time = kit ? Math.floor((spot?.time ?? 0) / beat) * beat : (spot?.time ?? 0);
   const column = cursorBar?.columns.find((c) => c.time === time) ?? null;
-  // Ударні: курсор — клітинка сітки 1/32 (`SONG-158`); її удари — з колонок, що в неї припадають (і не на її початку).
-  const cellHits = kit && cursorBar ? cursorBar.columns.filter((c) => c.time >= time && c.time < time + GRID_STEP).flatMap((c) => c.notes.map((n) => n.line)) : null;
+  // Ударні: курсор — чверть (`SONG-158`); її удари — за клітинками 1/32, у які припадають (і не на їхньому початку).
+  const beatTicks = cursorBar ? Math.min(beat, cursorBar.ticks - time) : beat;
+  const hits =
+    kit && cursorBar
+      ? new Set(cursorBar.columns.filter((c) => c.time >= time && c.time < time + beatTicks).flatMap((c) => c.notes.map((n) => `${n.line}:${Math.floor((c.time - time) / GRID_STEP)}`)))
+      : null;
 
   /** Курсор у такт `b` на його тік `to`; струна — та сама, якщо не сказано іншої. */
   const moveTo = (b: Bar, to: number, string = cursor?.string ?? null) => {
@@ -216,19 +221,23 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   }, [canEdit]);
 
   const right = () => {
-    if (!spot) return bars[0] && moveTo(bars[0], 0);
-    // Ударні — на клітинку, таби — на тривалість (`SONG-139`).
-    const to = kit ? (time + GRID_STEP < spot.bar.ticks ? time + GRID_STEP : null) : stepRight(spot.bar.columns, time, dur, perBar, spot.bar.ticks);
+    if (!spot) {
+      // Курсора ще немає — у підсвічений такт, а не на початок пісні.
+      const now = bars.find((b) => `${b.parts[0].ln}:${b.parts[0].at}` === momentNow()?.bar) ?? bars[0];
+      return now && moveTo(now, 0);
+    }
+    // Ударні — на чверть, таби — на тривалість (`SONG-139`).
+    const to = kit ? (time + beat < spot.bar.ticks ? time + beat : null) : stepRight(spot.bar.columns, time, dur, perBar, spot.bar.ticks);
     if (to !== null) return moveTo(spot.bar, to);
     const next = bars[spot.i + 1];
     if (next) moveTo(next, 0);
   };
   const left = () => {
     if (!spot) return;
-    const to = kit ? (time > 0 ? time - GRID_STEP : null) : stepLeft(spot.bar.columns, time, dur, perBar);
+    const to = kit ? (time > 0 ? time - beat : null) : stepLeft(spot.bar.columns, time, dur, perBar);
     if (to !== null) return moveTo(spot.bar, Math.max(0, to));
     const prev = bars[spot.i - 1];
-    if (prev) moveTo(prev, kit ? Math.ceil(prev.ticks / GRID_STEP) * GRID_STEP - GRID_STEP : (stepLeft(prev.columns, prev.ticks, dur, perBar) ?? 0));
+    if (prev) moveTo(prev, kit ? (Math.ceil(prev.ticks / beat) - 1) * beat : (stepLeft(prev.columns, prev.ticks, dur, perBar) ?? 0));
   };
 
   /** Правка доріжки одним кроком undo; доріжки цього виду в пісні ще немає — вона з'являється тим самим кроком. */
@@ -250,10 +259,14 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     write((slot, pos) => tapNote(slot, ts, pos, line, value, lengthAt(dur, time, perBar)));
     if (live) setCursor({ ...live, string: line }); // струна ладу — вибрана нота для прийомів
   };
-  /** Удар у клітинку курсора (`SONG-158`): той самий ще раз — стертий; тривалості немає. */
-  const onHit = (line: number) => write((slot, pos) => toggleHit(kind, slot, ts, pos, line, GRID_STEP));
+  /** Удар у клітинку чверті курсора (`SONG-158`): той самий ще раз — стертий; тривалості немає. Чверть може лежати у двох рядках. */
+  const onHit = (line: number, cell: number) => {
+    const t = time + cell * GRID_STEP;
+    const p = cursorBar?.parts.find((x) => t < x.to);
+    if (p) writeAll((slotOf) => toggleHit(kind, slotOf(lineOf(p)), ts, p.at + t - p.from, line, GRID_STEP));
+  };
   const onDel = () => {
-    if (kit) return cellHits?.length && write((slot, pos) => clearRange(kind, slot, ts, pos, pos + GRID_STEP));
+    if (kit) return cursorBar && hits?.size && writeAll((slotOf) => clearIn(slotOf, cursorBar, time, time + beatTicks));
     if (column) write((slot, pos) => clearColumn(slot, ts, pos));
   };
   const onRest = () => write((slot, pos) => writeRest(slot, ts, pos, lengthAt(dur, time, perBar)));
@@ -273,7 +286,11 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const readBar = (b: Bar) => joinClips(kind, b.parts.map((p) => readRange(kind, lane ? lineOf(p).get(lane.id) : undefined, ts, p.at, p.at + p.to - p.from)));
   const writeBar = (slotOf: (line: Line) => ReturnType<typeof staffSlotForWrite>, b: Bar, c: BarClip) =>
     b.parts.forEach((p) => writeRange(slotOf(lineOf(p)), ts, p.at, p.to - p.from, sliceClip(c, p.from, p.to)));
-  const clearBar = (slotOf: (line: Line) => ReturnType<typeof staffSlotForWrite>, b: Bar) => b.parts.forEach((p) => clearRange(kind, slotOf(lineOf(p)), ts, p.at, p.at + p.to - p.from));
+  /** Стерти тіки `[from, to)` такту. */
+  const clearIn = (slotOf: (line: Line) => ReturnType<typeof staffSlotForWrite>, b: Bar, from: number, to: number) =>
+    b.parts
+      .filter((p) => p.from < to && p.to > from)
+      .forEach((p) => clearRange(kind, slotOf(lineOf(p)), ts, p.at + Math.max(from, p.from) - p.from, p.at + Math.min(to, p.to) - p.from));
   /** Скопійоване вставляється лише в доріжку того ж виду. */
   const pastable = clip?.length && clip.every((c) => c.kind === kind) ? clip : null;
 
@@ -316,7 +333,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
       setClip(copiedBars);
     },
     onPaste: () => pastable && pasteBars(pastable),
-    onClear: () => lane && acted.length > 0 && writeAll((slotOf) => acted.forEach((b) => clearBar(slotOf, b))),
+    onClear: () => lane && acted.length > 0 && writeAll((slotOf) => acted.forEach((b) => clearIn(slotOf, b, 0, b.ticks))),
     onRepeatPrev: () => prevBar && lane && pasteBars([readBar(prevBar)]),
     onEffect: (effect: TabEffect) => {
       const string = live?.string;
@@ -424,7 +441,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
                   perBar={perBar}
                   beat={beat}
                   dur={dur}
-                  cursor={b === cursorBar ? { time, span: Math.min(kit ? GRID_STEP : (column?.length ?? dur), b.ticks - time), line: live?.string ?? null } : null}
+                  cursor={b === cursorBar ? { time, span: kit ? beatTicks : Math.min(column?.length ?? dur, b.ticks - time), line: live?.string ?? null } : null}
                   onPick={canEdit ? (to, string) => moveTo(b, to, string) : undefined}
                   start={startAt?.i === i ? startAt.time : null}
                   onStart={(time) => mark(i, time)}
@@ -455,17 +472,17 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           label={words.keypad}
           input={
             kit ? (
-              <DrumPads kit={kit} hits={cellHits} onHit={onHit} />
+              <BeatGrid kit={kit} cells={beat / GRID_STEP} count={Math.ceil(beatTicks / GRID_STEP)} hits={hits} onHit={onHit} />
             ) : (
               <TabFrets frets={live ? [0, 1, 2, 3, 4, 5].map((s) => column?.notes.find((n) => n.line === s)?.value ?? null) : null} onFret={onNote} />
             )
           }
-          inputPx={kit ? drumPadsPx(kit) : TAB_FRETS_PX}
+          inputPx={kit ? beatGridPx(kit) : TAB_FRETS_PX}
           open={keypad}
           setOpen={setKeypad}
           durations={kit ? undefined : { dur, onDur, onRest }}
           picked={!!live}
-          filled={kit ? !!cellHits?.length : !!column}
+          filled={kit ? !!hits?.size : !!column}
           onDel={onDel}
           onLeft={left}
           onRight={right}
@@ -504,14 +521,17 @@ type StaveProps = {
 /** Такт — стан на всю ширину, без слів: їх показує вигляд пісні згори (`SONG-173`). */
 function Stave({ bar, label, kit, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
   const { row, ticks, columns, parts, index } = bar;
+  const now = useIsBarNow(`${parts[0].ln}:${parts[0].at}`);
   const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), selected, selecting, onSelect };
   return (
     <BarFrame parts={parts} ticks={ticks}>
       {kit ? (
-        <DrumGrid {...props} kit={kit} cursor={cursor && cursor.time} onPick={onPick && ((time) => onPick(time, null))} start={start} onStart={onStart} />
+        <DrumGrid {...props} kit={kit} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} start={start} onStart={onStart} />
       ) : (
         <TabStaff {...props} dur={dur} cursor={cursor} onPick={onPick} />
       )}
+      {/* Той такт, чий акорд підсвічено в Аркуші (`SONG-205`). */}
+      {now && <div aria-hidden data-staff-now="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={NOW_BLEED} />}
     </BarFrame>
   );
 }

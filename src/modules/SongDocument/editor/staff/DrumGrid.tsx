@@ -14,7 +14,7 @@
  *
  * Удар не на початку клітинки (тріоль, записана до 2.16, чи смуга з іншим
  * кроком) показаний у клітинці, куди припадає. Решта — як у такті табів
- * (`TabStaff`): курсор-стовпчик (тут — завжди на одну клітинку), знаки повтору,
+ * (`TabStaff`): курсор-стовпчик (тут — завжди на чверть), знаки повтору,
  * довгий тап — виділити (далі, поки є виділені, — і звичайний), голка
  * програвання.
  *
@@ -27,7 +27,7 @@
  */
 import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
-import { snapTime, type StaffColumn } from "../../model";
+import type { StaffColumn } from "../../model";
 import type { Kit } from "./kits";
 import { RepeatSign } from "./parts";
 import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, NEEDLE_LEFT, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
@@ -48,10 +48,10 @@ type Props = {
   beat: number;
   /** Колонки такту, час — від початку такту. */
   columns: readonly StaffColumn[];
-  /** Курсор у цьому такті: початок клітинки від початку такту. */
-  cursor: number | null;
+  /** Курсор у цьому такті — чверть: початок від початку такту й скільки тягнеться. */
+  cursor: { time: number; span: number } | null;
   repeats?: { start: boolean; end: boolean };
-  /** Правка: тап — курсор на клітинку під пальцем (час її початку від початку такту). */
+  /** Правка: тап — курсор на чверть, у якій тік під пальцем. */
   onPick?: (time: number) => void;
   /** Червона лінія старту — тік такту; `null` — вона не тут. */
   start: number | null;
@@ -75,7 +75,7 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
     const r = e.currentTarget.getBoundingClientRect();
     const time = Math.max(0, ((e.clientX - r.left - GUT) / (r.width - GUT)) * ticks);
     if (!onPick || e.clientY < r.top + TOP) onStart(time);
-    else onPick(snapTime(time, GRID_STEP, ticks));
+    else onPick(time);
   };
 
   const grid = { left: x(0, ticks), width: w(ticks, ticks), top: TOP, height: gridH };
@@ -95,7 +95,7 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
           data-staff-cursor=""
           aria-hidden
           className="absolute rounded-[2px]"
-          style={{ left: x(cursor, ticks), width: w(GRID_STEP, ticks), top: 0, bottom: 2, background: CURSOR, scrollMarginTop: 110, scrollMarginBottom: 12 }}
+          style={{ left: x(cursor.time, ticks), width: w(cursor.span, ticks), top: 0, bottom: 2, background: CURSOR, scrollMarginTop: 110, scrollMarginBottom: 12 }}
         />
       )}
       {/* Шви між клітинками — папір: шов на початку кожної клітинки й над кожним рядком. */}

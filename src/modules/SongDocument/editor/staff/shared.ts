@@ -34,7 +34,10 @@ export const SELECTED = "rgba(59, 130, 246, 0.16)";
  * тінь на всю ширину, обрізана по висоті такту. Тінь не гортається вбік, на
  * відміну від широкого елемента.
  */
-export const SELECTED_BLEED = { background: SELECTED, boxShadow: `0 0 0 100vmax ${SELECTED}`, clipPath: "inset(0 -100vmax)" } as const;
+const bleed = (color: string) => ({ background: color, boxShadow: `0 0 0 100vmax ${color}`, clipPath: "inset(0 -100vmax)" }) as const;
+export const SELECTED_BLEED = bleed(SELECTED);
+/** Такт, чий акорд підсвічено в Аркуші (`SONG-205`), — тим самим кольором, що й акорд, лише блідіше. */
+export const NOW_BLEED = bleed("rgba(243, 180, 67, 0.28)");
 /**
  * Тривалість ноти табів — легкий фон на її струні в кожній клітинці, де вона
  * звучить (Герман 2026-12-18). Прозорий: крізь нього видно сітку й струну.
