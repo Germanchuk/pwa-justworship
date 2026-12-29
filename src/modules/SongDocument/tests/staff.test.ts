@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { change, makePair } from "./harness";
 import {
   addLane,
+  CAJON_ROWS,
   barRhythm,
   clearColumn,
   clearRange,
@@ -37,6 +38,7 @@ import {
   type StaffColumn,
 } from "../model";
 import { linePlan } from "../playback/timeline";
+import { CAJON_KIT } from "../editor/staff/kits";
 import { GRID_STEP, inShade, shadedParts, editedLane } from "../editor/staff/shared";
 
 const TS = "4/4";
@@ -487,6 +489,22 @@ describe("кахон сіткою кроків (редактор ударних)
       [96, [1]],
       [192, [0]],
     ]);
+  });
+
+  it("рядки набору — хет, робочий, два томи, бочка; записане раніше лишається своїм ударом, другий том — на новій лінії", () => {
+    // Лінії записані в піснях: переставити можна рядки набору, а не їх.
+    expect(CAJON_KIT.voices.map((v) => [v.name, CAJON_ROWS[v.line]])).toEqual([
+      ["Хет", "H"],
+      ["Робочий", "T"],
+      ["Том 1", "U"],
+      ["Том 2", "M"],
+      ["Бочка", "B"],
+    ]);
+    const { hit, net, cols } = withCajon();
+    hit(0, 3);
+    hit(96, 4);
+    expect(cols().map((c) => [c.time, c.notes.map((n) => n.line)])).toEqual([[0, [3]], [96, [4]]]);
+    expect(linePlan(net.B, 0, [])!.hits.map((h) => h.kind === "cajon" && h.hit)).toEqual(["M", "U"]);
   });
 
   it("копія такту кахона пам'ятає вид — вставляється в кахон", () => {

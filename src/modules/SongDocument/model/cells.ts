@@ -22,10 +22,11 @@
  * вид удару (усе з 1).
  *
  *   прямокутники  |Am------|F---G---|   назва відкриває, «-» тягне, «.» — порожньо
- *   кахон         B|o-------o-------|  кожен удар на своїй лінії: B — бас,
- *                 T|----o-------o---|  T — тон (снейр), H — хет, M — том;
- *                 H|--o---o---o---o-|  «o» — удар, «-» — нічого
+ *   кахон         B|o-------o-------|  кожен удар на своїй лінії: B — бочка,
+ *                 T|----o-------o---|  T — робочий, H — хет, M — нижчий том,
+ *                 H|--o---o---o---o-|  U — вищий том; «o» — удар, «-» — нічого
  *                 M|--------------o-|
+ *                 U|------------o---|
  *   таби          e|---12---|          шість струн e B G D A E; лад 0–24, x;
  *                                      порожній крок — один «-», крок із
  *                                      двозначним ладом — два символи на всіх струнах
@@ -43,10 +44,12 @@ import type { Line } from "./song";
 
 export const TAB_STRINGS = ["e", "B", "G", "D", "A", "E"] as const;
 /**
- * Лінії кахона згори донизу: бас, тон (снейр), закритий хет, том. Хет — на місці
- * госта `g` (до 2026-10-31): записане гостом звучить хетом.
+ * Лінії кахона, як вони записані: бочка, робочий, хет, нижчий том, вищий том.
+ * Номер лінії — у ключах клітинок пісень, тож нова лінія — лише в кінець;
+ * порядок показу — свій (`CAJON_KIT`). Хет — на місці госта `g` (до
+ * 2026-10-31): записане гостом звучить хетом.
  */
-export const CAJON_ROWS = ["B", "T", "H", "M"] as const;
+export const CAJON_ROWS = ["B", "T", "H", "M", "U"] as const;
 /** Лінія кахона (з 0) за літерою, будь-якого регістру; стара `g` — хет; -1 — не кахон. */
 export const cajonRow = (ch: string) => {
   const c = ch.toUpperCase();
@@ -538,7 +541,7 @@ export function parseCells(kind: CellKind, lines: string[], scale: Scale): Parse
 
 export const isTabLine = (line: string) => /^\s*[eBGDAE]\s*\|[-\dxX|hpbr/\\~ ]*$/.test(line) && line.includes("-");
 export const isCajonLine = (line: string) => /^\s*\|([BTg-]+\|)+\s*$/.test(line);
-/** Лінії кахона: B, T, H, M — по «o» (чи «x») і «-». */
+/** Лінії кахона (`CAJON_ROWS`) — по «o» (чи «x») і «-». */
 export const isCajonRows = (lines: string[]) =>
   lines.length === CAJON_ROWS.length && lines.every((line, i) => new RegExp(`^\\s*${CAJON_ROWS[i]}\\s*\\|([-oOxX]+\\|)+\\s*$`).test(line));
 export const isBlocksLine = (line: string) => !isCajonLine(line) && /^\s*\|([^\s|]+\|)+\s*$/.test(line) && /[A-H]/.test(line);
@@ -571,7 +574,7 @@ export function recognizeCells(lines: string[], i: number): { kind: CellKind; si
  *
  * Таби й кахон — навігація ручна: друк лишає курсор на місці (цифри поспіль
  * — один лад, «12»), «-» чи пробіл стирають крок; на інший крок — стрілками.
- * У кахоні «o» чи «x» — удар на лінії курсора, B / T / H / M (і стара g — хет)
+ * У кахоні «o» чи «x» — удар на лінії курсора, B / T / H / M / U (і стара g — хет)
  * — удар на своїй лінії в цьому кроці.
  */
 export function typeCell(

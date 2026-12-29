@@ -47,9 +47,9 @@ const tabLine = (name: string, ...frets: [number, string][]) => {
   return `${name}|${out}|`;
 };
 
-/** Кахон текстом: `bars` тактів; удари — кроки від початку рядка (з 0) на лініях B, T, H, M. */
-const cajon = (bars: number, hits: { B?: number[]; T?: number[]; H?: number[]; M?: number[] } = {}, steps = 16) =>
-  (["B", "T", "H", "M"] as const).map(
+/** Кахон текстом: `bars` тактів; удари — кроки від початку рядка (з 0) на лініях B, T, H, M, U. */
+const cajon = (bars: number, hits: { B?: number[]; T?: number[]; H?: number[]; M?: number[]; U?: number[] } = {}, steps = 16) =>
+  (["B", "T", "H", "M", "U"] as const).map(
     (row) =>
       `${row}|${Array.from({ length: bars }, (_, b) => Array.from({ length: steps }, (_, s) => (hits[row]?.includes(b * steps + s) ? "o" : "-")).join("")).join("|")}|`,
   );
@@ -162,14 +162,15 @@ describe("сітка", () => {
 });
 
 describe("кахон", () => {
-  it("кожен удар на своїй лінії; B / T / H / M (стара g — хет) — на свою лінію, o — на лінію курсора, «-» стирає; курсор стоїть", () => {
+  it("кожен удар на своїй лінії; B / T / H / M / U (стара g — хет) — на свою лінію, o — на лінію курсора, «-» стирає; курсор стоїть", () => {
     const { net, id, type } = withLane("cajon");
     expect(type("B", 0, { step: 0, string: 0 })).toEqual({ step: 0, string: 0 });
     type("Tg", 0, { step: 4, string: 0 }); // два удари разом; g — хет
     type("o", 0, { step: 8, string: 2 });
     type("o-", 0, { step: 12, string: 1 });
     type("m", 0, { step: 14, string: 0 });
-    expect(text(net.B, 0, id, "cajon")).toEqual(cajon(1, { B: [0], T: [4], H: [4, 8], M: [14] }));
+    type("u", 0, { step: 13, string: 0 });
+    expect(text(net.B, 0, id, "cajon")).toEqual(cajon(1, { B: [0], T: [4], H: [4, 8], M: [14], U: [13] }));
   });
 
   it("кахон однією лінією (до 2026-10-22) розкладається по лініях — і в пісні, і з буфера", () => {

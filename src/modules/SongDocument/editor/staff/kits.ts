@@ -6,26 +6,31 @@
  */
 import type { StaffKind } from "../../model";
 
-/** Удар набору: `line` — лінія доріжки (з 0), як записана в клітинці; `letter` — як у смузі; `name` — на паді. */
-export type Voice = { line: number; letter: string; name: string };
-/** Набір: вид доріжки й удари — рядки сітки згори донизу, як рядки доріжки в смузі. */
+/**
+ * Удар набору: `line` — лінія доріжки (з 0), як записана в клітинці; `short` —
+ * у полі сітки; `name` — на паді, `how` — там само дрібніше: як його бити.
+ */
+export type Voice = { line: number; short: string; name: string; how?: string };
+/** Набір: вид доріжки й удари — рядки сітки й пади згори донизу. */
 export type Kit = { kind: StaffKind; voices: readonly Voice[] };
 
-/** Кахон: лінії доріжки B T H M (`CAJON_ROWS`), у тому ж порядку, що в смузі. */
+/**
+ * Кахон (Герман 2026-12-29): порядок — як у барабанів, від хета до бочки, а
+ * лінії — як їх записано в піснях (`CAJON_ROWS`: B T H M U), тож він інший.
+ */
 export const CAJON_KIT: Kit = {
   kind: "cajon",
   voices: [
-    { line: 0, letter: "B", name: "Бас" },
-    { line: 1, letter: "T", name: "Тон" },
-    { line: 2, letter: "H", name: "Хет" },
-    { line: 3, letter: "M", name: "Том" },
+    { line: 2, short: "Х", name: "Хет", how: "пальцями по самому верху" },
+    { line: 1, short: "Р", name: "Робочий", how: "сильно, верх по центру" },
+    { line: 4, short: "Т1", name: "Том 1", how: "двома руками внизу, вищий" },
+    { line: 3, short: "Т2", name: "Том 2", how: "двома руками внизу, нижчий" },
+    { line: 0, short: "Б", name: "Бочка" },
   ],
 };
 
 /** Набір доріжки виду `kind`; таби — не ударні. */
 export const kitOf = (kind: StaffKind): Kit | null => (kind === "cajon" ? CAJON_KIT : null);
 
-/** Пади на клавіатурі (`DrumPads`): до чотирьох ударів — по два в ряд, більше — по три. */
-export const padsPerRow = (kit: Kit) => (kit.voices.length <= 4 ? 2 : 3);
-/** Висота падів — під неї й панель функцій (`SONG-143`): тривалостей в ударних немає, пади займають і їхнє місце. */
-export const drumPadsPx = (kit: Kit) => Math.ceil(kit.voices.length / padsPerRow(kit)) * 76;
+/** Висота падів (`DrumPads`), по 48 px на удар, — під неї й панель функцій (`SONG-143`). */
+export const drumPadsPx = (kit: Kit) => kit.voices.length * 48;

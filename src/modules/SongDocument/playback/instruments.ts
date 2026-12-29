@@ -7,7 +7,7 @@
  *  - таби — семпли електрогітари, трохи овердрайву й кімнати, по семплеру на
  *    струну: новий щипок тієї ж струни глушить попередній, як на гітарі; нота
  *    з тривалістю (редактор для Акіма) глушиться в її кінці; `x` — глухий клац;
- *  - кахон — семпли справжнього кахона: бас, тон (снейр), закритий хет, том; під
+ *  - кахон — семпли справжнього кахона: бочка, робочий, хет, два томи; під
  *    кожним — тихіший синтезований шар (щільніше);
  *  - акорди — рояль, двома руками, як піаніст (`voiceChord`);
  *  - піаніно — нота без тривалості клавішним синтом (згасає сама), з
@@ -20,6 +20,7 @@ import * as Tone from "tone";
 import { Chord, Midi, Note } from "@tonaljs/tonal";
 import { wakeAudio } from "#utils/wakeAudio";
 import type { CajonHit } from "./timeline";
+import { humanForce, otherTake } from "./variety";
 import { voiceChord, type ChordTones, type Hands } from "./voiceChord";
 
 /** Відкриті струни (MIDI) згори донизу, як рядки табів: e B G D A E. */
@@ -29,17 +30,21 @@ const OPEN = [64, 59, 55, 50, 45, 40];
 // Семпл на кожну малу терцію E2–C6, тож Sampler розтягує ≤ ±1.5 півтона; обрізані до 3 с.
 const GUITAR_URLS = import.meta.glob<string>("./guitar/*.mp3", { eager: true, query: "?url", import: "default" });
 // Кахон VCSL (Versilian Studios), CC0: бас, слеп (снейр), том — бас із серединою на 3 півтони
-// вище, закритий хет — тихий слеп, лише верхи й коротко; по два варіанти удару (B1, B2…).
+// вище (M), вищий том (U) — той самий ще на 4 півтони вище, закритий хет — тихий слеп, лише
+// верхи й коротко. По три варіанти удару (B1–B3): два — окремі записи, третій — з першого, трохи
+// нижчий і темніший.
 const CAJON_URLS = import.meta.glob<string>("./cajon/*.mp3", { eager: true, query: "?url", import: "default" });
 
 // Рояль Salamander Grand (Yamaha C5, Alexander Holm), CC-BY 3.0: семпл на малу терцію C2–F#5,
 // моно, 6 с — такт і в повільному темпі.
 const PIANO_URLS = import.meta.glob<string>("./piano/*.mp3", { eager: true, query: "?url", import: "default" });
 
-/** Удар кахона — нота семплера (як у GM-барабанах); другий варіант — на півтон вище. */
-const CAJON_NOTE: Record<CajonHit, number> = { B: 36, T: 38, H: 42, M: 45 };
+/** Варіантів кожного удару кахона. */
+const CAJON_TAKES = 3;
+/** Удар кахона — нота семплера; варіанти — на сусідніх нотах угору. */
+const CAJON_NOTE: Record<CajonHit, number> = { B: 36, T: 40, H: 44, M: 48, U: 52 };
 /** Сила удару: хет тихий, як його й грають, — пальцями між долями. */
-const CAJON_FORCE: Record<CajonHit, number> = { B: 1, T: 0.8, H: 0.4, M: 0.75 };
+const CAJON_FORCE: Record<CajonHit, number> = { B: 1, T: 0.8, H: 0.4, M: 0.75, U: 0.75 };
 
 type SampleSet = Record<number, AudioBuffer>;
 /** Семпли за MIDI-нотою: гітара й рояль — за висотою, кахон — `CAJON_NOTE` і варіант. Чого немає, те мовчить. */
@@ -191,9 +196,9 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
   const muteFilter = add(new Tone.Filter({ type: "bandpass", frequency: 1400, Q: 1.2 }).connect(out));
   const mute = add(new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.001, decay: 0.04, sustain: 0 }, volume: -10 }).connect(muteFilter));
 
-  // Кахон: удари одного виду чергують два варіанти — без «кулемета» на швидких хетах.
+  // Кахон: наступний удар того самого виду — інший варіант і ледь інша сила, як у живих рук.
   const cajon = samples.cajon && add(new Tone.Sampler({ urls: samples.cajon, volume: 1 }).connect(out));
-  const turn: Partial<Record<CajonHit, number>> = {};
+  const take: Partial<Record<CajonHit, number>> = {};
   // Під кожним семплом — синтезований шар, тихіший за нього (колишні звуки кахона): щільніше.
   // Висоти мембран підібрані так, щоб шар складався з семплом, а не гасив його (на 52 Гц бочка тихшала).
   const bass = add(new Tone.MembraneSynth({ pitchDecay: 0.04, octaves: 3, envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 }, volume: -6 }).connect(out));
@@ -202,15 +207,18 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
   const slapBody = add(new Tone.MembraneSynth({ pitchDecay: 0.01, octaves: 1.5, envelope: { attack: 0.001, decay: 0.08, sustain: 0, release: 0.05 }, volume: -11 }).connect(out));
   const hatFilter = add(new Tone.Filter({ type: "highpass", frequency: 3200 }).connect(out));
   const hat = add(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.035, sustain: 0 }, volume: -11 }).connect(hatFilter));
-  const tom = add(new Tone.MembraneSynth({ pitchDecay: 0.03, octaves: 2, envelope: { attack: 0.001, decay: 0.22, sustain: 0, release: 0.08 }, volume: -10 }).connect(out));
-  const layer: Record<CajonHit, (time: number) => void> = {
-    B: (time) => bass.triggerAttackRelease(75, 0.2, at(bass, time)),
-    T: (time) => {
-      slap.triggerAttackRelease(0.1, at(slap, time));
-      slapBody.triggerAttackRelease(190, 0.06, at(slapBody, time));
+  // Два томи — два синти: монофонічний обірвав би один, коли вони б'ють разом.
+  const membrane = () => add(new Tone.MembraneSynth({ pitchDecay: 0.03, octaves: 2, envelope: { attack: 0.001, decay: 0.22, sustain: 0, release: 0.08 }, volume: -10 }).connect(out));
+  const [tomLow, tomHigh] = [membrane(), membrane()];
+  const layer: Record<CajonHit, (time: number, force: number) => void> = {
+    B: (time, force) => bass.triggerAttackRelease(75, 0.2, at(bass, time), force),
+    T: (time, force) => {
+      slap.triggerAttackRelease(0.1, at(slap, time), force);
+      slapBody.triggerAttackRelease(190, 0.06, at(slapBody, time), force);
     },
-    H: (time) => hat.triggerAttackRelease(0.03, at(hat, time)),
-    M: (time) => tom.triggerAttackRelease(120, 0.15, at(tom, time)),
+    H: (time, force) => hat.triggerAttackRelease(0.03, at(hat, time), force),
+    M: (time, force) => tomLow.triggerAttackRelease(120, 0.15, at(tomLow, time), force),
+    U: (time, force) => tomHigh.triggerAttackRelease(151, 0.15, at(tomHigh, time), force),
   };
 
   // Рояль згасає за секунду-дві, і під голосом повільний такт лишався б без акорду — компресор підтягує хвіст.
@@ -251,10 +259,11 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
       }),
     cajon: (hit, time) =>
       safely(() => {
-        layer[hit](time);
+        const force = humanForce();
+        layer[hit](time, force);
         if (!cajon) return;
-        turn[hit] = (turn[hit] ?? 0) ^ 1;
-        cajon.triggerAttack(hz(CAJON_NOTE[hit] + turn[hit]), time, CAJON_FORCE[hit]);
+        const next = (take[hit] = otherTake(take[hit], CAJON_TAKES));
+        cajon.triggerAttack(hz(CAJON_NOTE[hit] + next), time, CAJON_FORCE[hit] * force);
       }),
     chord: (name, seconds, time) =>
       safely(() => {
