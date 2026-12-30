@@ -79,10 +79,16 @@ export const loadCajon = once(async (): Promise<Samples> => {
   return { cajon, ...piano };
 });
 
+/** Гітара й рояль — усе, що треба редактору табів. */
+export const loadTab = once(async (): Promise<Samples> => {
+  const [guitar, piano] = await Promise.all([loadSet(GUITAR_URLS, pitchOf), loadPiano()]);
+  return { guitar, ...piano };
+});
+
 /** Семпли всіх доріжок; перший ▶ чекає на них. */
 export const loadSamples = once(async (): Promise<Samples> => {
-  const [guitar, rest] = await Promise.all([loadSet(GUITAR_URLS, pitchOf), loadCajon()]);
-  return { guitar, ...rest };
+  const [tab, cajon] = await Promise.all([loadTab(), loadCajon()]);
+  return { ...tab, ...cajon };
 });
 
 /** Тиша перед щипком (затримка кодека mp3) запізнила б його проти долі. */
@@ -166,7 +172,7 @@ export async function soundChord(name: string) {
   hush = window.setTimeout(release, 1600);
 }
 
-/** `samples` — з `loadSamples`, `loadCajon` чи `loadPiano`; чого в них немає, те мовчить. `clickDb` — гучність кліку. */
+/** `samples` — з `loadSamples`, `loadTab`, `loadCajon` чи `loadPiano`; чого в них немає, те мовчить. `clickDb` — гучність кліку. */
 export function createKit(samples: Samples, clickDb = -2): Kit {
   const out = new Tone.Volume(-10).toDestination(); // удари кахона й акорд разом не перевантажують вихід
   const nodes: { dispose: () => unknown }[] = [out];

@@ -27,6 +27,12 @@ export const INK = "#292524";
 export const CURSOR = "#f3b443";
 /** Вибрана нота (струна табів) у курсорі — темніша. */
 export const PICK = "#de8f14";
+/** Тло клавіатури й рядка програвача (`Keypad`). */
+export const PAD_BG = "#e4e6f3";
+/** Кнопка ряду дій клавіатури. */
+export const ACTION = "flex h-10 flex-1 touch-manipulation items-center justify-center rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35";
+/** Кнопка рядка програвача. */
+export const PLAY_BUTTON = "inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-lg text-stone-700 active:bg-black/10 disabled:opacity-35";
 /** Виділений такт — блакитний. */
 export const SELECTED = "rgba(59, 130, 246, 0.16)";
 /**

@@ -39,7 +39,7 @@
     - [line](entities/band/song/line/requirements.md) — рядок
       - [editing](entities/band/song/line/features/editing/requirements.md) — Enter, склеювання, видалення
       - [dynamics](entities/band/song/line/features/dynamics/requirements.md) — динаміка
-    - [lane](entities/band/song/lane/requirements.md) — доріжка, клітинкові доріжки
+    - [lane](entities/band/song/lane/requirements.md) — доріжка, клітинкові доріжки, спільний низ редакторів доріжок (`SONG-206`)
       - [chord-bars](entities/band/song/lane/features/chord-bars/requirements.md) — такти в рядку акордів
     - [mark](entities/band/song/mark/requirements.md) — позначка
       - [view-as](entities/band/song/mark/features/view-as/requirements.md) — показ від іншого користувача

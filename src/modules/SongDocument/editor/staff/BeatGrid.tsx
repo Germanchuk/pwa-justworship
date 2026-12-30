@@ -8,7 +8,7 @@
  *   Том 1    ▯ ▯ ▯ ▯  ▯ ▯ ▮ ▯
  *   …
  */
-import { beatGridPx, type Kit } from "./kits";
+import type { Kit } from "./kits";
 import { INK } from "./shared";
 
 /** Клітинок у вісімці. */
@@ -26,7 +26,7 @@ type Props = {
 
 export function BeatGrid({ kit, cells, count, hits, onHit }: Props) {
   return (
-    <div className="flex flex-col gap-1 py-1 pr-1.5 pl-2" style={{ height: beatGridPx(kit) }} role="group" aria-label="Чверть">
+    <div className="mx-auto flex h-full max-w-xl flex-col gap-1 py-1 pr-1.5 pl-2" role="group" aria-label="Чверть">
       {kit.voices.map((v) => (
         <div key={v.line} className="flex min-h-0 flex-1 gap-0.5" role="group" aria-label={v.name} title={v.how}>
           <span className="flex w-17 shrink-0 items-center text-[15px] font-semibold leading-none text-stone-800">{v.name}</span>

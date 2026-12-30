@@ -8,17 +8,17 @@
  * виділення, програвання. Стоїть, як горизонтальний, поверх звичайних барів.
  *
  *   [←] [Назва ⌄]                [⋯] [📖|✏️]  ← шапка екрана, одна на всі вигляди (`SONG-151`)
- *   ┌ Аркуш / Смуга ─────────────[📄|≡]┐ [↻]   ← сама пісня над тактами (`SONG-173`): у читанні —
- *   │ | Am | F |                       │ [▶]     пів екрана, у правці — рядок і картка над ним;
- *   │ Ти святий, Господь               │         ↻ ▶ — у стовпчику плиток екрана (`StaffPlay`)
+ *   ┌ Аркуш / Смуга ─────────────[📄|≡]┐       ← сама пісня над тактами (`SONG-173`): у читанні —
+ *   │ | Am | F |                       │         пів екрана, у правці — рядок і картка над ним
+ *   │ Ти святий, Господь               │
  *   └──────────────────────────────────┘
  *   1 e ┤──10──8───────── │                  ← такти пісні підряд, такт — стан на
  *   2 e ┤──────────────── │                    всю ширину (`SONG-137`); меж рядків не видно,
  *   3 e ┤──────────────── │                    такт крізь кінець рядка — один стан (`SONG-174`)
  *   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━       ← межа частин
  *   4 e ┤──────────────── │
- *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи чверть;
- *                                                ↻ ▶ кахона — в її нижньому ряду
+ *   [клавіатура]                               ← лише в правці (`StaffKeypad`): лади чи чверть
+ *   [⌄              ↻ ⏱ ♩ ▶]                   ← рядок програвача (`PlayRow`), у читанні теж
  *
  * Довгий тап по такту виділяє його чи знімає (`SONG-147`), а поки є виділені,
  * — і звичайний тап (курсор тоді стоїть): виділені такти копіюються й
@@ -31,6 +31,7 @@
  */
 import { Fragment, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
 import {
@@ -52,7 +53,6 @@ import {
   sliceClip,
   Song,
   songBars,
-  songLanes,
   staffBarTicks,
   staffBeatTicks,
   staffColumns,
@@ -80,22 +80,22 @@ import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { usePane, usePaneScroller } from "../../views/pane";
 import { momentNow, useIsBarNow } from "../../views/moment";
 import { leadPane } from "../../views/place";
-import { CompanionPane, PaneTiles } from "../../views/SongScreen";
-import { loadCajon } from "../../playback/instruments";
+import { CompanionPane } from "../../views/SongScreen";
+import { loadCajon, loadTab } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
-import { cajonPlan } from "../../playback/timeline";
-import { click, countIn } from "../playback/flags";
+import { staffPlan } from "../../playback/timeline";
 import { chooseSongEditor } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
 import { DrumGrid } from "./DrumGrid";
 import { BeatGrid } from "./BeatGrid";
-import { beatGridPx, kitOf, type Kit } from "./kits";
+import { kitOf, type Kit } from "./kits";
 import { barAtTick, barsPlan, nearBeat, spotOf, topBar } from "./bars";
+import { PlayRow } from "./Keypad";
 import { BarFrame } from "./parts";
 import { barsWord, GRID_STEP, NOW_BLEED, PAPER, SELECTED_BLEED } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay } from "./StaffPlay";
-import { TAB_FRETS_PX, TabFrets } from "./TabFrets";
+import { TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
 import { useMoment } from "./useMoment";
 
@@ -155,7 +155,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [dur, setDur] = useState(DEFAULT_DUR);
   const [keypad, setKeypad] = useState(true);
-  /** Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні; лише в ударних. */
+  /** Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні. */
   const [start, setStart] = useState<number | null>(null);
   const [clip, setClip] = useState(copiedBars);
   /** Виділені такти (`SONG-147`): маркер рядка й початок такту в ньому. */
@@ -343,18 +343,18 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     onRepeat: (side: "start" | "end") => cursorBar && writeAll((slotOf) => toggleRepeat(slotOf(cursorBar.row.at.line), cursorBar.index, side)),
   };
 
-  const startAt = kit && start !== null ? barAtTick(bars, start) : null;
+  const startAt = start !== null ? barAtTick(bars, start) : null;
   /** Лінію — на найближчу долю; вона вже там — прибрати. */
   const mark = (i: number, time: number) => {
     const to = nearBeat(bars, i, time, beat);
     setStart(to === start ? null : to);
   };
-  // Ударні грають від лінії, а без неї — такт курсора з початку, як у вокалі; таби — від самого курсора.
-  const plan = barsPlan(bars, { at: startAt?.i ?? at, time: startAt?.time ?? (kit ? 0 : time), selected, first: () => topBar(scroller.current) });
-  const hidden = () => songLanes(song.doc).filter((l) => l.id !== laneRef.current).map((l) => l.id);
+  // Від лінії, а без неї — такт курсора з початку, як у вокалі.
+  const plan = barsPlan(bars, { at: startAt?.i ?? at, time: startAt?.time ?? 0, selected, first: () => topBar(scroller.current) });
 
-  // Семпли кахона й роялю — наперед: перший ▶ на них не чекає. Не вийшло — спробує сам ▶.
-  useEffect(() => void (kit && loadCajon().catch(() => {})), [kit]);
+  // Семпли інструмента й роялю — наперед: перший ▶ на них не чекає. Не вийшло — спробує сам ▶.
+  const samples = kit ? loadCajon : loadTab;
+  useEffect(() => void samples().catch(() => {}), [samples]);
 
   useMoment(song, scroller, live && { ln: lines.findIndex((l) => l.line === live.line), tick: live.pos }, canEdit);
 
@@ -387,10 +387,10 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
       plan={plan}
       what={words.what}
       selectionKey={selected.map(barNo).join(",")}
-      hidden={hidden}
+      // Доріжка й тихі акорди під нею (`PLAY-74`).
+      sound={(ln) => staffPlan(song, laneRef.current!, ln)}
+      samples={samples}
       scroller={scroller}
-      // Функції програвача вокалу (`PLAY-74`): акорди тихо під ударами, відлік і метроном за бажанням.
-      {...(kit && { sound: (ln: number) => cajonPlan(song, lane.id, ln), samples: loadCajon, countIn, click, aside: canEdit })}
     />
   );
 
@@ -406,9 +406,12 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     <div className="flex min-h-0 flex-1 flex-col" style={{ background: PAPER }}>
       {/* Над тактами — сама пісня: Аркуш чи Смуга, пів екрана в читанні, рядок у правці (`SONG-173`).
           Лише коли вигляд один: поряд з іншими слова й акорди показують вони. */}
-      {(!pane || pane.count === 1) && !pane?.companion && <CompanionPane song={song} size={canEdit ? "row" : "half"} />}
-      {/* ↻ ▶ — у стовпчику плиток екрана (`SONG-150`, `SONG-171`), порталом; у правці кахона — на клавіатурі. */}
-      {play && !(kit && canEdit) && <PaneTiles>{play}</PaneTiles>}
+      {(!pane || pane.count === 1) && !pane?.companion && (
+        // Телефон лежачи: разом з клавіатурою пісня не влазить — лишаються такти.
+        <div className={cn("contents", canEdit && keypad && "[@media(max-height:480px)]:hidden")}>
+          <CompanionPane song={song} size={canEdit ? "row" : "half"} />
+        </div>
+      )}
       <AutoscrollPane song={song} where="staff" scroller={scroller} />
       <div
         ref={(el) => {
@@ -420,7 +423,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         <div className="mx-auto w-full max-w-xl pb-8">
-          {hint && <p className="my-2 mr-14 ml-3 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
+          {hint && <p className={cn("my-2 ml-3 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600", canEdit ? "mr-3" : "mr-14")}>{hint}</p>}
           <div className="pl-1 pr-2 pt-1">
             {bars.map((b, i) => (
               <Fragment key={`${b.row.at.first}:${b.row.at.at}:${b.from}`}>
@@ -456,7 +459,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
       </div>
       {/* Є виділені такти — рядок над клавіатурою (у читанні — внизу): скільки й «зняти». */}
       {selected.length > 0 && (
-        <div data-staff-selection="" className="shrink-0 border-t border-stone-300" style={{ background: PAPER, paddingBottom: canEdit ? undefined : "env(safe-area-inset-bottom)" }}>
+        <div data-staff-selection="" className="shrink-0 border-t border-stone-300" style={{ background: PAPER, paddingBottom: canEdit || play ? undefined : "env(safe-area-inset-bottom)" }}>
           <div className="mx-auto flex w-full max-w-xl items-center gap-2 py-0.5 pl-3 pr-1 text-sm text-stone-700">
             <span aria-hidden className="size-3 rounded-sm bg-blue-500/40" />
             <span className="flex-1">Виділено: {barsWord(selected.length)}</span>
@@ -467,7 +470,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           </div>
         </div>
       )}
-      {canEdit && (
+      {canEdit && keypad && (
         <StaffKeypad
           label={words.keypad}
           input={
@@ -477,9 +480,6 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
               <TabFrets frets={live ? [0, 1, 2, 3, 4, 5].map((s) => column?.notes.find((n) => n.line === s)?.value ?? null) : null} onFret={onNote} />
             )
           }
-          inputPx={kit ? beatGridPx(kit) : TAB_FRETS_PX}
-          open={keypad}
-          setOpen={setKeypad}
           durations={kit ? undefined : { dur, onDur, onRest }}
           picked={!!live}
           filled={kit ? !!hits?.size : !!column}
@@ -488,8 +488,13 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           onRight={right}
           onUndo={() => undo(song)}
           tools={tools}
-          play={kit && play}
         />
+      )}
+      {/* Режим змінився — програвач починає наново, з тишею. */}
+      {(canEdit || play) && (
+        <PlayRow key={String(canEdit)} keypad={canEdit ? { open: keypad, setOpen: setKeypad } : undefined}>
+          {play}
+        </PlayRow>
       )}
     </div>
   );
@@ -508,7 +513,7 @@ type StaveProps = {
   cursor: { time: number; span: number; line: number | null } | null;
   /** Тап по такту: курсор сюди; `string` — струна табів під пальцем (ударні — `null`). Немає — читання. */
   onPick: ((time: number, string: number | null) => void) | undefined;
-  /** Лінія старту в цьому такті й дотик, що її ставить, — лише в ударних. */
+  /** Лінія старту в цьому такті й дотик, що її ставить. */
   start: number | null;
   onStart: (time: number) => void;
   selected: boolean;
@@ -522,11 +527,11 @@ type StaveProps = {
 function Stave({ bar, label, kit, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
   const { row, ticks, columns, parts, index } = bar;
   const now = useIsBarNow(`${parts[0].ln}:${parts[0].at}`);
-  const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), selected, selecting, onSelect };
+  const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), start, onStart, selected, selecting, onSelect };
   return (
     <BarFrame parts={parts} ticks={ticks}>
       {kit ? (
-        <DrumGrid {...props} kit={kit} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} start={start} onStart={onStart} />
+        <DrumGrid {...props} kit={kit} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} />
       ) : (
         <TabStaff {...props} dur={dur} cursor={cursor} onPick={onPick} />
       )}

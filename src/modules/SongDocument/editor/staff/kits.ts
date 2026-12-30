@@ -31,6 +31,3 @@ export const CAJON_KIT: Kit = {
 
 /** Набір доріжки виду `kind`; таби — не ударні. */
 export const kitOf = (kind: StaffKind): Kit | null => (kind === "cajon" ? CAJON_KIT : null);
-
-/** Висота сітки чверті (`BeatGrid`), по 48 px на удар, — під неї й панель функцій (`SONG-143`). */
-export const beatGridPx = (kit: Kit) => kit.voices.length * 48;

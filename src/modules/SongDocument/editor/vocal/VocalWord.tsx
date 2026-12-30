@@ -20,11 +20,11 @@ type Props = {
 };
 
 export function VocalWord({ word, picked, onToggle }: Props) {
-  if (!word) return <p className="flex h-12 items-center justify-center px-3 text-xs text-stone-500">Виберіть слово — тут його ділять на склади.</p>;
+  if (!word) return <p className="flex h-10 items-center justify-center px-3 text-xs text-stone-500">Виберіть слово — тут його ділять на склади.</p>;
   const { cells, syllables } = word;
   const text = (from: number, to: number) => cells.flatMap((c) => (c.at >= from && c.at < to ? c.text : [])).join("");
   return (
-    <div className="mx-auto flex h-12 max-w-xl items-center justify-center px-3" role="group" aria-label="Склади слова">
+    <div className="mx-auto flex h-10 max-w-xl items-center justify-center px-3" role="group" aria-label="Склади слова">
       {cells.map((c, i) => {
         const at = syllables.findIndex((s) => c.at >= s.from && c.at < s.to);
         const [before, own] = [syllables[at - 1], syllables[at]];
@@ -33,7 +33,7 @@ export function VocalWord({ word, picked, onToggle }: Props) {
         return (
           <span
             key={c.at}
-            className={cn("relative flex h-9 max-w-8 min-w-0 flex-1 items-center justify-center text-xl select-none", c.at === own.from && "rounded-l-md", last && "rounded-r-md")}
+            className={cn("relative flex h-8 max-w-8 min-w-0 flex-1 items-center justify-center text-xl select-none", c.at === own.from && "rounded-l-md", last && "rounded-r-md")}
             style={{ background: own.key === picked ? CURSOR : "rgb(255 255 255 / 0.7)" }}
           >
             {c.text}
@@ -43,9 +43,9 @@ export function VocalWord({ word, picked, onToggle }: Props) {
                 aria-pressed={border}
                 aria-label={border ? `Об'єднати: ${text(before.from, before.to)} + ${text(own.from, own.to)}` : `Поділити: ${text(own.from, c.at)} | ${text(c.at, own.to)}`}
                 onClick={() => onToggle(c.at)}
-                className="absolute -inset-y-1.5 right-1/2 z-[1] flex w-full touch-manipulation items-center justify-center rounded active:bg-black/10"
+                className="absolute -inset-y-1 right-1/2 z-[1] flex w-full touch-manipulation items-center justify-center rounded active:bg-black/10"
               >
-                <span className={cn("rounded-full", border ? "h-9 w-[3px] bg-[#1e3a8a]" : "size-1 bg-stone-400")} />
+                <span className={cn("rounded-full", border ? "h-8 w-[3px] bg-[#1e3a8a]" : "size-1 bg-stone-400")} />
               </button>
             )}
           </span>

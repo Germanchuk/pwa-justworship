@@ -9,15 +9,16 @@
  *   │1            │2            │3                   вбік; зліва — піаніно (`VocalRoll`)
  *   │Am    F      │C            │
  *   │▐Ти▌ ▐свя▌▐тий▔▔▔▌         │
- *   [клавіатура: слово, крок, піаніно, ↻ ⏱ ♩ ▶]   ← лише в правці (`VocalKeypad`)
+ *   [клавіатура: слово, крок, піаніно]            ← лише в правці (`VocalKeypad`)
+ *   [⌄  ●                    ↻ ⏱ ♩ ▶]             ← рядок програвача (`PlayRow`), у читанні теж; ● — у правці
  *
  * Склад, якому ноти ще не вибрали, стоїть на рядку тоніки й нею звучить: ритм
  * можна поставити ще до мелодії (`SONG-201`).
  *
- * У читанні — як у табів: зверху сама пісня, ↻ ⏱ ♩ ▶ — плитками екрана. ▶ грає
+ * У читанні — як у табів: зверху сама пісня. ▶ грає
  * партію голосно, акорди під нею тихо (`vocalPlan`), від червоної лінії
  * (`PLAY-72`), а без неї — з початку такту курсора; ⏱ — чи відлічувати перед тим
- * такт, метроном — чи клацати, поки грає. ● на клавіатурі — запис ритму: наступний
+ * такт, метроном — чи клацати, поки грає. ● — запис ритму: наступний
  * склад стає під голку з кожним тапом чи Enter (`SONG-203`, `useTake`).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -62,9 +63,10 @@ import { lanePlayer } from "../../playback/player";
 import { soundName, takePlan, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
 import { leadPane } from "../../views/place";
-import { CompanionPane, PaneTiles } from "../../views/SongScreen";
+import { CompanionPane } from "../../views/SongScreen";
 import { click, countIn } from "../playback/flags";
 import { barAtTick, barsPlan, nearBeat, spotOf } from "../staff/bars";
+import { PlayRow } from "../staff/Keypad";
 import { PAPER } from "../staff/shared";
 import { StaffPlay } from "../staff/StaffPlay";
 import { historyKey } from "../useUndoKeys";
@@ -296,9 +298,6 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       samples={loadPiano}
       what="вокал"
       selectionKey=""
-      hidden={NOTHING_HIDDEN}
-      countIn={countIn}
-      click={click}
       scroller={scroller}
       roll
       recording={!!taps}
@@ -319,11 +318,11 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={{ background: PAPER }}>
-      {/* У читанні — як над табами: сама пісня й плитки екрана. У правці слова й акорди вже в тактах, а місця треба більше. */}
+      {/* У читанні — як над табами: сама пісня. У правці слова й акорди вже в тактах, а місця треба більше. */}
       {!canEdit && (!pane || pane.count === 1) && !pane?.companion && <CompanionPane song={song} size="half" />}
-      {!canEdit && play && <PaneTiles>{play}</PaneTiles>}
       <AutoscrollPane song={song} where="roll" scroller={scroller} />
-      {hint && <p className="mx-2 my-2 shrink-0 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600">{hint}</p>}
+      {/* Телефон лежачи: разом з клавіатурою підказка не лишила б місця тактам. */}
+      {hint && <p className={cn("mx-2 my-2 shrink-0 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600", bars.length > 0 && canEdit && keypad && "[@media(max-height:480px)]:hidden")}>{hint}</p>}
       <div
         ref={(el) => {
           scroller.current = el;
@@ -367,13 +366,10 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           </VocalRoll>
         )}
       </div>
-      {canEdit && lane && (
+      {canEdit && lane && keypad && (
         <VocalKeypad
-          open={keypad}
-          setOpen={setKeypad}
           picked={!!step && !taps}
           take={taps && { next: step?.text ?? null, tapped: taps.length > 0, onTap: tap }}
-          onRecord={flat.length ? record : null}
           midi={step?.midi ?? null}
           near={step?.midi ?? flat[at - 1]?.midi ?? tonic}
           chord={(chord && chordPitches(soundName(chord.name))?.pcs) ?? []}
@@ -393,8 +389,17 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           onRight={() => go(1)}
           onUndo={() => (taps ? untap() : undo(song))}
           word={<VocalWord word={step && wordOfSyllable(song, step.ln, syllableOf(step.key))} picked={step ? syllableOf(step.key) : null} onToggle={toggle} />}
-          play={play}
         />
+      )}
+      {/* Режим змінився — програвач починає наново, а запис закінчується. */}
+      {play && (
+        <PlayRow
+          key={String(canEdit)}
+          keypad={canEdit ? { open: keypad, setOpen: setKeypad } : undefined}
+          record={canEdit ? { on: !!taps, onToggle: flat.length ? record : null } : undefined}
+        >
+          {play}
+        </PlayRow>
       )}
     </div>
   );

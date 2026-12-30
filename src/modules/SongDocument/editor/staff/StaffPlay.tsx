@@ -1,16 +1,15 @@
 /**
- * Програвання доріжки в редакторах на нотному стані (`SONG-150`) — плитки під шапкою справа, стовпчиком:
+ * Програвання доріжки в її редакторі (`SONG-150`, `PLAY-74`) — кнопки рядка
+ * програвача (`PlayRow`), однакові в табів, кахона й вокалу, у читанні й у правці:
  *
- *   не грає:  [↻] [⏱] [♩] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`, вокал і кахон)
+ *   не грає:  [↻] [⏱] [♩] [▶]            ⏱ — такт відліку перед ▶: так чи ні (`PLAY-69`)
  *   грає:     [⌖] [↻] [70 %] [♩] [■]     ⌖ — «до такту, що грає», коли стеження вимкнулось
- *                                        ♩ — метроном, поки грає (`PLAY-71`, вокал і кахон)
+ *                                        ♩ — метроном, поки грає (`PLAY-71`)
  *
- * У правці вокалу й кахона плитки — в нижньому ряду клавіатури, під великим пальцем.
- *
- * Звучить лише доріжка, що на екрані, — у вокалу й кахона під нею тихо акорди (`sound`), —
- * тактами: послідовністю програвача (`Sequence`). ▶ — від курсора (у читанні — від такту під зоною «де ми») до
- * кінця пісні; з ↻ — по колу виділені такти, без виділення — такт старту. ↻ на
- * ходу й нове виділення діють з кінця такту, що звучить. Це окреме від
+ * Звучить лише доріжка, що на екрані, і під нею тихо акорди (`sound`), —
+ * тактами: послідовністю програвача (`Sequence`). ▶ — від червоної лінії (`PLAY-72`), без неї — від такту курсора
+ * (у читанні — від основного такту вигляду) до кінця пісні; з ↻ — по колу виділені такти, без виділення — такт
+ * старту. ↻ на ходу й нове виділення діють з кінця такту, що звучить. Це окреме від
  * спільного скролу гурту: лише на цьому пристрої.
  *
  * Такт, що грає, підсвічений, по ньому йде голка; пісня гортається за ним, доки
@@ -26,12 +25,12 @@ import { readTempo, Song } from "../../model";
 import { lanePlayer } from "../../playback/player";
 import type { Samples } from "../../playback/instruments";
 import type { LinePlan, Span } from "../../playback/timeline";
-import { PaneTiles } from "../../views/SongScreen";
 import { TempoMenu } from "../playback/Transport";
-import { STRIP_BUTTON } from "../header/SongTopBar";
 import { hideNeedle, rollX, showNeedle, staffSpot } from "../../autoscroll/axes";
+import { click, countIn } from "../playback/flags";
 import { followNeedle, frameClock } from "../playback/follow";
 import { KEYS_PX } from "../vocal/roll";
+import { PLAY_BUTTON } from "./shared";
 
 /** Такт, що грає, — накладка з множенням: тонує й підкладки ладів. Такт моменту (`NOW_BLEED`) підсвічено й без неї. */
 const PLAYING_CSS =
@@ -55,27 +54,22 @@ type Props = {
   what: string;
   /** Змінилось виділення — коло на ходу переїжджає на нове. */
   selectionKey: string;
-  /** Доріжки, що не звучать: усі, крім тієї, що на екрані. */
-  hidden: () => readonly string[];
-  /** Що звучить у рядку, коли це не сама доріжка, — вона й акорди (`vocalPlan`, `cajonPlan`). */
-  sound?: (line: number) => LinePlan | null;
+  /** Що звучить у рядку: доріжка й акорди (`vocalPlan`, `staffPlan`). */
+  sound: (line: number) => LinePlan | null;
   /** Семпли, яких вистачить для `sound`. */
-  samples?: () => Promise<Samples>;
-  /** Вмикач відліку (⏱); без нього відлік є завжди. */
-  countIn?: DeviceFlag;
-  /** Вмикач метронома; без нього метронома немає. */
-  click?: DeviceFlag;
+  samples: () => Promise<Samples>;
   /** Коробка вигляду табів: такти шукаю лише в ній (зміна `song-views`). */
   scroller: RefObject<HTMLElement | null>;
   /** Такти стоять у ряд і гортаються вбік (вокал). */
   roll?: boolean;
   /** Пишуть ритм (`SONG-203`): він іде вперед, тож кола немає. */
   recording?: boolean;
-  /** Плитки стоять у ряду клавіатури, де місця обмаль: «⌖» — окремо, у стовпчику плиток екрана. */
-  aside?: boolean;
 };
 
-export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, samples, countIn, click, scroller: box, roll, recording, aside }: Props) {
+/** Що сховати, коли `sound` і так дає лише своє, — нічого. */
+const NOTHING_HIDDEN = () => [];
+
+export function StaffPlay({ song, me, plan, what, selectionKey, sound, samples, scroller: box, roll, recording }: Props) {
   const state = useSyncExternalStore(lanePlayer.listen, lanePlayer.getState);
   const [loop, setLoop] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -89,7 +83,7 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, s
     const spans = loop ? plan.loop(null) : plan.toEnd();
     if (!spans.length) return;
     lanePlayer
-      .start({ song, from: spans[0], hidden, percent, sequence: { spans, cycle: loop }, plan: sound, samples, countIn: countIn?.read(), click: click?.read })
+      .start({ song, from: spans[0], hidden: NOTHING_HIDDEN, percent, sequence: { spans, cycle: loop }, plan: sound, samples, countIn: countIn.read(), click: click.read })
       .catch((error) => console.error("lane playback", error));
   };
 
@@ -166,19 +160,17 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, s
     if (bar) toBar(bar);
   }, [follow, roll]);
 
-  const back = playing && !follow && (
-    <button type="button" className={STRIP_BUTTON} onClick={() => setFollow(true)} aria-label="До такту, що грає" title="До такту, що грає">
-      <Crosshair className="size-5" />
-    </button>
-  );
-
   return (
     <>
       {playing && !roll && <style>{PLAYING_CSS}</style>}
-      {aside ? <PaneTiles>{back}</PaneTiles> : back}
+      {playing && !follow && (
+        <button type="button" className={PLAY_BUTTON} onClick={() => setFollow(true)} aria-label="До такту, що грає" title="До такту, що грає">
+          <Crosshair className="size-5" />
+        </button>
+      )}
       <button
         type="button"
-        className={cn(STRIP_BUTTON, "disabled:opacity-35", loop && "bg-primary text-primary-foreground")}
+        className={cn(PLAY_BUTTON, loop && "bg-primary text-primary-foreground")}
         onClick={toggleLoop}
         disabled={recording}
         aria-pressed={loop}
@@ -189,14 +181,14 @@ export function StaffPlay({ song, me, plan, what, selectionKey, hidden, sound, s
       </button>
       {/* Те саме місце: до старту — відлік, на ходу — темп, тож сусідні кнопки не зсуваються. */}
       {playing ? (
-        <TempoMenu song={song} me={me} className={STRIP_BUTTON} side="left" />
+        <TempoMenu song={song} me={me} className={PLAY_BUTTON} side="top" />
       ) : (
-        countIn && <FlagButton flag={countIn} icon={Timer} label="Відлік перед програванням" on="Перед програванням — такт відліку" off="Грає одразу, без відліку" />
+        <FlagButton flag={countIn} icon={Timer} label="Відлік перед програванням" on="Перед програванням — такт відліку" off="Грає одразу, без відліку" />
       )}
-      {click && <FlagButton flag={click} icon={Metronome} label="Метроном" on="Метроном клацає, поки грає" off="Грає без метронома" />}
+      <FlagButton flag={click} icon={Metronome} label="Метроном" on="Метроном клацає, поки грає" off="Грає без метронома" />
       <button
         type="button"
-        className={cn(STRIP_BUTTON, playing && "bg-primary text-primary-foreground")}
+        className={cn(PLAY_BUTTON, "w-14 border border-stone-400/60", playing ? "bg-primary text-primary-foreground" : "bg-white/80")}
         onClick={() => (playing ? lanePlayer.stop() : play())}
         aria-label={playing ? "Зупинити" : `Грати ${what}`}
         title={playing ? "Зупинити" : `Грати ${what}`}
@@ -213,7 +205,7 @@ function FlagButton({ flag, icon: Icon, label, on: whenOn, off: whenOff }: { fla
   return (
     <button
       type="button"
-      className={cn(STRIP_BUTTON, on ? "border-primary text-primary" : "text-stone-400")}
+      className={cn(PLAY_BUTTON, "border", on ? "border-primary text-primary" : "border-transparent text-stone-400")}
       onClick={() => flag.write(!on)}
       aria-pressed={on}
       aria-label={label}

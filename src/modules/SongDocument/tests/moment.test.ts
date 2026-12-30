@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { addLane, chordOver, layout, linesOf, type LineInit, type Song } from "../model";
-import { cajonPlan } from "../playback/timeline";
+import { staffPlan } from "../playback/timeline";
 import { change, makePair } from "./harness";
 
 /** Те, що підсвітить Аркуш: рядок — акорд — слова. */
@@ -59,8 +59,21 @@ it("кахон звучить з акордами й долями; інші до
     cells(own).set("1.193/1", "o");
     cells(other).set("1.1/2", "o");
   });
-  const plan = cajonPlan(s, own, 0)!;
+  const plan = staffPlan(s, own, 0)!;
   expect(plan.hits.map((h) => [h.tick, h.kind === "chord" ? h.name : h.kind === "cajon" && h.hit])).toEqual([[0, "C"], [192, "B"]]);
   expect(plan.beats).toEqual([0, 96, 192, 288]);
-  expect(cajonPlan(s, own, 1)).toBeNull();
+  expect(staffPlan(s, own, 1)).toBeNull();
+});
+
+it("таби звучать з акордами й долями, як кахон (SONG-150)", () => {
+  const { A: s } = makePair([{ chords: "| C . |", words: "Ти" }]);
+  let own = "";
+  change(s, () => {
+    own = addLane(s, "tab", linesOf(s));
+    addLane(s, "cajon", linesOf(s));
+    ((linesOf(s)[0].get(own) as Y.Map<unknown>).get("cells") as Y.Map<string>).set("1.193/2", "5");
+  });
+  const plan = staffPlan(s, own, 0)!;
+  expect(plan.hits.map((h) => [h.tick, h.kind === "chord" ? h.name : h.kind === "tab" && h.fret])).toEqual([[0, "C"], [192, 5]]);
+  expect(plan.beats).toEqual([0, 96, 192, 288]);
 });

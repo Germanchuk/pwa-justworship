@@ -29,7 +29,7 @@ import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import type { StaffColumn } from "../../model";
 import type { Kit } from "./kits";
-import { RepeatSign } from "./parts";
+import { BeatRuler, RepeatSign, StartLine } from "./parts";
 import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, NEEDLE_LEFT, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
 
 /** Верх сітки (над нею — лінійка з номером такту), висота рядка удару з швом, поле під сіткою. */
@@ -108,7 +108,7 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
           backgroundImage: `repeating-linear-gradient(to right, ${PAPER} 0 1px, transparent 1px ${(100 * GRID_STEP) / ticks}%), repeating-linear-gradient(to bottom, ${PAPER} 0 ${SEAM}px, transparent ${SEAM}px ${ROW}px)`,
         }}
       />
-      <div aria-hidden className="absolute" style={{ ...grid, top: TOP - 6, height: 6, backgroundImage: `repeating-linear-gradient(to right, rgb(120 113 108 / 0.6) 0 1px, transparent 1px ${(100 * beat) / ticks}%)` }} />
+      <BeatRuler ticks={ticks} beat={beat} top={TOP} />
       <span className={cn("absolute text-[10px] leading-none", selected ? "font-bold text-blue-600" : "text-slate-400")} style={{ left: GUT + 3, top: 4 }}>
         {label}
       </span>
@@ -137,12 +137,7 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
           );
         });
       })}
-      {start !== null && (
-        // Прапорець угорі відрізняє лінію старту від голки.
-        <div data-start-line="" aria-hidden className="pointer-events-none absolute w-[2px] -translate-x-1/2 bg-red-600" style={{ left: x(start, ticks), top: 4, height: TOP - 4 + gridH }}>
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 border-x-[6px] border-t-[9px] border-x-transparent border-t-red-600" />
-        </div>
-      )}
+      {start !== null && <StartLine at={start} ticks={ticks} height={TOP - 4 + gridH} />}
       {/* Голка — `left` їй ставить програвач: на початку клітинки, що звучить, далі крізь неї. */}
       <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: TOP - 6, height: gridH + 12 }} />
       {/* Виділення — накладкою поверх, з множенням (тонує й клітинки), від краю до краю екрана. */}

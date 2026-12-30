@@ -12,15 +12,13 @@
  * стовпчика плиток немає. Над табами й кахоном, коли вигляд один, — вигляд
  * пісні (`CompanionPane`, `SONG-173`).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronUp, FileText, Rows3, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
 import { useConnectionStatus } from "#modules/SingleSong/redux/selectors";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { SongControls } from "#modules/SingleSong/components/SongControls/SongControls";
-import { usePaneTilesSlot } from "#modules/SingleSong/components/SongControls/menuSlot";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Song } from "../model";
 import { AutoscrollScreen } from "../autoscroll/Autoscroll";
@@ -285,10 +283,4 @@ function CompanionToggle({ current }: { current: "vertical" | "horizontal" }) {
       ))}
     </>
   );
-}
-
-/** Кнопки вигляду в стовпчику плиток екрана (`SONG-171`): ↻ ▶ доріжки. */
-export function PaneTiles({ children }: { children: ReactNode }) {
-  const slot = usePaneTilesSlot();
-  return slot ? createPortal(children, slot) : null;
 }

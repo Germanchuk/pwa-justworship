@@ -1,7 +1,7 @@
 /**
  * Знаки тактів редакторів доріжок: сітка такту табів (лінії й долі), ребра й
- * прапорці ритму, паузи — табів (і значки клавіатури), знак повтору — і табів,
- * і сітки ударних (`DrumGrid`). Такт дає їм свою геометрію (де стан, куди
+ * прапорці ритму, паузи — табів (і значки клавіатури), знак повтору, лінійка
+ * долей і лінія старту — і табів, і сітки ударних (`DrumGrid`). Такт дає їм свою геометрію (де стан, куди
  * штилі).
  */
 import type { CSSProperties, ReactNode } from "react";
@@ -64,6 +64,26 @@ export function BarGrid({ ticks, beat, top, height }: { ticks: number; beat: num
         />
       )}
     </>
+  );
+}
+
+/** Лінійка над тактом: поділка на кожну долю, низом — на `top` (верх стану чи сітки). Дотик до неї ставить лінію старту. */
+export function BeatRuler({ ticks, beat, top }: { ticks: number; beat: number; top: number }) {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute"
+      style={{ left: x(0, ticks), width: w(ticks, ticks), top: top - 6, height: 6, backgroundImage: `repeating-linear-gradient(to right, rgb(120 113 108 / 0.6) 0 1px, transparent 1px ${(100 * beat) / ticks}%)` }}
+    />
+  );
+}
+
+/** Червона лінія, від якої грає ▶ (`PLAY-72`), — на тіку `at` такту. Прапорець угорі відрізняє її від голки. */
+export function StartLine({ at, ticks, height }: { at: number; ticks: number; height: number }) {
+  return (
+    <div data-start-line="" aria-hidden className="pointer-events-none absolute w-[2px] -translate-x-1/2 bg-red-600" style={{ left: x(at, ticks), top: 4, height }}>
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 border-x-[6px] border-t-[9px] border-x-transparent border-t-red-600" />
+    </div>
   );
 }
 

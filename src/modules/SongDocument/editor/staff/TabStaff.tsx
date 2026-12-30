@@ -11,6 +11,9 @@
  *   e ┤──┼──┼──┼──┼──┼──┼──┼──│
  *   B ┤─[10▒▒▒▒▒▒▒▒]──[8▒▒▒]──│   ← лад у першій клітинці, ▒ — поки звучить
  *
+ * Над станом — лінійка з поділками долей: дотик до неї ставить червону лінію,
+ * від якої грає ▶ (`PLAY-72`); у читанні ставить її й дотик до стану.
+ *
  * Довгий тап — виділити такт чи зняти (`SONG-147`), і в читанні; поки є
  * виділені, звичайний тап теж виділяє й знімає. Голку програвання
  * (`data-needle`) показує й водить `StaffPlay`.
@@ -21,17 +24,19 @@
 import { memo, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { barRhythm, snapTime, TAB_STRINGS, type StaffColumn, type TabEffect } from "../../model";
-import { BarGrid, Beams, RepeatSign, RestGlyph } from "./parts";
+import { BarGrid, Beams, BeatRuler, RepeatSign, RestGlyph, StartLine } from "./parts";
 import { barWidth, CURSOR, GRID_STEP, GUT, HIT_PX, inShade, INK, mid, NEEDLE_LEFT, PAPER, PICK, SELECTED_BLEED, SHADE, SOUND, tupletMarks, useLongPress, w, x } from "./shared";
 
 /**
- * Висота смуги номера такту, крок між струнами, висота штиля. Стан щільний
+ * Висота лінійки з номером такту, крок між струнами, висота штиля. Стан щільний
  * (Герман 2026-12-12: «зменш відстань між тактами, щоб більше влазило»).
  */
-const TOP = 13;
+const TOP = 20;
 const GAP = 14;
 const STEM_TOP = TOP + 5 * GAP + 5;
 const STEM = 18;
+/** Дотик не нижче за це — лінійка: решту над верхньою струною лишено їй самій. */
+const RULER = TOP - 5;
 const HEIGHT = STEM_TOP + STEM + 10;
 /** Фон тривалості й підкладка ладу — смуга такої висоти посередині струни. */
 const SOUND_H = 12;
@@ -51,6 +56,10 @@ type Props = {
   repeats?: { start: boolean; end: boolean };
   /** Правка: тап — курсор сюди (час від початку такту, прилиплий до колонки чи межі `dur`) і на струну під пальцем. */
   onPick?: (time: number, line: number) => void;
+  /** Червона лінія старту — тік такту; `null` — вона не тут. */
+  start: number | null;
+  /** Дотик до лінійки (у читанні — будь-де): тік під пальцем. */
+  onStart: (time: number) => void;
   /** Вибрана тривалість — межі тапу (`snapTime`), лише в правці. */
   dur: number;
   /** Такт виділений (`SONG-147`). */
@@ -60,19 +69,19 @@ type Props = {
   selecting?: boolean;
 };
 
-export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, columns, cursor, repeats, onPick, dur, selected, onSelect, selecting }: Props) {
+export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, columns, cursor, repeats, onPick, start, onStart, dur, selected, onSelect, selecting }: Props) {
   const { notes, groups } = barRhythm(columns, ticks, beat);
   const press = useLongPress(onSelect);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     if (press.fired()) return; // довгий тап — це виділення
     if (selecting && onSelect) return onSelect();
-    if (!onPick) return;
     const r = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - r.left;
     const line = Math.min(5, Math.max(0, Math.round((e.clientY - r.top - TOP) / GAP)));
     const pxPerTick = (r.width - GUT) / ticks;
     const tick = (px - GUT) / pxPerTick;
+    if (!onPick || e.clientY < r.top + RULER) return onStart(Math.max(0, tick));
     // Лад стоїть посередині своєї клітинки: тап у межах пальця від нього — його колонка.
     const off = (c: StaffColumn) => Math.abs(tick - (c.time + GRID_STEP / 2)) * pxPerTick;
     const hit = columns.reduce<StaffColumn | null>((best, c) => (off(c) <= HIT_PX && (!best || off(c) < off(best)) ? c : best), null);
@@ -87,7 +96,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
   return (
     <div
       className="relative select-none [-webkit-touch-callout:none]"
-      style={{ height: HEIGHT, width: barWidth(ticks, perBar), cursor: onPick || selecting ? "pointer" : undefined }}
+      style={{ height: HEIGHT, width: barWidth(ticks, perBar), cursor: "pointer" }}
       onClick={onClick}
       {...press.handlers}
     >
@@ -107,7 +116,8 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           style={{ left: x(cursor.time, ticks), width: w(cursor.span, ticks), minWidth: 12, top: TOP + (cursor.line - 0.5) * GAP, height: GAP, background: PICK }}
         />
       )}
-      <span className={cn("absolute text-[10px] leading-none", selected ? "font-bold text-blue-600" : "text-slate-400")} style={{ left: GUT + 2, top: 1 }}>
+      <BeatRuler ticks={ticks} beat={beat} top={TOP} />
+      <span className={cn("absolute text-[10px] leading-none", selected ? "font-bold text-blue-600" : "text-slate-400")} style={{ left: GUT + 3, top: 1 }}>
         {label}
       </span>
       {TAB_STRINGS.map((name, s) => (
@@ -151,7 +161,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
         }),
       )}
       {palmMutes(columns, shownOf).map(({ from, to }) => (
-        <div key={`pm${from}`} aria-hidden className="absolute flex items-center gap-0.5" style={{ left: mid(from, ticks, -7), width: `calc(${w(to - from, ticks)} + 7px)`, top: 0, height: 10 }}>
+        <div key={`pm${from}`} aria-hidden className="absolute flex items-center gap-0.5" style={{ left: mid(from, ticks, -7), width: `calc(${w(to - from, ticks)} + 7px)`, top: TOP - 13, height: 10 }}>
           <span className="text-[8px] font-semibold leading-none text-stone-700">P.M.</span>
           <span className="flex-1 border-t border-dashed border-stone-500" />
         </div>
@@ -182,6 +192,7 @@ export const TabStaff = memo(function TabStaff({ label, ticks, perBar, beat, col
           {n}
         </span>
       ))}
+      {start !== null && <StartLine at={start} ticks={ticks} height={TOP - 4 + 5 * GAP} />}
       <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: TOP - 8, height: 5 * GAP + 16 }} />
       {/* Виділення — накладкою поверх, з множенням (тонує й підкладки ладів), від краю до краю екрана. */}
       {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />}
@@ -232,7 +243,7 @@ function NoteEffects({ effects, string, left, slide }: { effects: readonly TabEf
         </svg>
       )}
       {bend && (
-        <span aria-hidden className="absolute text-[7px] font-semibold leading-none text-stone-700" style={{ left: `calc(${left} + 15px)`, top: 0 }}>
+        <span aria-hidden className="absolute text-[7px] font-semibold leading-none text-stone-700" style={{ left: `calc(${left} + 15px)`, top: TOP - 13 }}>
           full
         </span>
       )}

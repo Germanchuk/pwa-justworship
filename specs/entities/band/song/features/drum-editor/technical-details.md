@@ -19,7 +19,7 @@
   на початку клітинки: `left` їй ставить `StaffPlay` на `HALF` правіше (де в
   табів знак ноти), `margin-left: -HALF` повертає.
 - `BeatGrid` — сітка чверті курсора: кнопка на клітинку (`aria-label` — «Хет, 3»),
-  висота — від кількості ударів (`beatGridPx`, 48 px на рядок).
+  рядки ділять висоту поля введення (`Keypad`) порівну.
 - `StaffSong` вибирає за `kitOf(kind)`: є набір — `DrumGrid`, `BeatGrid`,
   курсор крокує на долю (`staffBeatTicks`), її удари — `hits` («лінія:клітинка»),
   тап — `toggleHit` у рядок, де ця клітинка, DEL — `clearIn` на чверть; ні — `TabStaff`, `TabFrets`,

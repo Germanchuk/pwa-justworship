@@ -6,7 +6,7 @@ import {ViewingAsTile} from "#modules/SongDocument/editor/notes/NotesAudienceSel
 import {PlaybackControls} from "./PlaybackControls";
 import {AutoscrollButton, CountInToggle, CuesToggle} from "#modules/SongDocument/autoscroll/Autoscroll";
 import {useActiveSong} from "#modules/SongDocument/editor/activeSong";
-import {PaneTilesSlot, SongMenuSlot} from "./menuSlot";
+import {SongMenuSlot} from "./menuSlot";
 
 /**
  * Плитки Аркуша під шапкою пісні, справа стовпчиком (`APP-27`). Назад, назва,
@@ -21,9 +21,9 @@ import {PaneTilesSlot, SongMenuSlot} from "./menuSlot";
  *                                   [В]    ← дивлюсь очима інших
  *                                   [🖍]   ← слот: палітра / меню позначки (`SongMenuSlot`)
  *
- * Один на екран, хоч би скільки виглядів (`SONG-171`): ↻ ▶ доріжки — першими,
- * порталом з її вигляду (`PaneTilesSlot`). Смуга сама на екрані — свої кнопки
- * в її панелі.
+ * Один на екран, хоч би скільки виглядів (`SONG-171`); програвач доріжки — не
+ * тут, а внизу її вигляду (`SONG-206`). Смуга сама на екрані — свої кнопки в її
+ * панелі.
  */
 export const SongControls = ({tiles = true, below = 0, viewingAs = true}: {tiles?: boolean; below?: number; viewingAs?: boolean}) => {
   const canPlay = useCanPlay();
@@ -43,7 +43,6 @@ export const SongControls = ({tiles = true, below = 0, viewingAs = true}: {tiles
       className="fixed right-2 z-40 flex flex-col items-end gap-2"
       style={{ top: `calc(max(0.25rem, env(safe-area-inset-top)) + 47px + 0.5rem + ${below}px)` }}
     >
-      <PaneTilesSlot />
       <ModeActions />
       {/* Виглядів кілька — чиїми очима видно в шапці кожного (`SONG-164`). */}
       {viewingAs && <ViewingAsTile />}

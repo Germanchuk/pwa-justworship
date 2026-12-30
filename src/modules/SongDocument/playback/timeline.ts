@@ -40,7 +40,7 @@ export type Hit = { tick: number; lane: string } & (
 
 /**
  * Що звучить у рядку `ln`: довжина й події за часом; `null` — рядок часу не
- * займає. `beats` — тіки долей, у які клацає метроном (`PLAY-71`), — лише у вокалу й кахона.
+ * займає. `beats` — тіки долей, у які клацає метроном (`PLAY-71`), — лише в редакторах доріжок.
  */
 export type LinePlan = { length: number; hits: Hit[]; beats?: number[] };
 
@@ -111,8 +111,8 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
   return withChords(song, ln, voice);
 }
 
-/** Що звучить у рядку редактора кахона (`PLAY-74`): удари доріжки `lane` і під ними — ті самі тихі акорди. */
-export function cajonPlan(song: Song, lane: string, ln: number): LinePlan | null {
+/** Що звучить у рядку редактора табів чи кахона (`PLAY-74`): сама доріжка `lane` і під нею — ті самі тихі акорди. */
+export function staffPlan(song: Song, lane: string, ln: number): LinePlan | null {
   const others = songLanes(song.doc).flatMap(({ id }) => (id === lane ? [] : [id]));
   const own = linePlan(song, ln, others);
   return own && withChords(song, ln, own.hits);
