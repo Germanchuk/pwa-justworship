@@ -10,7 +10,7 @@
   (`name`) — у сітці чверті, як бити (`how`) — її підказкою (`title`). `CAJON_KIT` — кахон: порядок рядків
   свій, а не `CAJON_ROWS` (ADR-0042);
   `kitOf(kind)` — набір виду (у табів — `null`).
-- `DrumGrid` — такт (`SONG-156`, `SONG-157`): рядок на удар, клітинка на 1/32
+- `StepGrid` (до 2.65 — `DrumGrid`; ним малюється й гітара, `SONG-209`) — такт (`SONG-156`, `SONG-157`): рядок на удар, клітинка на 1/32
   (`GRID_STEP`). Порожні клітинки — не елементи: тло `CELL`, темніші долі
   `CELL_SHADE` (`shadedParts`), шви між клітинками — градієнти кольору паперу
   (`[data-staff-grid]`); елемент — лише в удару (`[data-staff-hit]`, у
@@ -20,7 +20,7 @@
   табів знак ноти), `margin-left: -HALF` повертає.
 - `BeatGrid` — сітка чверті курсора: кнопка на клітинку (`aria-label` — «Хет, 3»),
   рядки ділять висоту поля введення (`Keypad`) порівну.
-- `StaffSong` вибирає за `kitOf(kind)`: є набір — `DrumGrid`, `BeatGrid`,
+- `StaffSong` вибирає за `kitOf(kind)`: є набір — `StepGrid`, `BeatGrid`,
   курсор крокує на долю (`staffBeatTicks`), її удари — `hits` («лінія:клітинка»),
   тап — `toggleHit` у рядок, де ця клітинка, DEL — `clearIn` на чверть; ні — `TabStaff`, `TabFrets`,
   тривалості. `StaffKeypad` без `durations` не показує ряду тривалостей і
@@ -28,7 +28,7 @@
 - Патерни (`SONG-207`) — `usePatternBars` — місток до модуля `modules/Patterns`
   (`entities/user/pattern`): підписи тактів, патерн → `BarClip[]`, виділені такти →
   новий патерн. Вставка — та сама `pasteBars`, що й у скопійованих тактів. Ярлик —
-  `[data-staff-pattern]` у лінійці `DrumGrid`; `PatternPicker` — на місці `BeatGrid`.
+  `[data-staff-pattern]` у лінійці `StepGrid`; `PatternPicker` — на місці `BeatGrid`.
 - Модель — `toggleHit(kind, slot, ts, time, line, step)` у `model/staff.ts`.
 - Звук — програвач за видом доріжки: удар кахона — семпл (`createKit().cajon`),
   як і в смузі.

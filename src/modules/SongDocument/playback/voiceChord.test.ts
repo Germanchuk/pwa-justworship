@@ -1,6 +1,6 @@
 import { Midi } from "@tonaljs/tonal";
 import { describe, expect, it } from "vitest";
-import { chordPitches } from "./instruments";
+import { chordPitches } from "./chordPitches";
 import { voiceChord, type Hands } from "./voiceChord";
 
 const names = (notes: number[]) => notes.map((n) => Midi.midiToNoteName(n, { sharps: true })).join(" ");

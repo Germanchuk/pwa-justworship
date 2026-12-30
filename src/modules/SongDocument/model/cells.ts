@@ -30,6 +30,9 @@
  *   таби          e|---12---|          шість струн e B G D A E; лад 0–24, x;
  *                                      порожній крок — один «-», крок із
  *                                      двозначним ладом — два символи на всіх струнах
+ *   гітара        1|--o-----|          бій і перебір: лінії 1–6 — щипок струни (e…E, без
+ *                 ↓|o-------|          ладу: висоту дає акорд), далі ↓, ↑ і глухий ✕ —
+ *                                      удари по всіх струнах
  *   піаніно      C4|o===o---|          piano roll: 88 клавіш від C8 до A0, лінія на
  *               E4|--o-----|          клавішу; «o» — нота, «=» — вона ще звучить;
  *                                      текстом — лише лінії з нотами
@@ -55,6 +58,13 @@ export const cajonRow = (ch: string) => {
   const c = ch.toUpperCase();
   return c === "G" ? CAJON_ROWS.indexOf("H") : CAJON_ROWS.indexOf(c as (typeof CAJON_ROWS)[number]);
 };
+/**
+ * Лінії гітари (ADR-0047): щипок струни — як у табів, — і три удари правиці по
+ * всіх струнах. Нова лінія — лише в кінець, як у кахона.
+ */
+export const GUITAR_ROWS = ["1", "2", "3", "4", "5", "6", "↓", "↑", "✕"] as const;
+/** Чи лінія гітари `row` (з 0) — удар по всіх струнах, а не щипок однієї. */
+export const isStroke = (row: number) => row >= TAB_STRINGS.length;
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
 /** MIDI найвищої клавіші піаніно (C8); лінія `row` (з 0) — `PIANO_TOP - row`. */
 export const PIANO_TOP = 108;
@@ -66,10 +76,10 @@ export const PIANO_ROWS: readonly string[] = Array.from({ length: 88 }, (_, row)
 /** MIDI клавіші на лінії `row` (з 0) доріжки піаніно. */
 export const pianoMidi = (row: number) => PIANO_TOP - row;
 
-/** Лінії доріжки згори донизу: струни табів, удари кахона, клавіші піаніно; у прямокутників одна, без назви. */
-export const rowsOf = (kind: CellKind): readonly string[] =>
-  kind === "tab" ? TAB_STRINGS : kind === "cajon" ? CAJON_ROWS : kind === "piano" ? PIANO_ROWS : [""];
-/** Удар кахона в клітинці. */
+const ROWS: Record<CellKind, readonly string[]> = { tab: TAB_STRINGS, cajon: CAJON_ROWS, guitar: GUITAR_ROWS, piano: PIANO_ROWS, blocks: [""] };
+/** Лінії доріжки згори донизу: струни табів, удари кахона, щипки й удари гітари, клавіші піаніно; у прямокутників одна, без назви. */
+export const rowsOf = (kind: CellKind): readonly string[] => ROWS[kind];
+/** Удар кахона, удар чи щипок гітари в клітинці. */
 const HIT = "o";
 /** Тривалість ноти піаніно в тіках `TICKS`; 0 — ваншот (`o`). */
 export const noteLength = (value: string) => Number(/^o(\d+)$/.exec(value)?.[1] ?? 0);
@@ -372,7 +382,7 @@ export function timedCells(kind: CellKind, slot: Y.Map<unknown>, timeSignature: 
 export function cellsQuote(kind: CellKind, slot: Y.Map<unknown>, from: number, to: number, timeSignature: string): string {
   return timedCells(kind, slot, timeSignature)
     .filter((c) => c.time >= from && c.time < to && c.value !== "-")
-    .map((c) => (kind === "cajon" ? (CAJON_ROWS[c.string - 1] ?? c.value) : kind === "piano" ? (PIANO_ROWS[c.string - 1] ?? c.value) : c.value))
+    .map((c) => (kind === "tab" || kind === "blocks" ? c.value : (rowsOf(kind)[c.string - 1] ?? c.value)))
     .join(" ");
 }
 
@@ -396,7 +406,7 @@ export function renderCells(kind: CellKind, entries: Iterable<[string, string]>,
   const barsText = (bar: (b: number) => string) => "|" + sizes.map((_, i) => bar(i + 1)).join("|") + "|";
   const each = (b: number, fn: (s: number) => string) => Array.from({ length: sizes[b - 1] }, (_, s) => fn(s)).join("");
 
-  if (kind === "cajon") return CAJON_ROWS.map((name, row) => name + barsText((b) => each(b, (s) => (at(b, s, row) ? HIT : "-"))));
+  if (kind === "cajon" || kind === "guitar") return rowsOf(kind).map((name, row) => name + barsText((b) => each(b, (s) => (at(b, s, row) ? HIT : "-"))));
   if (kind === "piano") {
     // Лише клавіші, на яких щось є (88 ліній у буфері нікому не потрібні); порожньо — одна C4.
     const used = PIANO_ROWS.map((_, row) => row).filter((row) => sizes.some((size, b) => Array.from({ length: size }, (_, s) => at(b + 1, s, row)).some(Boolean)));

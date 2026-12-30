@@ -1,16 +1,27 @@
 /**
- * Такт ударних у редакторі ударних (`SONG-156`, `SONG-157`) — сітка кроків, як
- * у драм-машині (скрін Германа 2026-12-13, Channel rack FL Studio): рядок на
- * кожен удар набору (`kits.ts`), стовпчик на кожну 1/32; удар — темна
- * клітинка. Тривалостей немає: ударні — ваншоти. Кожна друга доля — темнішими
- * клітинками, щоб око ловило, де в такті удар. Ліворуч — короткі назви ударів,
- * як назви струн у табів.
+ * Такт сіткою кроків — ударних (`SONG-156`, `SONG-157`) і гітари (`SONG-209`),
+ * як у драм-машині (скрін Германа 2026-12-13, Channel rack FL Studio): рядок на
+ * кожен удар набору чи струну (`kits.ts`), стовпчик на кожну 1/32; удар —
+ * темна клітинка. Тривалостей немає: ударні — ваншоти. Кожна друга доля —
+ * темнішими клітинками, щоб око ловило, де в такті удар. Ліворуч — короткі
+ * назви ударів, як назви струн у табів.
  *
  *   Х  ┤▮▯▯▯▮▯▯▯▮░░░▮░░░▮▯▯▯▮▯▯▯▮░░░▮░░░│
  *   Р  ┤▯▯▯▯▯▯▯▯▮░░░░░░░▯▯▯▯▯▯▯▯▮░░░░░░░│
  *   Т1 ┤▯▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░░▮░░░│
  *   Т2 ┤▯▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░░░░▮░│
  *   Б  ┤▮▯▯▯▯▯▯▯░░░░░░░░▮▯▯▯▯▯▯▯░░░░░░░░│
+ *
+ * У гітари над сіткою — акорди такту, у клітинці щипка — лад, який дає акорд, а
+ * удар по всіх струнах — стрілка на всю висоту:
+ *
+ *      Am              F
+ *   1 ┤▯▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░▲░░░░│
+ *   2 ┤▯▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░┃░░░░│
+ *   3 ┤▯▯▯▯2▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░┃░░░░│
+ *   4 ┤▯▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░┃░░░░│
+ *   5 ┤0▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░┃░░░░│
+ *   6 ┤▯▯▯▯▯▯▯▯░░░░░░░░▯▯▯▯▯▯▯▯░░░┃░░░░│
  *
  * Удар не на початку клітинки (тріоль, записана до 2.16, чи смуга з іншим
  * кроком) показаний у клітинці, куди припадає. Решта — як у такті табів
@@ -27,15 +38,21 @@
  */
 import { memo, type MouseEvent } from "react";
 import type { StaffColumn } from "../../model";
+import type { GuitarChord } from "../../playback/guitarChord";
 import type { Kit } from "./kits";
 import { BeatRuler, RepeatSign, StartLine } from "./parts";
+import { StrokeGlyph } from "./StrokeGlyph";
 import { barWidth, CELL, CELL_SHADE, CURSOR, GRID_STEP, GUT, INK, NEEDLE_LEFT, PAPER, SELECTED_BLEED, shadedParts, useLongPress, w, x } from "./shared";
 
-/** Верх сітки (над нею — лінійка з номером такту), висота рядка удару з швом, поле під сіткою. */
-const TOP = 22;
+/** Верх сітки (над нею — лінійка з номером такту, у гітари ще й рядок акордів), висота рядка удару з швом, поле під сіткою. */
+const HEAD = 22;
+const CHORDS = 14;
 const ROW = 17;
 const SEAM = 2;
 const BOTTOM = 6;
+
+/** Акорд такту: тіки від його початку, назва й рука гітариста (`null` — акорд не розпізнано). */
+export type BarChord = { from: number; to: number; name: string; hand: GuitarChord | null };
 
 type Props = {
   kit: Kit;
@@ -43,6 +60,8 @@ type Props = {
   label: string;
   /** Патерн користувача, упізнаний у такті (`PAT-5`), — назва над сіткою. */
   pattern?: string | null;
+  /** Акорди такту — у гітари: вони дають струнам лади. */
+  chords?: readonly BarChord[];
   /** Тіків у цьому такті (останній буває коротший) і в повному. */
   ticks: number;
   perBar: number;
@@ -64,10 +83,11 @@ type Props = {
   selecting?: boolean;
 };
 
-export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, perBar, beat, columns, cursor, repeats, onPick, start, onStart, selected, onSelect, selecting }: Props) {
+export const StepGrid = memo(function StepGrid({ kit, label, pattern, chords, ticks, perBar, beat, columns, cursor, repeats, onPick, start, onStart, selected, onSelect, selecting }: Props) {
   const press = useLongPress(onSelect);
   const rows = kit.voices.length;
   const gridH = rows * ROW;
+  const top = HEAD + (chords ? CHORDS : 0);
   const rowOf = (line: number) => kit.voices.findIndex((v) => v.line === line);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -75,21 +95,21 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, per
     if (selecting && onSelect) return onSelect();
     const r = e.currentTarget.getBoundingClientRect();
     const time = Math.max(0, ((e.clientX - r.left - GUT) / (r.width - GUT)) * ticks);
-    if (!onPick || e.clientY < r.top + TOP) onStart(time);
+    if (!onPick || e.clientY < r.top + top) onStart(time);
     else onPick(time);
   };
 
-  const grid = { left: x(0, ticks), width: w(ticks, ticks), top: TOP, height: gridH };
+  const grid = { left: x(0, ticks), width: w(ticks, ticks), top, height: gridH };
   return (
     <div
       className="relative select-none [-webkit-touch-callout:none]"
-      style={{ height: TOP + gridH + BOTTOM, width: barWidth(ticks, perBar), cursor: "pointer" }}
+      style={{ height: top + gridH + BOTTOM, width: barWidth(ticks, perBar), cursor: "pointer" }}
       onClick={onClick}
       {...press.handlers}
     >
       <div aria-hidden className="absolute" style={{ ...grid, background: CELL }} />
       {shadedParts(ticks, beat).map(({ from, to }) => (
-        <div key={from} aria-hidden data-staff-shade="" className="absolute" style={{ left: x(from, ticks), width: w(to - from, ticks), top: TOP, height: gridH, background: CELL_SHADE }} />
+        <div key={from} aria-hidden data-staff-shade="" className="absolute" style={{ left: x(from, ticks), width: w(to - from, ticks), top, height: gridH, background: CELL_SHADE }} />
       ))}
       {cursor !== null && (
         <div
@@ -109,7 +129,7 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, per
           backgroundImage: `repeating-linear-gradient(to right, ${PAPER} 0 1px, transparent 1px ${(100 * GRID_STEP) / ticks}%), repeating-linear-gradient(to bottom, ${PAPER} 0 ${SEAM}px, transparent ${SEAM}px ${ROW}px)`,
         }}
       />
-      <BeatRuler ticks={ticks} beat={beat} top={TOP} />
+      <BeatRuler ticks={ticks} beat={beat} top={top} />
       <div className="absolute right-0 flex items-center gap-1.5 text-[10px] leading-none" style={{ left: GUT + 3, top: 1, height: 15 }}>
         <span className={selected ? "font-bold text-blue-600" : "text-slate-400"}>{label}</span>
         {pattern && (
@@ -118,18 +138,39 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, per
           </span>
         )}
       </div>
+      {chords?.map((c) => (
+        <span
+          key={c.from}
+          data-staff-chord=""
+          className="absolute truncate text-[13px] leading-none font-bold text-[#1e3a8a]"
+          style={{ left: x(c.from, ticks, 2), maxWidth: w(c.to - c.from, ticks), top: HEAD - 6, height: 15 }}
+        >
+          {c.name}
+        </span>
+      ))}
       {kit.voices.map((v, i) => (
-        <span key={v.line} className="absolute text-center font-mono text-[9px] leading-none text-stone-500" style={{ left: 0, width: GUT - 2, top: TOP + i * ROW + SEAM + (ROW - SEAM) / 2 - 4 }}>
+        <span key={v.line} className="absolute text-center font-mono text-[9px] leading-none text-stone-500" style={{ left: 0, width: GUT - 2, top: top + i * ROW + SEAM + (ROW - SEAM) / 2 - 4 }}>
           {v.short}
         </span>
       ))}
-      <div className="absolute w-px bg-stone-500" style={{ left: GUT, top: TOP, height: gridH }} />
-      <div className="absolute right-0 w-px bg-stone-500" style={{ top: TOP, height: gridH }} />
-      {repeats?.start && <RepeatSign side="start" top={TOP} height={gridH} dots={dots(rows)} />}
-      {repeats?.end && <RepeatSign side="end" top={TOP} height={gridH} dots={dots(rows)} />}
+      <div className="absolute w-px bg-stone-500" style={{ left: GUT, top, height: gridH }} />
+      <div className="absolute right-0 w-px bg-stone-500" style={{ top, height: gridH }} />
+      {repeats?.start && <RepeatSign side="start" top={top} height={gridH} dots={dots(rows, top)} />}
+      {repeats?.end && <RepeatSign side="end" top={top} height={gridH} dots={dots(rows, top)} />}
       {columns.flatMap((c) => {
         const cell = Math.floor(c.time / GRID_STEP) * GRID_STEP;
+        const place = { left: x(cell, ticks, 1), width: `calc(${w(GRID_STEP, ticks)} - 1px)` };
+        const hand = chords?.find((h) => c.time >= h.from && c.time < h.to)?.hand;
+        /** Гітара без акорду мовчить — знак блідий. */
+        const mute = !!chords && !hand;
         return c.notes.map((n) => {
+          const stroke = kit.strokes?.find((s) => s.line === n.line)?.stroke;
+          if (stroke)
+            return (
+              <div key={n.key} aria-hidden data-staff-hit="" className="absolute" style={{ ...place, top: top + SEAM, height: gridH - SEAM, opacity: mute && stroke !== "mute" ? 0.35 : 1 }}>
+                <StrokeGlyph stroke={stroke} />
+              </div>
+            );
           const row = rowOf(n.line);
           if (row < 0) return null;
           return (
@@ -137,15 +178,17 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, per
               key={n.key}
               aria-hidden
               data-staff-hit=""
-              className="absolute rounded-[2px]"
-              style={{ left: x(cell, ticks, 1), width: `calc(${w(GRID_STEP, ticks)} - 1px)`, top: TOP + row * ROW + SEAM, height: ROW - SEAM, background: INK }}
-            />
+              className="absolute flex items-center justify-center rounded-[2px] font-mono text-[11px] leading-none font-bold text-white"
+              style={{ ...place, top: top + row * ROW + SEAM, height: ROW - SEAM, background: INK, opacity: mute ? 0.35 : 1 }}
+            >
+              {hand?.plucks[row]}
+            </div>
           );
         });
       })}
-      {start !== null && <StartLine at={start} ticks={ticks} height={TOP - 4 + gridH} />}
+      {start !== null && <StartLine at={start} ticks={ticks} height={top - 4 + gridH} />}
       {/* Голка — `left` їй ставить програвач: на початку клітинки, що звучить, далі крізь неї. */}
-      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: TOP - 6, height: gridH + 12 }} />
+      <div data-needle="" aria-hidden className="absolute hidden w-[2px] -translate-x-1/2 rounded-full bg-red-500" style={{ left: NEEDLE_LEFT, top: top - 6, height: gridH + 12 }} />
       {/* Виділення — накладкою поверх, з множенням (тонує й клітинки), від краю до краю екрана. */}
       {selected && <div aria-hidden data-staff-selected="" className="pointer-events-none absolute inset-0 mix-blend-multiply" style={SELECTED_BLEED} />}
     </div>
@@ -153,4 +196,4 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, per
 });
 
 /** Крапки знака повтору — посередині другого й передостаннього рядка. */
-const dots = (rows: number) => [TOP + ROW + SEAM + (ROW - SEAM) / 2, TOP + (rows - 2) * ROW + SEAM + (ROW - SEAM) / 2];
+const dots = (rows: number, top: number) => [top + ROW + SEAM + (ROW - SEAM) / 2, top + (rows - 2) * ROW + SEAM + (ROW - SEAM) / 2];

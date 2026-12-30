@@ -1,9 +1,10 @@
 /**
  * Доріжка на нотному стані — модель редакторів доріжок: табів (редактор для
- * Акіма, `SONG-135`–`SONG-150`, ADR-0015–0017) і ударних (`SONG-155`–…,
- * ADR-0018). Дані в обох однакові, різниться лише, що значить лінія й значення
- * клітинки: у табів лінія — струна, значення — лад; в ударних лінія — удар
- * набору (кахон: бочка, робочий, хет, два томи), значення — «o».
+ * Акіма, `SONG-135`–`SONG-150`, ADR-0015–0017), ударних (`SONG-155`–…,
+ * ADR-0018) і гітари (`SONG-208`–…, ADR-0047). Дані в усіх однакові, різниться
+ * лише, що значить лінія й значення клітинки: у табів лінія — струна, значення
+ * — лад; в ударних лінія — удар набору (кахон: бочка, робочий, хет, два томи),
+ * у гітари — щипок струни чи удар по всіх (`GUITAR_ROWS`), значення — «o».
  *
  * Нота — клітинка доріжки «такт.тік/лінія» → значення (`cells.ts`, сітка
  * запису `TICKS`). **Тривалість** ноти — окремою картою слота `lengths` під тим
@@ -13,7 +14,7 @@
  *     lengths: Y.Map  «такт.тік/лінія» → тіки
  *
  * Нота без тривалості (поставлена в смузі) — ваншот: на екрані вона триває до
- * наступної ноти чи кінця такту. Удари ударних тривалості не мають зовсім
+ * наступної ноти чи кінця такту. Удари ударних і гітари тривалості не мають зовсім
  * (`toggleHit`, ADR-0019). Тривалість без ноти (ноту стерла смуга, що про
  * `lengths` не знає) нічого не значить.
  *
@@ -43,15 +44,15 @@
  * такт — `perBar` тіків (`staffBarTicks`), останній такт рядка буває коротший.
  */
 import * as Y from "yjs";
-import { rowsOf, scaleOf, staleCajon, staleGrid, stepsPerBeat, TICKS, timedCells, upgradeCajon, upgradeGrid } from "./cells";
+import { isStroke, rowsOf, scaleOf, staleCajon, staleGrid, stepsPerBeat, TICKS, timedCells, upgradeCajon, upgradeGrid } from "./cells";
 import type { LineBars } from "./bars";
 import { allLanes, newSlot } from "./lanes";
 import { readMeta } from "./meta";
 import type { Line, Song } from "./song";
 
-/** Доріжки редактора доріжок: таби — на нотному стані, кахон — сіткою кроків (ADR-0019). */
-export type StaffKind = "tab" | "cajon";
-export const isStaffKind = (kind: string): kind is StaffKind => kind === "tab" || kind === "cajon";
+/** Доріжки редактора доріжок: таби — на нотному стані, кахон і гітара — сіткою кроків (ADR-0019, ADR-0047). */
+export type StaffKind = "tab" | "cajon" | "guitar";
+export const isStaffKind = (kind: string): kind is StaffKind => kind === "tab" || kind === "cajon" || kind === "guitar";
 
 /** Тіків у такті розміру `timeSignature` — і ключів клітинок, і показу (сітка запису в табів і кахона одна). */
 export const staffBarTicks = (timeSignature: string) => scaleOf("tab", timeSignature).ticks;
@@ -197,11 +198,12 @@ export function tapNote(slot: Y.Map<unknown>, timeSignature: string, time: numbe
 }
 
 /**
- * Удар ударних (`SONG-158`) на лінію `line` у клітинку `[time, time + step)`
+ * Удар ударних (`SONG-158`) чи гітари (`SONG-210`) на лінію `line` у клітинку `[time, time + step)`
  * сітки кроків: є в ній удар цієї лінії (хай і не на її початку — тріоль чи
  * інша сітка смуги) — стерти; немає — удар «o» на початок клітинки, без
- * тривалості: ударні — ваншоти. Пауза клітинки — геть. Слот —
- * `staffSlotForWrite`. Викликати в транзакції.
+ * тривалості: ударні — ваншоти. Пауза клітинки — геть. Правиця в гітариста
+ * одна: у клітинці або удар по всіх струнах, або щипки, — нове змінює старе.
+ * Слот — `staffSlotForWrite`. Викликати в транзакції.
  */
 export function toggleHit(kind: StaffKind, slot: Y.Map<unknown>, timeSignature: string, time: number, line: number, step: number) {
   if (Number(slot.get("grid")) !== TICKS) throw new Error("staff: слот не на сітці запису");
@@ -209,6 +211,7 @@ export function toggleHit(kind: StaffKind, slot: Y.Map<unknown>, timeSignature: 
   const inCell = staffColumns(kind, slot, timeSignature, time + step).filter((c) => c.time >= time);
   const there = inCell.flatMap((c) => c.notes.filter((n) => n.line === line).map((n) => n.key));
   if (there.length) return dropNotes(slot, there);
+  if (kind === "guitar") dropNotes(slot, inCell.flatMap((c) => c.notes.filter((n) => isStroke(line) || isStroke(n.line)).map((n) => n.key)));
   cellsOf(slot).set(noteKey(perBar, time, line), "o");
   inCell.forEach((c) => dropRest(slot, perBar, c.time));
 }

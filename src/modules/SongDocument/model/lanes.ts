@@ -19,14 +19,14 @@ import { gridOf, staleCajon, staleGrid, upgradeCajon, upgradeGrid } from "./cell
 import { newVocalSteps, vocalStepsOf } from "./vocal";
 
 /** `text` — додана текстова доріжка (вигуки, бек-вокал): правиться як акорди, текстом у Slate. */
-export type LaneKind = "words" | "chords" | "text" | "vocal" | "blocks" | "tab" | "cajon" | "piano";
-export type CellKind = "blocks" | "tab" | "cajon" | "piano";
+export type LaneKind = "words" | "chords" | "text" | "vocal" | "blocks" | "tab" | "cajon" | "guitar" | "piano";
+export type CellKind = "blocks" | "tab" | "cajon" | "guitar" | "piano";
 /** Види, які додають у пісню. */
 export type AddedKind = Exclude<LaneKind, "words" | "chords">;
 export type LaneDef = { id: string; kind: LaneKind; name: string; order: number; removed: boolean };
 
 /** Види, які можна додати в пісню (слова й акорди є завжди). */
-export const CELL_KINDS: readonly CellKind[] = ["blocks", "tab", "cajon", "piano"];
+export const CELL_KINDS: readonly CellKind[] = ["blocks", "tab", "cajon", "guitar", "piano"];
 export const KIND_NAMES: Record<LaneKind, string> = {
   words: "Слова",
   chords: "Акорди",
@@ -35,6 +35,7 @@ export const KIND_NAMES: Record<LaneKind, string> = {
   blocks: "Прямокутники",
   tab: "Таби",
   cajon: "Кахон",
+  guitar: "Гітара",
   piano: "Піаніно",
 };
 /** Чи знає ця версія такий вид: у пісні може бути й новіший — його додав хтось з новішою версією. */
@@ -94,7 +95,7 @@ export function newSlot(kind: LaneKind, chords = ""): Y.Map<unknown> {
     // Тривалості, прийоми, повтори й паузи доріжок на нотному стані (ADR-0015–0018) — разом зі слотом,
     // щоб двоє не створили карту одночасно. Прийоми поки лише в табів.
     if (kind === "tab") ["lengths", "effects", "repeats", "rests"].forEach((name) => slot.set(name, new Y.Map()));
-    if (kind === "cajon") ["lengths", "repeats", "rests"].forEach((name) => slot.set(name, new Y.Map()));
+    if (kind === "cajon" || kind === "guitar") ["lengths", "repeats", "rests"].forEach((name) => slot.set(name, new Y.Map()));
   }
   slot.set("notes", new Y.Map());
   return slot;

@@ -90,7 +90,7 @@ export function LanesPanel({ song, onClose }: Props) {
               + Слова (вигуки)
             </button>
             {/* Піаніно й прямокутників не додають (з 2026-12-18): їм ніде бути — ні смуги, ні свого редактора. */}
-            {(["tab", "cajon"] as const).map((kind) => (
+            {(["tab", "cajon", "guitar"] as const).map((kind) => (
               <button
                 key={kind}
                 type="button"

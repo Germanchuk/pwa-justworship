@@ -4,7 +4,9 @@
  * (`SONG-124`). Доріжка табів — редактор для Акіма (`SONG-135`–`SONG-150`):
  * шість струн, лади, тривалості й паузи; доріжка кахона — редактор ударних
  * (`SONG-155`–`SONG-159`): сітка кроків 1/32 (рядок — удар набору, `kits.ts`),
- * курсор на цілу чверть, а на клавіатурі — та чверть великими клітинками. Решта в них спільна: такти, курсор, функції,
+ * курсор на цілу чверть, а на клавіатурі — та чверть великими клітинками;
+ * доріжка гітари (`SONG-208`–`SONG-211`) — та сама сітка, де рядки — струни, а
+ * ноти їм дає акорд пісні. Решта в них спільна: такти, курсор, функції,
  * виділення, програвання. Стоїть, як горизонтальний, поверх звичайних барів.
  *
  *   [←] [Назва ⌄]                [⋯] [📖|✏️]  ← шапка екрана, одна на всі вигляди (`SONG-151`)
@@ -33,7 +35,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
-import { useCanEditContent } from "#modules/SingleSong/mode";
+import { useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
 import { hasPatterns } from "#modules/Patterns/domain/instruments";
 import type { Pattern } from "#modules/Patterns/domain/pattern";
 import { PatternPicker } from "#modules/Patterns/ui/PatternPicker";
@@ -51,6 +53,7 @@ import {
   lengthAt,
   lineKind,
   linesOf,
+  readCapo,
   readMeta,
   readRange,
   setColumnLength,
@@ -85,12 +88,11 @@ import { usePane, usePaneScroller } from "../../views/pane";
 import { momentNow, useIsBarNow } from "../../views/moment";
 import { leadPane } from "../../views/place";
 import { CompanionPane } from "../../views/SongScreen";
-import { loadCajon, loadTab } from "../../playback/instruments";
+import { loadAcoustic, loadCajon, loadTab } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
-import { staffPlan } from "../../playback/timeline";
+import { inHand, staffPlan } from "../../playback/timeline";
 import { chooseSongEditor } from "../useSongFormat";
 import { useDocVersion } from "../useLinesDoc";
-import { DrumGrid } from "./DrumGrid";
 import { BeatGrid } from "./BeatGrid";
 import { kitOf, type Kit } from "./kits";
 import { barAtTick, barsPlan, nearBeat, spotOf, topBar } from "./bars";
@@ -99,6 +101,7 @@ import { BarFrame } from "./parts";
 import { barsWord, GRID_STEP, NOW_BLEED, PAPER, SELECTED_BLEED } from "./shared";
 import { StaffKeypad } from "./StaffKeypad";
 import { StaffPlay } from "./StaffPlay";
+import { StepGrid, type BarChord } from "./StepGrid";
 import { TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
 import { useMoment } from "./useMoment";
@@ -116,17 +119,26 @@ type Row = { at: LineAt; start: number; columns: StaffColumn[]; section: number;
  * всіх його частин із часом від початку такту, `start` — тік пісні.
  */
 type Bar = { row: Row; from: number; index: number; ticks: number; start: number; parts: BarPart[]; columns: StaffColumn[] };
-/** Курсор: рядок, тік від його початку, вибрана лінія — струна табів (з 0; `null` — не вибрана; в ударних — завжди `null`). */
+/** Курсор: рядок, тік від його початку, вибрана лінія — струна табів (з 0; `null` — не вибрана; у сітці кроків — завжди `null`). */
 type Cursor = { line: Line; pos: number; string: number | null };
 
 /** Скопійовані такти — на весь застосунок, до перезавантаження: вставляються й в іншу пісню (у доріжку того ж виду). */
 let copiedBars: BarClip[] | null = null;
 const NO_REPEATS = { start: false, end: false };
-/** Що редактор каже про вид доріжки: як назвати те, що пишуть, і що грає. */
-const WORDS: Record<StaffKind, { what: string; empty: string; first: string; keypad: string }> = {
-  tab: { what: "таби", empty: "Табів у пісні ще немає", first: "Торкніться такту й виберіть лад — доріжка табів з'явиться в пісні.", keypad: "Клавіатура табів" },
-  cajon: { what: "кахон", empty: "Кахона в пісні ще немає", first: "Торкніться такту й виберіть удар — доріжка кахона з'явиться в пісні.", keypad: "Клавіатура кахона" },
+/** Що редактор каже про вид доріжки: що грає (`what`), що пишуть і як. */
+const WORDS: Record<StaffKind, { what: string; written: string; empty: string; first: string; keypad: string }> = {
+  tab: { what: "таби", written: "таби пишуться", empty: "Табів у пісні ще немає", first: "Торкніться такту й виберіть лад — доріжка табів з'явиться в пісні.", keypad: "Клавіатура табів" },
+  cajon: { what: "кахон", written: "кахон пишеться", empty: "Кахона в пісні ще немає", first: "Торкніться такту й виберіть удар — доріжка кахона з'явиться в пісні.", keypad: "Клавіатура кахона" },
+  guitar: {
+    what: "гітару",
+    written: "гітара пишеться",
+    empty: "Гітари в пісні ще немає",
+    first: "Торкніться такту й поставте удар чи щипок — доріжка гітари з'явиться в пісні. Ноти дасть акорд.",
+    keypad: "Клавіатура гітари",
+  },
 };
+/** Семпли, яких вистачить редактору. */
+const SAMPLES = { tab: loadTab, cajon: loadCajon, guitar: loadAcoustic } satisfies Record<StaffKind, unknown>;
 
 export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | null; kind: StaffKind }) {
   const canEdit = useCanEditContent();
@@ -141,6 +153,10 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const beat = staffBeatTicks(ts);
 
   const kit = kitOf(kind);
+  // Гітара бере акорди, як їх показує Аркуш: у читанні — з моїм каподастром.
+  const capoApplies = useCapoApplies();
+  const { fret, off } = me ? readCapo(song.doc, me) : { fret: 0, off: true };
+  const capo = capoApplies && !off ? fret : 0;
   const words = WORDS[kind];
   // Програвач читає доріжку на кожному такті — бере ту, що на екрані зараз.
   const laneRef = useRef(lane?.id);
@@ -160,6 +176,8 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [dur, setDur] = useState(DEFAULT_DUR);
   const [keypad, setKeypad] = useState(true);
+  /** Гітара: на клавіатурі бій чи перебір (`SONG-210`). */
+  const [strum, setStrum] = useState(true);
   /** Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні. */
   const [start, setStart] = useState<number | null>(null);
   const [clip, setClip] = useState(copiedBars);
@@ -192,6 +210,22 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
         bars.push({ row, from: at, index, ticks: bar.ticks, start: row.start + at, parts: bar.parts, columns });
       });
   });
+  /** Акорди такту `b` (гітара); той, що тягнеться з рядка в рядок, — один. */
+  const chordsOf = (b: Bar): BarChord[] => {
+    const out: BarChord[] = [];
+    b.parts.forEach((p) =>
+      lineTimes[p.ln].blocks
+        .filter((c) => c.from >= p.at && c.from < p.at + p.to - p.from)
+        .forEach((c) => {
+          const [from, to] = [c.from, c.to].map((t) => p.from + t - p.at);
+          const last = out[out.length - 1];
+          if (c.tail && last?.to === from) return void (last.to = to);
+          const { shown, chord } = inHand(c.name, meta.key, capo);
+          out.push({ from, to, name: shown, hand: chord });
+        }),
+    );
+    return out;
+  };
   /** Патерни користувача (`PAT-2`…`PAT-5`); у табів їх ще немає. */
   const library = usePatternBars(hasPatterns(kind) ? kind : null, ts, bars, `${version}:${lane?.id}:${ts}`);
   /** Виділені такти, з яких зараз роблять патерн, — якими були, коли натиснули «Зберегти патерн». */
@@ -210,7 +244,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   /** Тік курсора від початку такту: рух, тривалості й сітка — у ньому, хоч би з якого рядка. */
   const time = kit ? Math.floor((spot?.time ?? 0) / beat) * beat : (spot?.time ?? 0);
   const column = cursorBar?.columns.find((c) => c.time === time) ?? null;
-  // Ударні: курсор — чверть (`SONG-158`); її удари — за клітинками 1/32, у які припадають (і не на їхньому початку).
+  // Сітка кроків: курсор — чверть (`SONG-158`); її удари — за клітинками 1/32, у які припадають (і не на їхньому початку).
   const beatTicks = cursorBar ? Math.min(beat, cursorBar.ticks - time) : beat;
   const hits =
     kit && cursorBar
@@ -235,7 +269,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
       const now = bars.find((b) => `${b.parts[0].ln}:${b.parts[0].at}` === momentNow()?.bar) ?? bars[0];
       return now && moveTo(now, 0);
     }
-    // Ударні — на чверть, таби — на тривалість (`SONG-139`).
+    // Сітка кроків — на чверть, таби — на тривалість (`SONG-139`).
     const to = kit ? (time + beat < spot.bar.ticks ? time + beat : null) : stepRight(spot.bar.columns, time, dur, perBar, spot.bar.ticks);
     if (to !== null) return moveTo(spot.bar, to);
     const next = bars[spot.i + 1];
@@ -342,7 +376,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     clipBars: pastable?.length ?? 0,
     canPaste: !!pastable,
     canRepeatPrev: !!prevBar && !!lane,
-    // Прийоми — лише в табів (`SONG-144`); в ударних їхніх рядів у панелі немає.
+    // Прийоми — лише в табів (`SONG-144`); у решти їхніх рядів у панелі немає.
     effects: kind === "tab" ? (picked ? (picked.effects ?? []) : null) : undefined,
     repeats: cursorBar?.row.repeats.get(cursorBar.index) ?? NO_REPEATS,
     confirm: confirm && { text: confirm.text, onYes: confirm.yes, onNo: () => setConfirm(null) },
@@ -372,7 +406,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
   const plan = barsPlan(bars, { at: startAt?.i ?? at, time: startAt?.time ?? 0, selected, first: () => topBar(scroller.current) });
 
   // Семпли інструмента й роялю — наперед: перший ▶ на них не чекає. Не вийшло — спробує сам ▶.
-  const samples = kit ? loadCajon : loadTab;
+  const samples = SAMPLES[kind];
   useEffect(() => void samples().catch(() => {}), [samples]);
 
   useMoment(song, scroller, live && { ln: lines.findIndex((l) => l.line === live.line), tick: live.pos }, canEdit);
@@ -406,15 +440,15 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
       plan={plan}
       what={words.what}
       selectionKey={selected.map(barNo).join(",")}
-      // Доріжка й тихі акорди під нею (`PLAY-74`).
-      sound={(ln) => staffPlan(song, laneRef.current!, ln)}
+      // Доріжка й тихі акорди під нею (`PLAY-74`), гітара — сама (`PLAY-75`).
+      sound={(ln) => staffPlan(song, laneRef.current!, ln, capo)}
       samples={samples}
       scroller={scroller}
     />
   );
 
   const hint = !bars.length
-    ? `У пісні немає тактів, а ${words.what} пишуться в такти рядка акордів. Розмітьте такти «|» в акордах в Аркуші.`
+    ? `У пісні немає тактів, а ${words.written} в такти рядка акордів. Розмітьте такти «|» в акордах в Аркуші.`
     : canEdit && !lane
       ? words.first
       : !canEdit && !lane
@@ -460,6 +494,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
                   bar={b}
                   label={barNo(b)}
                   kit={kit}
+                  chords={kind === "guitar" ? chordsOf(b) : undefined}
                   pattern={library?.labels[i]}
                   perBar={perBar}
                   beat={beat}
@@ -500,7 +535,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           label={words.keypad}
           input={
             kit ? (
-              <BeatGrid kit={kit} cells={beat / GRID_STEP} count={Math.ceil(beatTicks / GRID_STEP)} hits={hits} onHit={onHit} />
+              <BeatGrid kit={kit} cells={beat / GRID_STEP} count={Math.ceil(beatTicks / GRID_STEP)} hits={hits} onHit={onHit} strum={strum} onStrum={setStrum} />
             ) : (
               <TabFrets frets={live ? [0, 1, 2, 3, 4, 5].map((s) => column?.notes.find((n) => n.line === s)?.value ?? null) : null} onFret={onNote} />
             )
@@ -531,8 +566,9 @@ type StaveProps = {
   bar: Bar;
   /** Номер такту в пісні. */
   label: string;
-  /** Набір ударних — такт сіткою ударних; `null` — таби. */
+  /** Набір — такт сіткою кроків; `null` — таби. */
   kit: Kit | null;
+  chords: BarChord[] | undefined;
   /** Патерн користувача, упізнаний у такті. */
   pattern: string | null | undefined;
   perBar: number;
@@ -540,7 +576,7 @@ type StaveProps = {
   dur: number;
   /** Курсор у цьому такті — тік від його початку, скільки тягнеться й вибрана струна. */
   cursor: { time: number; span: number; line: number | null } | null;
-  /** Тап по такту: курсор сюди; `string` — струна табів під пальцем (ударні — `null`). Немає — читання. */
+  /** Тап по такту: курсор сюди; `string` — струна табів під пальцем (сітка кроків — `null`). Немає — читання. */
   onPick: ((time: number, string: number | null) => void) | undefined;
   /** Лінія старту в цьому такті й дотик, що її ставить. */
   start: number | null;
@@ -553,14 +589,14 @@ type StaveProps = {
 };
 
 /** Такт — стан на всю ширину, без слів: їх показує вигляд пісні згори (`SONG-173`). */
-function Stave({ bar, label, kit, pattern, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
+function Stave({ bar, label, kit, chords, pattern, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
   const { row, ticks, columns, parts, index } = bar;
   const now = useIsBarNow(`${parts[0].ln}:${parts[0].at}`);
   const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), start, onStart, selected, selecting, onSelect };
   return (
     <BarFrame parts={parts} ticks={ticks}>
       {kit ? (
-        <DrumGrid {...props} kit={kit} pattern={pattern} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} />
+        <StepGrid {...props} kit={kit} chords={chords} pattern={pattern} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} />
       ) : (
         <TabStaff {...props} dur={dur} cursor={cursor} onPick={onPick} />
       )}

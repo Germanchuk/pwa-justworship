@@ -6,12 +6,13 @@
  *               [≡]  Смуга — усі доріжки на часі, як у DAW
  *   ДОРІЖКИ     [🎸] Таби · Акім — редактор табів
  *               [🥁] Кахон — редактор ударних
+ *               [⇅]  Гітара — редактор акустичної гітари
  *               [🎤] Вокал · Оля — редактор вокалу
  *               [≡]  Вигуки — у смузі
  *   [+ Нова доріжка]                                ← лише в правці (`SONG-79`)
  *
- * Таби, кахон і вокал відкривають свій редактор — табів (`SONG-135`), ударних
- * (`SONG-155`) і вокалу (`SONG-179`), текстові доріжки — смугу. Піаніно й прямокутників тут немає
+ * Таби, кахон, гітара й вокал відкривають свій редактор — табів (`SONG-135`),
+ * ударних (`SONG-155`), гітари (`SONG-208`) і вокалу (`SONG-179`), текстові доріжки — смугу. Піаніно й прямокутників тут немає
  * (з 2026-12-18): у смузі клітинкових доріжок не показують, а свого
  * редактора в них немає — наявні лишаються в пісні, але ніде не видно.
  * «Нова доріжка» — вид і назва (`SONG-153`).
@@ -40,18 +41,19 @@ const WHOLE: { kind: Exclude<SongEditorKind, "lane">; name: string; note: string
 ];
 
 /** Види нової доріжки — у тому порядку, як їх пропонує форма. */
-const ADD_KINDS = ["tab", "cajon", "vocal", "text"] as const satisfies readonly AddedKind[];
+const ADD_KINDS = ["tab", "cajon", "guitar", "vocal", "text"] as const satisfies readonly AddedKind[];
 type NewKind = (typeof ADD_KINDS)[number];
 /** Що сказати про вид у формі нової доріжки. */
 const KIND_ABOUT: Record<NewKind, string> = {
   tab: "Свій редактор: такт за тактом, з телефона.",
   cajon: "Свій редактор: удари сіткою кроків, як у драм-машині.",
+  guitar: "Свій редактор: бій і перебір сіткою кроків. Ноти дає акорд пісні.",
   vocal: "Свій редактор: нота на кожен склад слів. Доріжка на голос; ритм нового — як у першого.",
   text: "Видно в смузі; свого редактора в цього виду ще немає.",
 };
 
 /** Що написати під доріжкою зі своїм редактором. */
-const EDITOR_NOTE: Partial<Record<LaneKind, string>> = { tab: "редактор табів", cajon: "редактор ударних", vocal: "редактор вокалу" };
+const EDITOR_NOTE: Partial<Record<LaneKind, string>> = { tab: "редактор табів", cajon: "редактор ударних", guitar: "редактор акустичної гітари", vocal: "редактор вокалу" };
 
 /** Додані доріжки пісні й доріжка, що зараз у редакторі доріжки (та, що на екрані). */
 function useLanes() {
@@ -59,7 +61,7 @@ function useLanes() {
   useDocVersion(song?.doc ?? null);
   const kind = useSongEditorKind();
   const chosen = useChosenLane();
-  // Доріжки, яким є де бути: зі своїм редактором (таби, кахон, вокал) і текстові — у смузі.
+  // Доріжки, яким є де бути: зі своїм редактором (таби, кахон, гітара, вокал) і текстові — у смузі.
   const lanes = song ? songLanes(song.doc).filter((l) => !isBuiltinKind(l.kind) && (hasOwnEditor(l.kind) || l.kind === "text")) : [];
   const staff = kind === "lane" && song ? editedLane(song.doc, chosen) : null;
   return { song, kind, lanes, staff };
@@ -201,7 +203,7 @@ function NewLane({ onCancel, onCreate }: { onCancel: () => void; onCreate: (kind
     <div className="px-5 pt-3">
       <DrawerTitle className="pb-3 text-lg font-bold text-[#1e3a8a]">Нова доріжка</DrawerTitle>
       <div className="mb-1.5 text-[13px] font-bold text-stone-500">Вид</div>
-      <div role="radiogroup" aria-label="Вид доріжки" className="grid grid-cols-4 gap-2">
+      <div role="radiogroup" aria-label="Вид доріжки" className="grid grid-cols-5 gap-1.5">
         {ADD_KINDS.map((k) => {
           const Icon = LANE_ICON[k];
           return (

@@ -26,7 +26,7 @@ export default function Patterns() {
         <p className="mt-4 text-muted-foreground">{failed ? "Не вдалося завантажити патерни. Перевірте зв'язок." : "Завантаження…"}</p>
       ) : !patterns.length ? (
         <p className="mt-4 text-muted-foreground">
-          Патернів ще немає. У редакторі кахона виділіть такти довгим тапом і натисніть «Зберегти патерн» — він з'явиться тут і в кожній вашій пісні.
+          Патернів ще немає. У редакторі кахона чи гітари виділіть такти довгим тапом і натисніть «Зберегти патерн» — він з'явиться тут і в кожній вашій пісні.
         </p>
       ) : (
         (Object.keys(INSTRUMENTS) as PatternInstrument[]).map((instrument) => {

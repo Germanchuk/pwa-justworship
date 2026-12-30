@@ -271,6 +271,8 @@ class LanePlayer {
         // Нота такту, що йде в наступний рядок, звучить і там (`SONG-174`); проміжок скінчився раніше за рядок — обрізаємо.
         if (hit.kind === "tab") s.kit.tab(hit.string, hit.fret, time, hit.length ? (to < plan.length ? Math.min(hit.length, to - hit.tick) : hit.length) * spt : 0);
         else if (hit.kind === "cajon") s.kit.cajon(hit.hit, time);
+        else if (hit.kind === "hand") s.kit.hand(hit.chord, time);
+        else if (hit.kind === "guitar") s.kit.guitar(hit.play, hit.notes, time);
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else if (hit.kind === "voice") {
           const seconds = this.rings(s, hit, to) * spt;

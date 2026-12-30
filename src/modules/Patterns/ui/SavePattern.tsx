@@ -53,7 +53,7 @@ export function SavePattern({ source, same, onSave, onClose }: Props) {
                 maxLength={NAME_MAX}
                 autoFocus
                 autoComplete="off"
-                placeholder="Бочка 4"
+                placeholder={draft?.instrument === "guitar" ? "Шістка" : "Бочка 4"}
                 onChange={(e) => setName(e.target.value)}
                 className="h-11 w-full rounded-xl border-[1.5px] border-[#3b82f6] bg-white px-3.5 text-base font-semibold text-[#1e3a8a] outline-none placeholder:font-normal placeholder:text-stone-400"
               />

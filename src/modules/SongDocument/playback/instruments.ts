@@ -1,5 +1,5 @@
 /**
- * Тембри програвання доріжок (ADR-0009) — дешеві, синтезовані, крім гітари,
+ * Тембри програвання доріжок (ADR-0009) — дешеві, синтезовані, крім гітар,
  * кахона й рояля (семпли, `loadSamples`); судить вухо. Кожен виклик — подія в момент
  * `time` (секунди аудіоконтексту), тож звучить точно, навіть якщо запланована
  * наперед.
@@ -7,6 +7,9 @@
  *  - таби — семпли електрогітари, трохи овердрайву й кімнати, по семплеру на
  *    струну: новий щипок тієї ж струни глушить попередній, як на гітарі; нота
  *    з тривалістю (редактор для Акіма) глушиться в її кінці; `x` — глухий клац;
+ *  - гітара (бій і перебір) — семпли акустики, теж по семплеру на струну: струна
+ *    бринить до наступного щипка чи поки ліва рука не взяла інший акорд; удар
+ *    зачіпає струни одну за одною, ✕ — глухий;
  *  - кахон — семпли справжнього кахона: бочка, робочий, хет, два томи; під
  *    кожним — тихіший синтезований шар (щільніше);
  *  - акорди — рояль, двома руками, як піаніст (`voiceChord`);
@@ -17,18 +20,20 @@
  *  - відлік і метроном — дерев'яний клац.
  */
 import * as Tone from "tone";
-import { Chord, Midi, Note } from "@tonaljs/tonal";
+import { Midi } from "@tonaljs/tonal";
 import { wakeAudio } from "#utils/wakeAudio";
-import type { CajonHit } from "./timeline";
+import { chordPitches } from "./chordPitches";
+import { OPEN_STRINGS } from "./guitarChord";
+import type { CajonHit, GuitarPlay } from "./timeline";
 import { humanForce, otherTake } from "./variety";
-import { voiceChord, type ChordTones, type Hands } from "./voiceChord";
-
-/** Відкриті струни (MIDI) згори донизу, як рядки табів: e B G D A E. */
-const OPEN = [64, 59, 55, 50, 45, 40];
+import { voiceChord, type Hands } from "./voiceChord";
 
 // Електрогітара Karoryfer Samples з набору tonejs-instruments (Nicholaus Brosowsky), CC-BY 3.0.
 // Семпл на кожну малу терцію E2–C6, тож Sampler розтягує ≤ ±1.5 півтона; обрізані до 3 с.
 const GUITAR_URLS = import.meta.glob<string>("./guitar/*.mp3", { eager: true, query: "?url", import: "default" });
+// Акустична гітара з того самого набору tonejs-instruments, MIT: семпл на малу терцію E2–C5, моно,
+// 3,5 с; тишу перед щипком відрізано, хвіст стишено.
+const ACOUSTIC_URLS = import.meta.glob<string>("./acoustic/*.mp3", { eager: true, query: "?url", import: "default" });
 // Кахон VCSL (Versilian Studios), CC0: бас, слеп (снейр), том — бас із серединою на 3 півтони
 // вище (M), вищий том (U) — той самий ще на 4 півтони вище, закритий хет — тихий слеп, лише
 // верхи й коротко. По три варіанти удару (B1–B3): два — окремі записи, третій — з першого, трохи
@@ -46,9 +51,16 @@ const CAJON_NOTE: Record<CajonHit, number> = { B: 36, T: 40, H: 44, M: 48, U: 52
 /** Сила удару: хет тихий, як його й грають, — пальцями між долями. */
 const CAJON_FORCE: Record<CajonHit, number> = { B: 1, T: 0.8, H: 0.4, M: 0.75, U: 0.75 };
 
+/** Сила щипка й удару — на кожну струну: шість разом не мають бути вшестеро гучніші за одну; догори б'ють легше. */
+const GUITAR_FORCE: Record<GuitarPlay, number> = { pluck: 0.8, down: 0.5, up: 0.36, mute: 0.3 };
+/** Через скільки секунд рука зачіпає наступну струну. */
+const STRUM_STEP = 0.009;
+/** Глухий удар: струни лише клацають під долонею, с. */
+const MUTED = 0.03;
+
 type SampleSet = Record<number, AudioBuffer>;
-/** Семпли за MIDI-нотою: гітара й рояль — за висотою, кахон — `CAJON_NOTE` і варіант. Чого немає, те мовчить. */
-export type Samples = { guitar?: SampleSet; cajon?: SampleSet; piano?: SampleSet };
+/** Семпли за MIDI-нотою: гітари (`guitar` — електро, табам) й рояль — за висотою, кахон — `CAJON_NOTE` і варіант. Чого немає, те мовчить. */
+export type Samples = { guitar?: SampleSet; acoustic?: SampleSet; cajon?: SampleSet; piano?: SampleSet };
 
 const loadSet = (urls: Record<string, string>, noteOf: (name: string) => number) =>
   Promise.all(
@@ -85,10 +97,13 @@ export const loadTab = once(async (): Promise<Samples> => {
   return { guitar, ...piano };
 });
 
+/** Акустика — усе, що треба редактору гітари: акорди веде вона сама. */
+export const loadAcoustic = once(async (): Promise<Samples> => ({ acoustic: await loadSet(ACOUSTIC_URLS, pitchOf) }));
+
 /** Семпли всіх доріжок; перший ▶ чекає на них. */
 export const loadSamples = once(async (): Promise<Samples> => {
-  const [tab, cajon] = await Promise.all([loadTab(), loadCajon()]);
-  return { ...tab, ...cajon };
+  const [tab, cajon, acoustic] = await Promise.all([loadTab(), loadCajon(), loadAcoustic()]);
+  return { ...tab, ...cajon, ...acoustic };
 });
 
 /** Тиша перед щипком (затримка кодека mp3) запізнила б його проти долі. */
@@ -101,6 +116,10 @@ export type Kit = {
   /** `seconds` — скільки звучить; 0 — до наступного щипка струни чи поки не згасне. */
   tab: (string: number, fret: number | "x", time: number, seconds?: number) => void;
   cajon: (hit: CajonHit, time: number) => void;
+  /** Гітара: ліва рука тримає акорд `chord` (`null` — жодного); узяла інший — усе, що бриніло, гасне. */
+  hand: (chord: string | null, time: number) => void;
+  /** Гітара: щипок чи удар; `notes` — у тому порядку, як рука зачіпає струни (з 1). */
+  guitar: (play: GuitarPlay, notes: readonly { string: number; midi: number }[], time: number) => void;
   chord: (name: string, seconds: number, time: number) => void;
   /** `seconds` — скільки тримати; 0 — ваншот, згасає сам. */
   note: (midi: number, time: number, seconds: number) => void;
@@ -108,20 +127,6 @@ export type Kit = {
   click: (time: number) => void;
   dispose: () => void;
 };
-
-const pitchClass = (name: string) => {
-  const midi = Midi.toMidi(`${name}4`);
-  return midi == null ? null : ((midi % 12) + 12) % 12;
-};
-
-/** Звуки акорду за назвою (`Am7`, `F/A`); не акорд і не нота — `null`. */
-export function chordPitches(name: string): ChordTones | null {
-  const [symbol, slash] = name.split("/");
-  const parsed = Chord.get(symbol.replace(/^([A-G][#b]?)4$/, "$1sus4")); // `D4` музиканти пишуть замість `Dsus4`
-  const pcs = (parsed.notes.length ? parsed.notes : [Note.get(symbol).name].filter(Boolean)).map(pitchClass).filter((pc): pc is number => pc != null);
-  if (!pcs.length) return null;
-  return { pcs, bass: (slash ? pitchClass(Note.get(slash).name) : null) ?? pcs[0] };
-}
 
 const hz = (midi: number) => Tone.Frequency(midi, "midi").toFrequency();
 
@@ -172,7 +177,7 @@ export async function soundChord(name: string) {
   hush = window.setTimeout(release, 1600);
 }
 
-/** `samples` — з `loadSamples`, `loadTab`, `loadCajon` чи `loadPiano`; чого в них немає, те мовчить. `clickDb` — гучність кліку. */
+/** `samples` — з `loadSamples` чи з `load…` одного редактора; чого в них немає, те мовчить. `clickDb` — гучність кліку. */
 export function createKit(samples: Samples, clickDb = -2): Kit {
   const out = new Tone.Volume(-10).toDestination(); // удари кахона й акорд разом не перевантажують вихід
   const nodes: { dispose: () => unknown }[] = [out];
@@ -203,9 +208,14 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
   const cabinet = add(new Tone.Filter({ type: "lowpass", frequency: 4000, rolloff: -24 }).connect(room));
   const drive = add(new Tone.Distortion({ distortion: 0.1, oversample: "4x" }).connect(cabinet));
   const { guitar } = samples;
-  const strings = guitar ? OPEN.map(() => add(new Tone.Sampler({ urls: guitar, release: 0.08 }).connect(drive))) : [];
+  const strings = guitar ? OPEN_STRINGS.map(() => add(new Tone.Sampler({ urls: guitar, release: 0.08 }).connect(drive))) : [];
   const muteFilter = add(new Tone.Filter({ type: "bandpass", frequency: 1400, Q: 1.2 }).connect(out));
   const mute = add(new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.001, decay: 0.04, sustain: 0 }, volume: -10 }).connect(muteFilter));
+
+  // Акустика — без овердрайву, одразу в кімнату. Глухий удар — ті самі струни на мить і клац долоні.
+  const { acoustic } = samples;
+  const body = acoustic && OPEN_STRINGS.map(() => add(new Tone.Sampler({ urls: acoustic, release: 0.12 }).connect(room)));
+  let held: string | null = null;
 
   // Кахон: наступний удар того самого виду — інший варіант і ледь інша сила, як у живих рук.
   const cajon = samples.cajon && add(new Tone.Sampler({ urls: samples.cajon, volume: 1 }).connect(out));
@@ -265,8 +275,8 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
         const s = strings[string - 1];
         if (!s) return;
         s.releaseAll(time);
-        if (seconds > 0) s.triggerAttackRelease(hz(OPEN[string - 1] + fret), seconds, time);
-        else s.triggerAttack(hz(OPEN[string - 1] + fret), time);
+        if (seconds > 0) s.triggerAttackRelease(hz(OPEN_STRINGS[string - 1] + fret), seconds, time);
+        else s.triggerAttack(hz(OPEN_STRINGS[string - 1] + fret), time);
       }),
     cajon: (hit, time) =>
       safely(() => {
@@ -275,6 +285,27 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
         if (!cajon) return;
         const next = (take[hit] = otherTake(take[hit], CAJON_TAKES));
         cajon.triggerAttack(hz(CAJON_NOTE[hit] + next), time, CAJON_FORCE[hit] * force);
+      }),
+    hand: (chord, time) =>
+      safely(() => {
+        if (chord !== held) body?.forEach((s) => s.releaseAll(time));
+        held = chord;
+      }),
+    guitar: (play, notes, time) =>
+      safely(() => {
+        if (play === "mute") {
+          body?.forEach((s) => s.releaseAll(time)); // долоня лягає на всі струни
+          mute.triggerAttackRelease(0.05, at(mute, time));
+        }
+        const force = GUITAR_FORCE[play] * humanForce();
+        notes.forEach(({ string, midi }, i) => {
+          const s = body?.[string - 1];
+          if (!s) return;
+          const t = time + i * STRUM_STEP;
+          s.releaseAll(t);
+          if (play === "mute") s.triggerAttackRelease(hz(midi), MUTED, t, force);
+          else s.triggerAttack(hz(midi), t, force);
+        });
       }),
     chord: (name, seconds, time) =>
       safely(() => {

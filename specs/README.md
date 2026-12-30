@@ -55,7 +55,8 @@
     - [display-filters](entities/band/song/features/display-filters/requirements.md) — фільтри показу
     - [strip](entities/band/song/features/strip/requirements.md) — смуга: пісня з висоти пташиного польоту для музичного директора й обговорень гурту; телефон лежачи й ПК
     - [akim-editor](entities/band/song/features/akim-editor/requirements.md) — редактор для Акіма: таби з телефона
-    - [drum-editor](entities/band/song/features/drum-editor/requirements.md) — редактор ударних: кахон нотним станом
+    - [drum-editor](entities/band/song/features/drum-editor/requirements.md) — редактор ударних: кахон сіткою кроків
+    - [guitar-editor](entities/band/song/features/guitar-editor/requirements.md) — редактор гітари: бій і перебір, ноти дає акорд пісні
     - [copy-paste](entities/band/song/features/copy-paste/requirements.md) — копіювання й вставка
     - [drone](entities/band/song/features/drone/requirements.md) — дрон; метроном — під автоскрол
     - [lane-playback](entities/band/song/features/lane-playback/requirements.md) — програвання доріжок

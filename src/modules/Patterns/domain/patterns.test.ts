@@ -70,6 +70,13 @@ describe("новий патерн з тактів (PAT-2)", () => {
   });
 });
 
+it("гітара: удар униз, угору й щипок струни — різні патерни (PAT-10)", () => {
+  const beat = (line: number) => [0, 96, 192, 288].map((t) => hit(t, line));
+  const guitar = [6, 7, 5].map((line, i): Pattern => ({ ...pattern(i, ["Вниз", "Вгору", "Шоста"][i], beat(line)), instrument: "guitar" }));
+  const found = recognize(indexPatterns(guitar), [beat(5), beat(7), beat(6), beat(8)].map((notes) => barKey("guitar", bar(...notes))));
+  expect(found.map((m) => m && matchLabel(m))).toEqual(["Шоста", "Вгору", "Вниз", null]);
+});
+
 it("велика бібліотека й довга пісня — мілісекунди (PAT-4)", () => {
   const rnd = (n: number) => Array.from({ length: 12 }, (_, i) => hit(((n * 7 + i * i * 5) % 32) * 12, (n + i) % 5));
   const patterns = Array.from({ length: 500 }, (_, n) => pattern(n, `П${n}`, rnd(n)));

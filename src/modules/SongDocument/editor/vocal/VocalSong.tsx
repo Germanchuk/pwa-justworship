@@ -58,9 +58,10 @@ import {
 import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { focusStart } from "../../autoscroll/axes";
 import { timedLines } from "../../autoscroll/run";
-import { chordPitches, loadPiano, soundChord, soundNote } from "../../playback/instruments";
+import { chordPitches, soundName } from "../../playback/chordPitches";
+import { loadPiano, soundChord, soundNote } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
-import { soundName, takePlan, vocalPlan } from "../../playback/timeline";
+import { takePlan, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
 import { leadPane } from "../../views/place";
 import { CompanionPane } from "../../views/SongScreen";

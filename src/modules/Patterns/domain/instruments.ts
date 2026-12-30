@@ -1,7 +1,7 @@
 /**
- * Інструменти, для яких є патерни. Новий редактор (гітара) додає сюди рядок:
- * що в такті звучить, а що — лише слід запису. Решта модуля про інструменти
- * не знає.
+ * Інструменти, для яких є патерни, — у кожного своя бібліотека. Новий редактор
+ * додає сюди рядок: що в такті звучить, а що — лише слід запису. Решта модуля
+ * про інструменти не знає.
  */
 import { TICKS } from "#modules/SongDocument/model/cells";
 import type { PatternNote } from "./pattern";
@@ -11,14 +11,14 @@ type InstrumentRules = {
   normalize: (notes: readonly PatternNote[]) => PatternNote[];
 };
 
-/** Клітинка сітки ударних — 1/32 (`SONG-157`). */
-const DRUM_STEP = TICKS / 32;
+/** Клітинка сітки кроків — 1/32 (`SONG-157`). */
+const CELL = TICKS / 32;
 
-/** Удар ударних — ваншот у клітинці 1/32: де саме в ній він записаний, не видно (`SONG-157`). */
-function drumHits(notes: readonly PatternNote[]): PatternNote[] {
+/** Удар сітки кроків — ваншот у клітинці 1/32: де саме в ній він записаний, не видно (`SONG-157`). */
+function cellHits(notes: readonly PatternNote[]): PatternNote[] {
   const cells = new Map(
     notes.map((n) => {
-      const time = Math.floor(n.time / DRUM_STEP) * DRUM_STEP;
+      const time = Math.floor(n.time / CELL) * CELL;
       return [`${time}/${n.line}`, { time, line: n.line, value: "o" }] as const;
     }),
   );
@@ -26,7 +26,9 @@ function drumHits(notes: readonly PatternNote[]): PatternNote[] {
 }
 
 export const INSTRUMENTS = {
-  cajon: { normalize: drumHits },
+  cajon: { normalize: cellHits },
+  // Ладів у патерні немає: лінія — струна чи удар, а ноти дає акорд того такту, куди патерн ляже.
+  guitar: { normalize: cellHits },
 } satisfies Record<string, InstrumentRules>;
 
 export type PatternInstrument = keyof typeof INSTRUMENTS;
