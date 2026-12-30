@@ -12,7 +12,7 @@ export type Tab = "home" | "band" | "search" | "profile";
 export function activeTab(pathname: string): Tab | null {
   if (pathname === Routes.Root) return "home";
   if (matchPath(Routes.SearchSongs, pathname)) return "search";
-  if (matchPath(Routes.Preferences, pathname)) return "profile";
+  if (matchPath(Routes.Preferences, pathname) || matchPath(Routes.Patterns, pathname)) return "profile";
   const band = matchPath(`${Routes.Band}/*`, pathname)?.params.bandId;
   // `/bands/new` і `/bands/join` теж підпадають під `:bandId` — це не гурти.
   if (band && band !== "new" && band !== "join") return "band";

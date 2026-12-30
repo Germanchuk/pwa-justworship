@@ -34,6 +34,10 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
+import { hasPatterns } from "#modules/Patterns/domain/instruments";
+import type { Pattern } from "#modules/Patterns/domain/pattern";
+import { PatternPicker } from "#modules/Patterns/ui/PatternPicker";
+import { SavePattern } from "#modules/Patterns/ui/SavePattern";
 import {
   addLane,
   barNumber,
@@ -98,6 +102,7 @@ import { StaffPlay } from "./StaffPlay";
 import { TabFrets } from "./TabFrets";
 import { TabStaff } from "./TabStaff";
 import { useMoment } from "./useMoment";
+import { usePatternBars } from "./usePatternBars";
 
 /** Тривалість, вибрана на клавіатурі спершу, — восьма. */
 const DEFAULT_DUR = 48;
@@ -126,7 +131,7 @@ const WORDS: Record<StaffKind, { what: string; empty: string; first: string; key
 export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | null; kind: StaffKind }) {
   const canEdit = useCanEditContent();
   const me = useCurrentUsername() ?? null;
-  useDocVersion(song.doc);
+  const version = useDocVersion(song.doc);
   const pane = usePane();
   const paneScroller = usePaneScroller("staff");
   const scroller = useRef<HTMLDivElement>(null);
@@ -187,6 +192,10 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
         bars.push({ row, from: at, index, ticks: bar.ticks, start: row.start + at, parts: bar.parts, columns });
       });
   });
+  /** Патерни користувача (`PAT-2`…`PAT-5`); у табів їх ще немає. */
+  const library = usePatternBars(hasPatterns(kind) ? kind : null, ts, bars, `${version}:${lane?.id}:${ts}`);
+  /** Виділені такти, з яких зараз роблять патерн, — якими були, коли натиснули «Зберегти патерн». */
+  const [draft, setDraft] = useState<ReturnType<NonNullable<typeof library>["draftOf"]> | null>(null);
   const lineOf = (p: BarPart) => lines[p.ln].line;
   const barNo = (b: Bar) => barNumber(b.start, ts);
   // Виділені — живі (рядок є й такт у ньому), по порядку пісні.
@@ -299,12 +308,16 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
 
   /**
    * Такти `clips` підряд з такту курсора, через рядки (`SONG-148`). Там ноти,
-   * такт коротший чи пісня скінчиться раніше — спершу перепитати.
+   * такт коротший чи пісня скінчиться раніше — спершу перепитати. `after` —
+   * коли вставлено.
    */
-  const pasteBars = (clips: BarClip[]) => {
+  const pasteBars = (clips: BarClip[], after?: () => void) => {
     if (at < 0) return;
     const targets = bars.slice(at, at + clips.length);
-    const run = () => writeAll((slotOf) => targets.forEach((b, k) => writeBar(slotOf, b, clips[k])));
+    const run = () => {
+      writeAll((slotOf) => targets.forEach((b, k) => writeBar(slotOf, b, clips[k])));
+      after?.();
+    };
     const busy = targets.filter((b) => b.columns.length);
     const cut = targets.filter((b, k) => !clipFits(clips[k], b.ticks));
     const list = (bs: Bar[]) => `${bs.length > 1 ? "Такти" : "Такт"} ${bs.map(barNo).join(", ")}`;
@@ -315,6 +328,12 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
     ].filter(Boolean);
     if (!text.length) return run();
     setConfirm({ text: `${text.join(" ")} Вставити?`, yes: () => (setConfirm(null), run()) });
+  };
+
+  /** Патерн з такту курсора; курсор — у такт за ним, тож партія набирається тап за тапом (`PAT-3`). */
+  const placePattern = (p: Pattern) => {
+    const next = bars[at + p.bars.length];
+    if (library) pasteBars(library.clipsOf(p), () => next && moveTo(next, 0));
   };
 
   const tools = {
@@ -441,6 +460,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
                   bar={b}
                   label={barNo(b)}
                   kit={kit}
+                  pattern={library?.labels[i]}
                   perBar={perBar}
                   beat={beat}
                   dur={dur}
@@ -462,7 +482,12 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
         <div data-staff-selection="" className="shrink-0 border-t border-stone-300" style={{ background: PAPER, paddingBottom: canEdit || play ? undefined : "env(safe-area-inset-bottom)" }}>
           <div className="mx-auto flex w-full max-w-xl items-center gap-2 py-0.5 pl-3 pr-1 text-sm text-stone-700">
             <span aria-hidden className="size-3 rounded-sm bg-blue-500/40" />
-            <span className="flex-1">Виділено: {barsWord(selected.length)}</span>
+            <span className="min-w-0 flex-1 truncate">Виділено: {barsWord(selected.length)}</span>
+            {library && (
+              <button type="button" onClick={() => setDraft(library.draftOf(selected))} className="h-9 shrink-0 rounded-lg px-2 font-semibold text-teal-800 active:bg-black/10">
+                Зберегти патерн
+              </button>
+            )}
             <button type="button" onClick={() => setSelection([])} aria-label="Зняти виділення" title="Зняти виділення" className="flex h-9 items-center gap-1 rounded-lg px-2 active:bg-black/10">
               Зняти
               <X className="size-4" />
@@ -488,6 +513,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           onRight={right}
           onUndo={() => undo(song)}
           tools={tools}
+          patterns={library && <PatternPicker patterns={library.patterns} failed={library.failed} barTicks={library.barTicks} enabled={!!live} onPick={placePattern} />}
         />
       )}
       {/* Режим змінився — програвач починає наново, з тишею. */}
@@ -496,6 +522,7 @@ export function StaffSong({ song, lane, kind }: { song: Song; lane: LaneDef | nu
           {play}
         </PlayRow>
       )}
+      {library && draft && <SavePattern {...draft} onSave={(p) => library.create(p).then(() => setSelection([]))} onClose={() => setDraft(null)} />}
     </div>
   );
 }
@@ -506,6 +533,8 @@ type StaveProps = {
   label: string;
   /** Набір ударних — такт сіткою ударних; `null` — таби. */
   kit: Kit | null;
+  /** Патерн користувача, упізнаний у такті. */
+  pattern: string | null | undefined;
   perBar: number;
   beat: number;
   dur: number;
@@ -524,14 +553,14 @@ type StaveProps = {
 };
 
 /** Такт — стан на всю ширину, без слів: їх показує вигляд пісні згори (`SONG-173`). */
-function Stave({ bar, label, kit, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
+function Stave({ bar, label, kit, pattern, perBar, beat, dur, cursor, onPick, start, onStart, selected, selecting, onSelect }: StaveProps) {
   const { row, ticks, columns, parts, index } = bar;
   const now = useIsBarNow(`${parts[0].ln}:${parts[0].at}`);
   const props = { label, ticks, perBar, beat, columns, repeats: row.repeats.get(index), start, onStart, selected, selecting, onSelect };
   return (
     <BarFrame parts={parts} ticks={ticks}>
       {kit ? (
-        <DrumGrid {...props} kit={kit} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} />
+        <DrumGrid {...props} kit={kit} pattern={pattern} cursor={cursor} onPick={onPick && ((time) => onPick(time, null))} />
       ) : (
         <TabStaff {...props} dur={dur} cursor={cursor} onPick={onPick} />
       )}

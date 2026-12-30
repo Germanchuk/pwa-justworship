@@ -9,12 +9,13 @@
  *   ударні — чверть сіткою (`BeatGrid`)    такт        такт       такт       попередній
  *   𝅗𝅥 ♩ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰 ♩. ♪. ³ ³ ⁵  (лише таби)  (таби) бенд  реліз  вібрато  |:  :|
  *                                         (таби) P.M.  /  \    ударні — лише |:  :|
- *   ≡  ↶  𝄾  DEL  ←  →                    ← панель, скасувати, пауза (лише таби), стерти колонку, курсор
+ *   ≡  ▦  ↶  𝄾  DEL  ←  →                 ← панель, патерни (лише ударні), скасувати, пауза (лише таби), стерти колонку, курсор
  *
  * Виділені такти (`SONG-147`) — дії з ними замість такту курсора; вставка
- * поверх нот перепитує тут же, у панелі (`SONG-148`).
+ * поверх нот перепитує тут же, у панелі (`SONG-148`). «▦» — третя панель:
+ * патерни користувача (`PAT-3`), вставка з неї перепитує так само.
  */
-import { ArrowLeft, ArrowRight, Menu, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, LayoutGrid, Menu, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { noteShape, QUINT, type TabEffect } from "../../model";
@@ -80,16 +81,24 @@ type Props = {
   onRight: () => void;
   onUndo: () => void;
   tools: StaffTools;
+  /** Панель патернів (`PatternPicker`); немає — у цього виду їх немає, і кнопки теж. */
+  patterns?: ReactNode;
 };
 
-export function StaffKeypad({ label, input, durations, picked, filled, onDel, onLeft, onRight, onUndo, tools }: Props) {
-  const [functions, setFunctions] = useState(false);
+export function StaffKeypad({ label, input, durations, picked, filled, onDel, onLeft, onRight, onUndo, tools, patterns }: Props) {
+  /** Що в полі введення замість нот. */
+  const [panel, setPanel] = useState<"tools" | "patterns" | null>(null);
+  const toggle = (to: "tools" | "patterns") => setPanel(panel === to ? null : to);
   return (
     <Keypad
       label={label}
       input={
-        functions ? (
+        panel && tools.confirm ? (
+          <Confirm {...tools.confirm} />
+        ) : panel === "tools" ? (
           <ToolsPanel tools={tools} />
+        ) : panel === "patterns" && patterns ? (
+          patterns
         ) : (
           <div className="flex h-full flex-col">
             <div className="min-h-0 flex-1">{input}</div>
@@ -118,9 +127,14 @@ export function StaffKeypad({ label, input, durations, picked, filled, onDel, on
         )
       }
     >
-      <button type="button" className={ACTION} onClick={() => setFunctions(!functions)} aria-label="Функції" aria-pressed={functions} title="Функції" style={{ background: functions ? CURSOR : undefined }}>
+      <button type="button" className={ACTION} onClick={() => toggle("tools")} aria-label="Функції" aria-pressed={panel === "tools"} title="Функції" style={{ background: panel === "tools" ? CURSOR : undefined }}>
         <Menu className="size-6" />
       </button>
+      {patterns && (
+        <button type="button" className={ACTION} onClick={() => toggle("patterns")} aria-label="Патерни" aria-pressed={panel === "patterns"} title="Патерни" style={{ background: panel === "patterns" ? CURSOR : undefined }}>
+          <LayoutGrid className="size-5" />
+        </button>
+      )}
       <button type="button" className={ACTION} onClick={onUndo} aria-label="Скасувати" title="Скасувати">
         <Undo2 className="size-5" />
       </button>
@@ -149,20 +163,6 @@ function ToolsPanel({ tools: t }: { tools: StaffTools }) {
       {icon}
     </Tool>
   );
-  if (t.confirm)
-    return (
-      <div role="alertdialog" aria-label="Вставити поверх?" className="mx-auto flex h-full max-w-xl flex-col justify-center gap-3 px-4">
-        <p className="text-[15px] leading-snug text-stone-800">{t.confirm.text}</p>
-        <div className="flex gap-2">
-          <button type="button" className="h-11 flex-1 touch-manipulation rounded-lg bg-primary font-semibold text-primary-foreground active:opacity-80" onClick={t.confirm.onYes}>
-            Вставити
-          </button>
-          <button type="button" className="h-11 flex-1 touch-manipulation rounded-lg bg-black/5 text-stone-700 active:bg-black/10" onClick={t.confirm.onNo}>
-            Залишити як є
-          </button>
-        </div>
-      </div>
-    );
   const some = t.bar || t.selected > 0;
   return (
     <div className={cn("mx-auto grid h-full max-w-xl", t.effects === undefined ? "grid-rows-2" : "grid-rows-3")}>
@@ -196,6 +196,23 @@ function ToolsPanel({ tools: t }: { tools: StaffTools }) {
           {effect("slide-down", "Слайд униз", <Glyph d="M4 6 L26 24" />)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Вставка поверх нот чи не вся влазить (`SONG-148`) — питання на місці панелі, з якої вставляли. */
+function Confirm({ text, onYes, onNo }: NonNullable<StaffTools["confirm"]>) {
+  return (
+    <div role="alertdialog" aria-label="Вставити поверх?" className="mx-auto flex h-full max-w-xl flex-col justify-center gap-3 px-4">
+      <p className="text-[15px] leading-snug text-stone-800">{text}</p>
+      <div className="flex gap-2">
+        <button type="button" className="h-11 flex-1 touch-manipulation rounded-lg bg-primary font-semibold text-primary-foreground active:opacity-80" onClick={onYes}>
+          Вставити
+        </button>
+        <button type="button" className="h-11 flex-1 touch-manipulation rounded-lg bg-black/5 text-stone-700 active:bg-black/10" onClick={onNo}>
+          Залишити як є
+        </button>
+      </div>
     </div>
   );
 }

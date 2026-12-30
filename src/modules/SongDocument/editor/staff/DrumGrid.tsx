@@ -26,7 +26,6 @@
  * JS лише переводить тап у клітинку.
  */
 import { memo, type MouseEvent } from "react";
-import { cn } from "@/lib/utils";
 import type { StaffColumn } from "../../model";
 import type { Kit } from "./kits";
 import { BeatRuler, RepeatSign, StartLine } from "./parts";
@@ -42,6 +41,8 @@ type Props = {
   kit: Kit;
   /** Номер такту в пісні: «3», неповний — «3.4». */
   label: string;
+  /** Патерн користувача, упізнаний у такті (`PAT-5`), — назва над сіткою. */
+  pattern?: string | null;
   /** Тіків у цьому такті (останній буває коротший) і в повному. */
   ticks: number;
   perBar: number;
@@ -63,7 +64,7 @@ type Props = {
   selecting?: boolean;
 };
 
-export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat, columns, cursor, repeats, onPick, start, onStart, selected, onSelect, selecting }: Props) {
+export const DrumGrid = memo(function DrumGrid({ kit, label, pattern, ticks, perBar, beat, columns, cursor, repeats, onPick, start, onStart, selected, onSelect, selecting }: Props) {
   const press = useLongPress(onSelect);
   const rows = kit.voices.length;
   const gridH = rows * ROW;
@@ -109,9 +110,14 @@ export const DrumGrid = memo(function DrumGrid({ kit, label, ticks, perBar, beat
         }}
       />
       <BeatRuler ticks={ticks} beat={beat} top={TOP} />
-      <span className={cn("absolute text-[10px] leading-none", selected ? "font-bold text-blue-600" : "text-slate-400")} style={{ left: GUT + 3, top: 4 }}>
-        {label}
-      </span>
+      <div className="absolute right-0 flex items-center gap-1.5 text-[10px] leading-none" style={{ left: GUT + 3, top: 1, height: 15 }}>
+        <span className={selected ? "font-bold text-blue-600" : "text-slate-400"}>{label}</span>
+        {pattern && (
+          <span data-staff-pattern="" className="truncate rounded-[3px] bg-teal-700/15 px-1 py-[2.5px] font-semibold text-teal-800">
+            {pattern}
+          </span>
+        )}
+      </div>
       {kit.voices.map((v, i) => (
         <span key={v.line} className="absolute text-center font-mono text-[9px] leading-none text-stone-500" style={{ left: 0, width: GUT - 2, top: TOP + i * ROW + SEAM + (ROW - SEAM) / 2 - 4 }}>
           {v.short}

@@ -1,5 +1,5 @@
 import React from 'react'
-import {ArrowLeftEndOnRectangleIcon, ArrowPathIcon} from "@heroicons/react/24/outline";
+import {ArrowLeftEndOnRectangleIcon, ArrowPathIcon, ChevronRightIcon} from "@heroicons/react/24/outline";
 import {Link} from "react-router-dom";
 import {Routes} from "#constants/routes";
 import {Button} from "@/components/ui/button";
@@ -26,7 +26,15 @@ export default function Preferences() {
     <div>
       <h1 className="text-3xl font-bold tracking-tight">Налаштування</h1>
 
-      <section className="mt-4">
+      <Link to={Routes.Patterns} className="mt-4 flex items-center gap-2 rounded-xl border border-border px-4 py-3">
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Мої патерни</span>
+          <span className="block text-sm text-muted-foreground">Ритми, з яких складаєте партію кахона</span>
+        </span>
+        <ChevronRightIcon className="size-5 shrink-0" />
+      </Link>
+
+      <section className="mt-6">
         <h2 className="text-base font-medium">Версія застосунку</h2>
         <p className="mt-1 font-['JetBrains_Mono'] text-sm">{APP_VERSION}</p>
 

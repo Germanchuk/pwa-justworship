@@ -7,6 +7,8 @@ export enum Routes {
   GoogleReturn = "/auth/google",
   Privacy = "/privacy",
   Preferences = "/preferences",
+  // Бібліотека патернів користувача (`PAT-6`).
+  Patterns = "/patterns",
   // Пошук пісні по всіх гуртах юзера — поки що лише екран з полем вводу.
   SearchSongs = "/search",
   //

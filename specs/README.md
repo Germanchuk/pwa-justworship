@@ -30,6 +30,7 @@
   - [registration](entities/user/features/registration/requirements.md) — реєстрація
   - [login](entities/user/features/login/requirements.md) — вхід
   - [session](entities/user/features/session/requirements.md) — сесія та вихід
+  - [pattern](entities/user/pattern/requirements.md) — патерн: такти з власної бібліотеки, з яких будують партію
 - [church](entities/church/requirements.md) — церква, поки заготовка
 - [band](entities/band/requirements.md) — гурт: доступ і сторінка гурту
   - [create](entities/band/features/create/requirements.md) — створення гурту

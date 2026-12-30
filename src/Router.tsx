@@ -10,6 +10,7 @@ import Login from "#views/Login/Login";
 import SingleSong from "#views/SingleSong/SingleSong";
 import FromScratch from "#views/FromScratch/FromScratch";
 import Preferences from "#views/Preferences/Preferences";
+import Patterns from "#views/Patterns/Patterns";
 import JoinChurch from "#views/JoinChurch/JoinChurch";
 import { Routes } from "#constants/routes";
 import CreateChurch from "#views/CreateChurch/CreateChurch";
@@ -42,6 +43,7 @@ function Router() {
           {/* Головний екран — усі гурти юзера. */}
           <Route index element={<BandsHome />} />
           <Route path={Routes.Preferences} element={<Preferences />} />
+          <Route path={Routes.Patterns} element={<Patterns />} />
           <Route path={Routes.SearchSongs} element={<SearchSongs />} />
           <Route path={Routes.JoinBand} element={<JoinBand />} />
           <Route path={Routes.CreateBand} element={<CreateBand />} />

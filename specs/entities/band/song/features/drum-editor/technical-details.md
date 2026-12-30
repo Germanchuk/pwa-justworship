@@ -25,6 +25,10 @@
   тап — `toggleHit` у рядок, де ця клітинка, DEL — `clearIn` на чверть; ні — `TabStaff`, `TabFrets`,
   тривалості. `StaffKeypad` без `durations` не показує ряду тривалостей і
   кнопки паузи, без `tools.effects` — рядів прийомів.
+- Патерни (`SONG-207`) — `usePatternBars` — місток до модуля `modules/Patterns`
+  (`entities/user/pattern`): підписи тактів, патерн → `BarClip[]`, виділені такти →
+  новий патерн. Вставка — та сама `pasteBars`, що й у скопійованих тактів. Ярлик —
+  `[data-staff-pattern]` у лінійці `DrumGrid`; `PatternPicker` — на місці `BeatGrid`.
 - Модель — `toggleHit(kind, slot, ts, time, line, step)` у `model/staff.ts`.
 - Звук — програвач за видом доріжки: удар кахона — семпл (`createKit().cajon`),
   як і в смузі.

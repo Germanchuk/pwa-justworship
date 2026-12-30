@@ -6,6 +6,7 @@ describe("activeTab — підсвічена вкладка нижнього б�
     expect(activeTab("/")).toBe("home");
     expect(activeTab("/search")).toBe("search");
     expect(activeTab("/preferences")).toBe("profile");
+    expect(activeTab("/patterns")).toBe("profile");
   });
 
   it("сторінка гурту й усі його екрани — «Гурт»", () => {
