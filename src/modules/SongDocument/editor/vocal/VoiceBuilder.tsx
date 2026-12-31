@@ -5,18 +5,20 @@
  *   Побудувати голос
  *   МЕЛОДІЯ   [Вокал · Оля] [Вокал 2]              ← лише коли їх кілька
  *   ГОЛОС     [Жіночий, вищий   E♭4–G4]            ← які ноти вийдуть
- *             [Жіночий, нижчий  не поміщається]    ← вибрати не можна
+ *             [Жіночий, нижчий  G3–C4 · в унісон: 2] ← і що з ними не так
  *   ДЕ СПІВАЄ [Куплет] [Приспів ✓] [Бридж ✓]       ← деінде голос мовчить
  *   [Скасувати] [Побудувати]
  *
- * Партії рахуються всі одразу: чи поміщається голос, залежить від мелодії й
- * частин. Записується вибрана — одним кроком скасування.
+ * Партії рахуються всі одразу: які ноти вийдуть, залежить від мелодії й
+ * частин. Незручної партії не забороняємо — кажемо, скільки в ній таких нот, а
+ * вирішує людина. Записується вибрана — одним кроком скасування.
  */
 import { useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { KIND_NAMES, setVoiceRecipe, undoable, vocalLines, vocalStepsOf, voiceRecipe, type LaneDef, type Song } from "../../model";
-import { melodiesFor, singPart, sungSections, usualSections, VOICE_PARTS, voiceTask, writeVoice } from "../../harmony/buildVoice";
+import { melodiesFor, singPart, sungSections, usualSections, VOICE_PARTS, voiceTask, writeVoice, type VoicePart } from "../../harmony/buildVoice";
+import type { Misfits } from "../../harmony/harmonize";
 import { noteName } from "./pitch";
 
 /** `onBuilt` — ключ першого складу, який голос тепер співає: до нього й гортаємо. */
@@ -34,6 +36,18 @@ export function VoiceBuilder(props: Props) {
     </Drawer>
   );
 }
+
+/** Що з партією не так — словами; усе гаразд — порожньо. */
+const complaint = ({ high, low, unison, across }: Misfits, { side }: VoicePart) =>
+  [
+    high && `зависоко: ${high}`,
+    low && `занизько: ${low}`,
+    unison && `в унісон: ${unison}`,
+    across && `${side > 0 ? "під" : "над"} мелодією: ${across}`,
+  ]
+    .filter((s): s is string => !!s)
+    .map((s) => s.replace(/ /g, "\u00a0")) // переноситься між зауваженнями, а не посеред них
+    .join(", ");
 
 const pitch = (midi: number, flats: boolean) => `${noteName(midi, flats)}${Math.floor(midi / 12) - 1}`;
 
@@ -53,12 +67,13 @@ function Form({ song, lane, flats, onClose, onBuilt }: Props) {
     if (!melody) return [];
     const task = voiceTask(song, lane.id, melody, lines);
     return VOICE_PARTS.map((p) => {
-      const { sung, fits } = singPart(task, p);
-      const notes = sung.flatMap((midi) => midi ?? []);
-      return { ...p, fits, span: notes.length ? `${pitch(Math.min(...notes), flats)}–${pitch(Math.max(...notes), flats)}` : "" };
+      const { sung, off } = singPart(task, p);
+      const span = sung.length ? `${pitch(Math.min(...sung), flats)}–${pitch(Math.max(...sung), flats)}` : "—";
+      return { ...p, off: off.high + off.low + off.unison + off.across, about: [span, complaint(off, p)].filter(Boolean).join(" · ") };
     });
   }, [song, lane.id, melody, lines, flats]);
-  const chosen = options.find((o) => o.id === part && o.fits) ?? options.find((o) => o.fits);
+  // Самі пропонуємо найзручнішу партію; октава — та сама мелодія, тож її лише вибирають.
+  const chosen = lines.size ? options.find((o) => o.id === part) ?? options.filter((o) => !o.octave).reduce((best, o) => (o.off < best.off ? o : best)) : undefined;
   const again = vocalLines(vocalStepsOf(song.doc, lane.id)!).some((line) => line.some((s) => s.built));
 
   const build = () => {
@@ -96,12 +111,12 @@ function Form({ song, lane, flats, onClose, onBuilt }: Props) {
               type="button"
               role="radio"
               aria-checked={o.id === chosen?.id}
-              disabled={!o.fits}
+              disabled={!lines.size}
               onClick={() => setPart(o.id)}
-              className={cn("flex h-14 flex-col justify-center rounded-xl px-3 text-left disabled:opacity-45", o.id === chosen?.id ? "border-2 border-[#1e3a8a] bg-white" : "border border-black/15")}
+              className={cn("flex min-h-14 flex-col justify-center rounded-xl px-3 py-1.5 text-left disabled:opacity-45", o.id === chosen?.id ? "border-2 border-[#1e3a8a] bg-white" : "border border-black/15")}
             >
-              <span className="truncate text-[15px] leading-5 font-bold">{o.name}</span>
-              <span className="text-[13px] leading-[18px] text-stone-500">{o.fits ? o.span : lines.size ? "не поміщається" : "—"}</span>
+              <span className="text-[15px] leading-5 font-bold">{o.name}</span>
+              <span className="text-[13px] leading-[18px] text-stone-500">{o.about}</span>
             </button>
           ))}
         </div>

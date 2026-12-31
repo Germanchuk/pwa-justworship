@@ -27,7 +27,7 @@ import {
   type VocalSteps,
 } from "../model";
 import { chordPitches, soundName } from "../playback/chordPitches";
-import { fits, harmonize, scaleOf, type LeadNote, type Range } from "./harmonize";
+import { harmonize, misfits, scaleOf, type LeadNote, type Misfits, type Range } from "./harmonize";
 
 /** Голос на вибір; `octave` — та сама мелодія октавою вище чи нижче. */
 export type VoicePart = Range & { id: string; name: string; octave?: true };
@@ -140,18 +140,18 @@ export function voiceTask(song: Song, id: string, melody: string, lines: Readonl
   return { notes, syllables, scale: scaleOf(whole, tonicNote(key) % 12) };
 }
 
-/** Партія `part` для задачі: ноти по порядку (`null` — тут нічого не заспівати) і чи вона цьому голосові зручна. */
-export function singPart({ notes, scale }: VoiceTask, part: VoicePart): { sung: (number | null)[]; fits: boolean } {
+/** Партія `part` для задачі: ноти по порядку й скільки з них цьому голосові незручні. */
+export function singPart({ notes, scale }: VoiceTask, part: VoicePart): { sung: number[]; off: Misfits } {
   const sung = part.octave ? notes.map((n) => n.fixed ?? n.midi + 12 * part.side) : harmonize(notes, scale, part);
-  return { sung, fits: notes.length > 0 && fits(notes, sung, part) };
+  return { sung, off: misfits(notes, sung, part) };
 }
 
 /** Записати побудоване в доріжку. Розспів, на якому голос стоїть, — одна нота. Викликати в транзакції. */
-export function writeVoice(steps: VocalSteps, { notes, syllables }: VoiceTask, sung: readonly (number | null)[]) {
+export function writeVoice(steps: VocalSteps, { notes, syllables }: VoiceTask, sung: readonly number[]) {
   const own = new Map<string, BuiltSyllable["notes"][number][]>(syllables.map((key) => [key, []]));
   notes.forEach(({ key, at, fixed }, i) => {
     const [list, midi] = [own.get(syllableOf(key)), sung[i]];
-    if (list && fixed === null && midi !== null && list[list.length - 1]?.midi !== midi) list.push({ key, at, midi });
+    if (list && fixed === null && list[list.length - 1]?.midi !== midi) list.push({ key, at, midi });
   });
   writeBuilt(steps, [...own].map(([key, list]) => ({ key, notes: list })));
 }

@@ -16,7 +16,7 @@ import {
   type VocalStep,
 } from "../model";
 import { melodiesFor, singPart, sungSections, usualSections, VOICE_PARTS, voiceTask, writeVoice } from "../harmony/buildVoice";
-import { fits, harmonize, scaleOf, type LeadNote, type Range } from "../harmony/harmonize";
+import { harmonize, misfits, scaleOf, type LeadNote, type Range } from "../harmony/harmonize";
 import { vocalBars } from "../editor/vocal/bars";
 import { vocalPlan } from "../playback/timeline";
 import { makePair } from "./harness";
@@ -42,7 +42,7 @@ describe("другий голос до мелодії (SONG-213)", () => {
     const notes = tune([[64, Q, C], [65, Q, F], [67, Q, C], [65, Q, G], [64, 2 * Q, AM], [62, 2 * Q, G], [60, 4 * Q, C]]);
     for (const range of [HIGH, LOW]) {
       sing(notes, range).forEach((midi, i) => {
-        expect(notes[i].chords[0].pcs).toContain(midi! % 12);
+        expect(notes[i].chords[0].pcs).toContain(midi % 12);
         expect(Math.sign(midi! - notes[i].midi)).toBe(range.side);
         expect(midi! >= range.lo && midi! <= range.hi).toBe(true);
       });
@@ -76,11 +76,18 @@ describe("другий голос до мелодії (SONG-213)", () => {
     notes.forEach((n, i) => expect(new Set([n.midi % 12, high[i]! % 12, low[i]! % 12]).size).toBe(3));
   });
 
-  it("у діапазоні місця немає — тиша лише там, і голос незручний", () => {
+  it("по свій бік мелодії місця немає — звук акорду в діапазоні, а решта партії як була", () => {
     const notes = tune([[64, Q, C], [84, Q, C], [64, Q, C]]);
     const voice = sing(notes);
-    expect(voice.map((m) => m === null)).toEqual([false, true, false]);
-    expect(fits(notes, voice, HIGH)).toBe(false);
+    expect(voice[1]! >= HIGH.lo && voice[1]! <= HIGH.hi && C.includes(voice[1]! % 12)).toBe(true);
+    expect([voice[0], voice[2]].every((m) => m! > 64)).toBe(true);
+    expect(misfits(notes, voice, HIGH)).toEqual({ high: 0, low: 0, unison: 0, across: 1 });
+  });
+
+  it("незручні ноти рахуються окремо, а ноти людини — ні", () => {
+    const notes = tune([[64, Q, C], [64, Q, C], [64, Q, C], [64, Q, C], [64, Q, C]], [{}, {}, {}, {}, { fixed: 90 }]);
+    expect(misfits(notes, [74, 54, 64, 60, 90], HIGH)).toEqual({ high: 1, low: 1, unison: 1, across: 2 });
+    expect(misfits(notes, [67, 67, 67, 67, 90], HIGH)).toEqual({ high: 0, low: 0, unison: 0, across: 0 });
   });
 });
 

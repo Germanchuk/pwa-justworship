@@ -113,39 +113,32 @@ function motion(from: number, to: number, was: LeadNote, now: LeadNote, stood: n
   return reach + parallel - together;
 }
 
-/** Ноти, якими голос може заспівати `n`, з ціною за місце. */
+/** Місця по свій бік мелодії немає — голос бере звук акорду деінде: стільки це коштує й стільки кожен півтон від мелодії. */
+const ELSEWHERE = 5;
+const ELSEWHERE_STEP = 0.3;
+
+/** Ноти, якими голос може заспівати `n`, з ціною за місце; хоч одна є завжди. */
 function candidates(n: LeadNote, scale: ReadonlySet<number>, { side, lo, hi }: Range): { midi: number; cost: number }[] {
   if (n.fixed !== null) return [{ midi: n.fixed, cost: 0 }];
+  const past = (midi: number) => Math.max(0, lo - midi, midi - hi);
   // Незручну відстань на короткій ноті не встигають почути — заради неї зі спільного звуку не сходять.
   const brief = Math.min(1, 0.3 + (n.to - n.from) / QUARTER);
-  return Object.entries(GAP).flatMap(([gap, cost]) => {
+  const beside = Object.entries(GAP).flatMap(([gap, cost]) => {
     const midi = n.midi + side * Number(gap);
-    const past = Math.max(0, lo - midi, midi - hi);
-    const fits = past <= STRETCH && (scale.has(mod12(midi)) || (n.chords.length > 0 && n.chords.every((c) => c.pcs.includes(mod12(midi)))));
-    return fits ? [{ midi, cost: cost * brief + past * STRETCH_COST }] : [];
+    const sounds = scale.has(mod12(midi)) || (n.chords.length > 0 && n.chords.every((c) => c.pcs.includes(mod12(midi))));
+    return sounds && past(midi) <= STRETCH ? [{ midi, cost: cost * brief + past(midi) * STRETCH_COST }] : [];
   });
+  if (beside.some(({ midi }) => !past(midi) && midi !== n.midi)) return beside;
+  const tones = n.chords[n.chords.length - 1]?.pcs ?? [...scale];
+  const inRange = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).filter((midi) => tones.includes(mod12(midi)));
+  return [...beside, ...inRange.map((midi) => ({ midi, cost: ELSEWHERE + Math.abs(midi - n.midi) * ELSEWHERE_STEP }))];
 }
 
-/** Другий голос до `notes` — по ноті на кожну; `null` — заспівати тут нічого: у діапазоні немає місця. */
-export function harmonize(notes: readonly LeadNote[], scale: ReadonlySet<number>, range: Range): (number | null)[] {
+/** Другий голос до `notes` — по ноті на кожну. */
+export function harmonize(notes: readonly LeadNote[], scale: ReadonlySet<number>, range: Range): number[] {
   type Path = { midi: number; stood: number; cost: number; prev: Path | null };
-  const out: (number | null)[] = notes.map(() => null);
   let paths: Path[] = [];
-  let first = 0;
-  /** Дорогу до ноти `end` пройдено — записати найдешевшу. */
-  const settle = (end: number) => {
-    let path = paths.reduce<Path | null>((best, p) => (best && best.cost <= p.cost ? best : p), null);
-    for (let i = end - 1; i >= first && path; i--, path = path.prev) out[i] = path.midi;
-  };
   notes.forEach((n, i) => {
-    const options = candidates(n, scale, range);
-    // Місця немає — тут голос переривається, а далі починає наново.
-    if (!options.length) {
-      settle(i);
-      paths = [];
-      first = i + 1;
-      return;
-    }
     const was = notes[i - 1];
     const next = new Map<string, Path>();
     const offer = (p: Path) => {
@@ -153,8 +146,8 @@ export function harmonize(notes: readonly LeadNote[], scale: ReadonlySet<number>
       const known = next.get(key);
       if (!known || p.cost < known.cost) next.set(key, p);
     };
-    for (const { midi, cost } of options) {
-      if (!paths.length) offer({ midi, stood: 0, cost: cost + vertical(midi, n, false), prev: null });
+    for (const { midi, cost } of candidates(n, scale, range)) {
+      if (!i) offer({ midi, stood: 0, cost: cost + vertical(midi, n, false), prev: null });
       for (const prev of paths) {
         const held = prev.midi === midi;
         const stood = !held || n.breath ? 0 : Math.min(STALE, prev.stood + (n.midi === was.midi ? 0 : 1));
@@ -163,15 +156,20 @@ export function harmonize(notes: readonly LeadNote[], scale: ReadonlySet<number>
     }
     paths = [...next.values()];
   });
-  settle(notes.length);
+  const out: number[] = [];
+  for (let path = paths.length ? paths.reduce((best, p) => (p.cost < best.cost ? p : best)) : null; path; path = path.prev) out.unshift(path.midi);
   return out;
 }
 
-/** Скільки нот партії можна заспівати абияк (унісоном, за діапазоном), щоб вона ще була цьому голосові зручна. */
-const SPARE = 0.05;
+/** Скільки нот партії вийшло незручно: поза діапазоном голосу, разом з мелодією чи по інший бік від неї. */
+export type Misfits = { high: number; low: number; unison: number; across: number };
 
-/** Чи партія `sung` поміщається в голос: майже всі ноти — у діапазоні й окремо від мелодії. */
-export function fits(notes: readonly LeadNote[], sung: readonly (number | null)[], { lo, hi }: Range): boolean {
-  const awkward = notes.filter((n, i) => n.fixed === null && (sung[i] === null || sung[i] === n.midi || sung[i]! < lo || sung[i]! > hi)).length;
-  return awkward <= notes.length * SPARE;
+export function misfits(notes: readonly LeadNote[], sung: readonly number[], { side, lo, hi }: Range): Misfits {
+  const count = (test: (midi: number, lead: number) => boolean) => notes.filter((n, i) => n.fixed === null && test(sung[i], n.midi)).length;
+  return {
+    high: count((midi) => midi > hi),
+    low: count((midi) => midi < lo),
+    unison: count((midi, lead) => midi === lead),
+    across: count((midi, lead) => Math.sign(midi - lead) === -side),
+  };
 }
