@@ -15,7 +15,6 @@ import { useCanAnnotate, useCanEditContent, useCapoApplies, useFiltersApply } fr
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import {
   barsOfTexts,
-  isTimeRange,
   padsOf,
   readCapo,
   readHiddenLanes,
@@ -30,7 +29,6 @@ import {
   undoable,
   updateNote,
 } from "../model";
-import { textOfLane } from "../model/notes/marks";
 import { chordEdits, keyForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
 import { mergeSpans } from "./chordInk";
@@ -119,12 +117,11 @@ export function SheetEditor({ song, simple }: { song: Song; simple: boolean }) {
   // Позначене приміткою й «/» структурної примітки — декорації видимого дерева.
   // Примітка — шматком у кожному рядку тексту між межами, акорди теж (`NOTE-51`, ADR-0023).
   const ranges = marks.flatMap((n) => {
-    if (n.status !== "visible" || !n.at || isTimeRange(n.note)) return [];
+    if (n.status !== "visible") return [];
     const mark = canEdit ? { anchored: true } : { [NOTE_KEY + n.note.id]: n.note.color };
-    const pieces = n.pieces.length ? n.pieces : [{ tl: textOfLane(song, n.at.line, n.lane), from: n.at.from, to: n.at.to }];
-    return pieces.flatMap(({ tl, from, to }) => {
-      const anchor = tl >= 0 && lanes.toView({ line: tl, offset: from });
-      const focus = tl >= 0 && lanes.toView({ line: tl, offset: to });
+    return n.pieces.flatMap(({ tl, from, to }) => {
+      const anchor = lanes.toView({ line: tl, offset: from });
+      const focus = lanes.toView({ line: tl, offset: to });
       return anchor && focus ? [{ anchor, focus, mark }] : [];
     });
   });

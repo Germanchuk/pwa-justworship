@@ -99,7 +99,8 @@ export function NoteCard({ view }: { view: NoteView }) {
       contentEditable={false}
       // Праворуч — до краю екрана: знімає відступ рядка (`LineElement`, `pr-2 md:pr-3`) і сторінки
       // пісні (`p-2`); текст лишається на відступі рядка.
-      className="-mr-4 flex items-start gap-2 pr-2 md:-mr-5 md:pr-3"
+      // Виділення тексту пісні картку минає, як і структурну примітку (`NOTE-57`); текст у полі — виділяється.
+      className="-mr-4 flex select-none items-start gap-2 pr-2 md:-mr-5 md:pr-3"
       style={{
         marginLeft: -behindMargin,
         paddingLeft: behindMargin + INSET_X,

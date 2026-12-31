@@ -2,7 +2,7 @@
 import { cellSlotsOf, layout, rowOfText, textLines, textSlotsOf } from "../read";
 import type { LaneType, Line, Song } from "../song";
 import { Audience, canSee, isPublic, isTimeRange, laneOfText, NoteRecord, notesOf, resolveRange, TextAt, type TextNote } from "./marks";
-import { placeNote, type Span, type TextEnds, type TextPiece } from "./time";
+import { placeNote, type Span, type TextPiece } from "./time";
 
 /** Шматок позначки: рядок тексту й символи — і де він у пісні (рядок, доріжка). */
 export type NotePiece = TextPiece & { line: number; lane: "words" | "chords" };
@@ -20,8 +20,6 @@ export type NoteView = {
   pieces: NotePiece[];
   /** Примітка до тексту пісні: де вона в часі — на доріжках адресатів у смузі (ADR-0022). */
   span: Span | null;
-  /** Примітка до тексту пісні: межі позначки в тексті — те, що виділяє «Змінити область». */
-  ends: TextEnds | null;
   status: "visible" | "hidden" | "lost";
 };
 
@@ -64,14 +62,14 @@ export function resolveNotes(song: Song, audience: Audience | null, isShown: (li
       const lane = head?.lane ?? "words";
       const line = at?.line ?? Math.max(owner, 0);
       const status = !at ? "lost" : isShown(line, lane) ? "visible" : "hidden";
-      return [{ note, lane, holder, line, at, pieces, span: place?.span ?? null, ends: place?.ends ?? null, status }];
+      return [{ note, lane, holder, line, at, pieces, span: place?.span ?? null, status }];
     }
     const found = resolveRange(song, lines, owner, note, isTimeRange(note) ? undefined : slot);
     const lane = found?.lane ?? slot;
     const at = found && { line: found.line, from: found.from, to: found.to };
     const line = at?.line ?? Math.max(owner, 0);
     const status = !at ? "lost" : isShown(line, lane) ? "visible" : "hidden";
-    return [{ note, lane, holder, line, at, pieces: [], span: null, ends: null, status }];
+    return [{ note, lane, holder, line, at, pieces: [], span: null, status }];
   });
 }
 

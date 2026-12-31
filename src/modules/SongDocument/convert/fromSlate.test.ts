@@ -8,6 +8,7 @@ import {
   resolveNotes,
   songOf,
 } from "../model";
+import { resolveText, type TextNote } from "../model/notes/marks";
 import { convertSong, OldNode, RowDecision } from "./fromSlate";
 
 const t = (text: string, comment?: unknown[]) => (comment ? { text, comment } : { text });
@@ -143,7 +144,8 @@ describe("перенесення пісні зі старого документ
       section([words(t("  Приспів", [{ commentId: "n1" }]))]),
     ];
     const song = songOf(convertSong(nodes, [{ sec: 1, row: 0, text: "  Приспів", as: "note", note: "/Приспів" }]).doc);
-    const [note] = resolveNotes(song, null, () => true);
-    expect(note.at).toEqual({ line: 0, from: 1, to: 8 });
+    // Показ таких позначок знято (`NOTE-57`) — лише те, що записав конвертер.
+    const [{ note }] = resolveNotes(song, null, () => true);
+    expect(resolveText(song, note as TextNote)).toEqual({ line: 0, from: 1, to: 8 });
   });
 });

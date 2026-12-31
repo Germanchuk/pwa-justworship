@@ -9,12 +9,14 @@
  *    `i/n` довжини рядка);
  *  - бодай один без сітки — головний **текст**; записаний час тоді не
  *    читається (позначку в словах переписано, коли його правили).
- * Позначено лише структурну примітку — уся її секція (до наступної структурної).
+ * Структурна примітка в позначці участі не бере (`NOTE-57`): її не підсвічено, і
+ * межа на ній — це край найближчого позначеного рядка. Іншого позначеного
+ * немає (рядок зробили структурним) — позначене зникло.
  *
  * Показ (`NOTE-51`, Герман 2026-12-19):
- *  - головний час — між межами всі рядки тексту (акорди, слова, структурні
- *    примітки), на крайніх акорди за тактами, слова пропорційно; в одному
- *    рядку пісні — лише акорди (сховані — слова);
+ *  - головний час — між межами всі рядки тексту (акорди, слова), на крайніх
+ *    акорди за тактами, слова пропорційно; в одному рядку пісні — лише акорди
+ *    (сховані — слова);
  *  - головний текст — рівно виділене, як у текстовому редакторі: від першого
  *    позначеного символу до останнього, рядки тексту між ними цілком.
  * Позначка зі смуги бере й акорди: від акордів першого рядка до слів
@@ -37,11 +39,8 @@ export type Span = { start: PlanAt; end: PlanAt };
 export type TextPiece = { tl: number; from: number; to: number };
 /** Межі позначки в тексті: рядок тексту й символ першого й останнього позначеного. */
 export type TextEnds = { a: Pos; f: Pos };
-/**
- * Де примітка: у часі (`null` — у пісні немає часу, де вона), шматки в тексті
- * й межі позначки (`null` — позначене в тексті зникло).
- */
-export type Placement = { span: Span | null; pieces: TextPiece[]; ends: TextEnds | null };
+/** Де примітка: у часі (`null` — у пісні немає часу, де вона) і шматки в тексті. */
+export type Placement = { span: Span | null; pieces: TextPiece[] };
 
 type Side = "start" | "end";
 type Row = "chords" | "words";
@@ -169,6 +168,7 @@ function piecesOf(song: Song, lines: readonly LineAt[], ra: number, rf: number, 
   const tls = textLines(song);
   const out: TextPiece[] = [];
   for (let ln = ra; ln <= rf; ln++) {
+    if (lineKind(lines[ln]) === "note") continue; // структурна примітка (`NOTE-57`)
     const rows = rowsOf(song, lines[ln]);
     for (const row of only ? [only] : (["chords", "words"] as const)) {
       const tl = rows[row];
@@ -184,13 +184,15 @@ function piecesOf(song: Song, lines: readonly LineAt[], ra: number, rf: number, 
 
 /**
  * Шматки позначки в тексті — рівно виділене, як у текстовому редакторі: від
- * першого позначеного символу до останнього, рядки тексту між ними цілком.
- * Позначили слова — акорди над першим рядком не підсвічено (Герман 2026-12-19).
+ * першого позначеного символу до останнього, рядки тексту між ними цілком,
+ * без структурних приміток (`NOTE-57`). Позначили слова — акорди над першим
+ * рядком не підсвічено (Герман 2026-12-19).
  */
 function piecesOfText(song: Song, { a, f }: TextEnds): TextPiece[] {
   const tls = textLines(song);
   const out: TextPiece[] = [];
   for (let tl = a.line; tl <= f.line; tl++) {
+    if (tls[tl].kind === "note") continue;
     const from = tl === a.line ? a.offset : 0;
     const to = tl === f.line ? f.offset : tls[tl].text.length;
     if (to > from) out.push({ tl, from, to });
@@ -211,31 +213,15 @@ export function piecesOfSpan(song: Song, { start, end }: Span, lines: readonly L
 
 // ── Час позначки ───────────────────────────────────────────────────────────
 
-/** Час позначки в тексті (`Placement.span`): в акордах — за тактами, у словах — пропорційно; лише структурна — її секція. */
-function spanOfText(song: Song, lines: readonly LineAt[], { a, f }: TextEnds): Span | null {
+/** Час позначки в тексті (`Placement.span`) — від першого шматка до останнього: в акордах — за тактами, у словах — пропорційно. */
+function spanOfText(song: Song, lines: readonly LineAt[], pieces: readonly TextPiece[]): Span | null {
   const rowOf = rowsOfText(lines);
-  const [ra, rf] = [rowOf[a.line], rowOf[f.line]];
-  const kind = (ln: number) => lineKind(lines[ln]);
-  let segments = false;
-  let section = -1;
-  for (let ln = ra; ln <= rf; ln++) {
-    if (kind(ln) === "segment") segments = true;
-    if (kind(ln) === "note") section = ln;
-  }
-  if (!segments) {
-    // Позначено лише структурну примітку — уся частина під нею, до наступної.
-    if (section < 0) return null;
-    let next = section + 1;
-    while (next < lines.length && kind(next) !== "note") next++;
-    return resolveSpan(song, { ln: section + 1, tick: 0 }, { ln: next - 1, tick: LINE_END }, lines);
-  }
-  const at = (ln: number, p: Pos, side: Side): PlanAt => {
-    const l = lines[ln];
-    return { ln, tick: tickAt(song, l, lenOf(song, l), rowOfText(song, p.line), p.offset, side) };
+  const at = (tl: number, col: number, side: Side): PlanAt => {
+    const l = lines[rowOf[tl]];
+    return { ln: rowOf[tl], tick: tickAt(song, l, lenOf(song, l), rowOfText(song, tl), col, side) };
   };
-  const start = kind(ra) === "segment" ? at(ra, a, "start") : { ln: ra + 1, tick: 0 };
-  const end = kind(rf) === "segment" ? at(rf, f, "end") : { ln: rf - 1, tick: LINE_END };
-  return resolveSpan(song, start, end, lines);
+  const [first, last] = [pieces[0], pieces[pieces.length - 1]];
+  return resolveSpan(song, at(first.tl, first.from, "start"), at(last.tl, last.to, "end"), lines);
 }
 
 /**
@@ -245,17 +231,16 @@ function spanOfText(song: Song, lines: readonly LineAt[], { a, f }: TextEnds): S
  * ADR-0013) — місце з позначки: її переписано з часу, коли його правили.
  */
 export function placeNote(song: Song, note: TextNote, lines: readonly LineAt[] = layout(song), shown: RowShown = () => true): Placement | null {
-  const ends = textEnds(song, note);
   if (note.lead === "time" && note.span) {
     const span = resolveEdges(song, note.span.start, note.span.end, lines);
     if (span && lenOf(song, lines[span.start.ln]) && lenOf(song, lines[span.end.ln])) {
       const pieces = piecesOfSpan(song, span, lines, shown);
-      if (pieces.length) return { span, pieces, ends };
+      if (pieces.length) return { span, pieces };
     }
   }
-  if (!ends) return null;
-  const pieces = piecesOfText(song, ends);
-  return pieces.length ? { span: spanOfText(song, lines, ends), pieces, ends } : null;
+  const ends = textEnds(song, note);
+  const pieces = ends ? piecesOfText(song, ends) : [];
+  return pieces.length ? { span: spanOfText(song, lines, pieces), pieces } : null;
 }
 
 // ── Запис зі смуги ─────────────────────────────────────────────────────────

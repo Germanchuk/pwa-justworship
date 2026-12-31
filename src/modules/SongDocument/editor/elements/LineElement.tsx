@@ -105,7 +105,8 @@ export function LineElement({ attributes, children, element }: RenderElementProp
       {/* Підсвітка позначки — на всю висоту рядка (`Leaf`); що вилазить за рядок, обрізаємо: на сусідові,
           зокрема картці примітки над ним, лягла б другим шаром. Лише по вертикалі — довжина рядка стоїть зліва. */}
       {/* Шрифт — лише тексту пісні, а не картці примітки й підказкам; лігатури (`||`, `!!`) вимкнено: видно те, що набрано. */}
-      <div className={cn("relative", guides.length && "isolate")} style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none", backgroundImage: ctx.canEdit ? CHAR_GRID : undefined }}>
+      {/* Структурну примітку виділення в читанні минає, як картки: її не позначають (`NOTE-57`). */}
+      <div className={cn("relative", guides.length && "isolate", kind === "note" && !ctx.canEdit && "select-none")} style={{ overflowY: "clip", fontFamily: SHEET_FONT.family, fontVariantLigatures: "none", backgroundImage: ctx.canEdit ? CHAR_GRID : undefined }}>
         {guides.length > 0 && <ChordGuides text={t!.text} at={guides} over={chords} />}
         {lengthShown && <LineLength line={r!.line} timeSignature={readMeta(ctx.song.doc).timeSignature} />}
         {children}

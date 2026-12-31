@@ -6,8 +6,8 @@
  *  - виділив текст — палітра: тап по кольору (чи закресленню) ставить
  *    позначку й одразу обирає її (`NOTE-7`). Виділення крізь рядки тексту
  *    пісні — одна позначка від першого виділеного символу до останнього
- *    (ADR-0022; підсвічені слова кожного рядка, акорди й структурні —
- *    транзитом). Клітинкова доріжка — псевдо-текст: виділені в ній кроки
+ *    (ADR-0022), структурні примітки між ними — повз: їх не виділити й не
+ *    позначити (`NOTE-57`). Клітинкова доріжка — псевдо-текст: виділені в ній кроки
  *    (`bridge/cells.ts`) — лише в одній доріжці одного рядка;
  *  - тап по позначеному тексту обирає позначки під пальцем — їхнє меню:
  *    колір, область, хто бачить, додати чи прибрати текст, видалити.
@@ -44,7 +44,7 @@ import {
 } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/colors";
 import { setPendingFocus } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/pendingFocus";
 import { useBandMembers, useNameOf } from "#modules/SingleSong/components/SlateLyricsPlayground/comments/useBandMembers";
-import { addNote, addNoteText, isTimeRange, laneOfText, moveNoteText, moveNoteTo, textOfLane, othersSeeing, removeNote, undoable, updateNote, type NoteView, type Pos, type Song } from "../../model";
+import { addNote, addNoteText, laneOfText, moveNoteText, moveNoteTo, othersSeeing, removeNote, textLines, undoable, updateNote, type NoteView, type Pos, type Song } from "../../model";
 import type { LaneView } from "../../bridge/laneView";
 
 /** Позначає інтерфейс приміток: тап по ньому не скидає ні виділення, ні обрану позначку. */
@@ -77,7 +77,7 @@ function capoChord(node: Node | null): [number, number] | null {
 }
 
 /** Виділення браузера в пісні й позначки, обрані тапом. */
-function useNotesSelection(lanes: LaneView) {
+function useNotesSelection(song: Song, lanes: LaneView) {
   const { view } = lanes;
   const [range, setRange] = useState<BaseRange | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -131,10 +131,10 @@ function useNotesSelection(lanes: LaneView) {
     };
   }, [view, lanes]);
 
-  /** Шматки виділення в моделі: доріжка рядка — один шматок. */
+  /** Шматки виділення в моделі: доріжка рядка — один шматок; структурні примітки — ні (`NOTE-57`). */
   const pieces = (): { anchor: Pos; focus: Pos }[] => {
     try {
-      return range ? lanes.modelPieces(range) : [];
+      return range ? lanes.modelPieces(range).filter((p) => textLines(song)[p.anchor.line]?.kind !== "note") : [];
     } catch {
       return []; // діапазон застарів — документ змінився під ногами
     }
@@ -192,7 +192,7 @@ type Props = {
 
 export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraft }: Props) {
   const slot = useSongMenuSlot();
-  const { range, picked, pieces, pick } = useNotesSelection(lanes);
+  const { range, picked, pieces, pick } = useNotesSelection(song, lanes);
   // Позначка, чию область зараз змінюють (`NOTE-43`): виділення тоді — нова область.
   const [resizing, setResizing] = useState<string | null>(null);
 
@@ -217,16 +217,12 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
   };
 
   const startResize = (n: NoteView) => {
-    // Позначка на кроках правиться в смузі.
-    if (isTimeRange(n.note)) return;
     const sel = window.getSelection();
-    const tl = n.at ? textOfLane(song, n.at.line, n.lane) : -1;
-    // Межі самої позначки (крізь рядки — від першого символу до останнього), а не шматки показу:
-    // показ обрізає й сусідній рядок тексту (`NOTE-51`), а виділяти треба те, що позначено.
-    const first = n.ends ? { tl: n.ends.a.line, from: n.ends.a.offset } : (n.pieces[0] ?? (n.at && { tl, from: n.at.from }));
-    const last = n.ends ? { tl: n.ends.f.line, to: n.ends.f.offset } : (n.pieces[n.pieces.length - 1] ?? (n.at && { tl, to: n.at.to }));
-    const anchor = first && first.tl >= 0 && lanes.toView({ line: first.tl, offset: first.from });
-    const focus = last && last.tl >= 0 && lanes.toView({ line: last.tl, offset: last.to });
+    // Виділити те, що підсвічено, — від першого видимого шматка до останнього.
+    const seen = n.pieces.filter((p) => lanes.isShown(p.line, p.lane));
+    const [first, last] = [seen[0], seen[seen.length - 1]];
+    const anchor = first && lanes.toView({ line: first.tl, offset: first.from });
+    const focus = last && lanes.toView({ line: last.tl, offset: last.to });
     if (!sel || !anchor || !focus) return;
     try {
       const dom = ReactEditor.toDOMRange(lanes.view, { anchor, focus });
