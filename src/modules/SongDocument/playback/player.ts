@@ -276,8 +276,8 @@ class LanePlayer {
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else if (hit.kind === "voice") {
           const seconds = this.rings(s, hit, to) * spt;
-          s.kit.voice(hit.midi, time, hit.open ? seconds - OPEN_GAP : seconds);
-          s.voices.push({ key: hit.key, midi: hit.open ? null : hit.midi, at: time, end: time + seconds });
+          s.kit.voice(hit.midi, time, hit.open ? seconds - OPEN_GAP : seconds, hit.back && hit.lane);
+          if (!hit.back) s.voices.push({ key: hit.key, midi: hit.open ? null : hit.midi, at: time, end: time + seconds });
         }
         // Акорд із попереднього рядка ще звучить — вдруге його не беруть.
         else if (!hit.tail || !flows) s.kit.chord(hit.name, this.rings(s, hit, to) * spt, time);

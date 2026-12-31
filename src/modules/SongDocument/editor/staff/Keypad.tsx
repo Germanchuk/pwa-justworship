@@ -5,14 +5,14 @@
  *   ┌ поле введення: лади · чверть · слово, крок і піаніно ┐  ← правка (`Keypad`), `INPUT_HEIGHT`
  *   │ ≡  ↶  𝄾  DEL  ←  →                                   │  ← дії
  *   ├──────────────────────────────────────────────────────┤
- *   │ ⌄  ● Запис                          ⌖  ↻  ⏱  ♩  ▶    │  ← програвач (`PlayRow`): і в читанні
+ *   │ ⌄  ● Запис  🪄                       ⌖  ↻  ⏱  ♩  ▶    │  ← програвач (`PlayRow`): і в читанні
  *   └──────────────────────────────────────────────────────┘
  *
  * «⌄» ховає все, крім рядка програвача: він найнижчий, тож ні режим, ні схована
  * клавіатура його не зсувають.
  */
 import type { ReactNode } from "react";
-import { ChevronDown, ChevronUp, Circle } from "lucide-react";
+import { ChevronDown, ChevronUp, Circle, WandSparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PAD_BG, PLAY_BUTTON } from "./shared";
 
@@ -38,12 +38,14 @@ type PlayRowProps = {
   keypad?: { open: boolean; setOpen: (open: boolean) => void };
   /** Запис (вокал): чи йде, і почати або закінчити; `onToggle: null` — писати нічого. */
   record?: { on: boolean; onToggle: (() => void) | null };
+  /** Вокал: побудувати голос з мелодії (`SONG-213`). */
+  build?: () => void;
   /** Кнопки програвача (`StaffPlay`). */
   children: ReactNode;
 };
 
 /** Рядок програвача й запису — найнижчий у вигляді, у читанні теж. */
-export function PlayRow({ keypad, record, children }: PlayRowProps) {
+export function PlayRow({ keypad, record, build, children }: PlayRowProps) {
   return (
     <div data-play-row="" className="shrink-0 border-t border-stone-300" style={{ background: PAD_BG, paddingBottom: "env(safe-area-inset-bottom)" }} role="group" aria-label="Програвач">
       <div className="mx-auto flex h-10 max-w-xl items-center gap-1 px-1">
@@ -64,6 +66,11 @@ export function PlayRow({ keypad, record, children }: PlayRowProps) {
           >
             <Circle className="size-4 shrink-0 fill-red-600 stroke-red-600" />
             <span className="truncate">Запис</span>
+          </button>
+        )}
+        {build && (
+          <button type="button" className={PLAY_BUTTON} onClick={build} aria-label="Побудувати голос з мелодії" title="Побудувати голос з мелодії">
+            <WandSparkles className="size-5" />
           </button>
         )}
         <span className="flex-1" />

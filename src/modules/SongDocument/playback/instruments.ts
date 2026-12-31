@@ -123,7 +123,8 @@ export type Kit = {
   chord: (name: string, seconds: number, time: number) => void;
   /** `seconds` — скільки тримати; 0 — ваншот, згасає сам. */
   note: (midi: number, time: number, seconds: number) => void;
-  voice: (midi: number, time: number, seconds: number) => void;
+  /** Голос вокалу; `back` — id іншого голосу пісні: він свій і тихіший (`PLAY-76`). */
+  voice: (midi: number, time: number, seconds: number, back?: string) => void;
   click: (time: number) => void;
   dispose: () => void;
 };
@@ -266,7 +267,15 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
   const clickFilter = add(new Tone.Filter({ type: "bandpass", frequency: 2200, Q: 2.5 }).connect(out));
   const tick = add(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.015, sustain: 0 }, volume: clickDb }).connect(clickFilter));
 
+  // Кожному голосові — свій синт: одноголосий обривав би сусіда. Решта голосів на 7 дБ тихіші за відкритий.
   const lead = add(singer().connect(out));
+  const behind = add(new Tone.Volume(-7).connect(out));
+  const backs = new Map<string, Tone.MonoSynth>();
+  const singerOf = (back?: string) => {
+    if (!back) return lead;
+    if (!backs.has(back)) backs.set(back, add(singer().connect(behind)));
+    return backs.get(back)!;
+  };
 
   return {
     tab: (string, fret, time, seconds = 0) =>
@@ -317,7 +326,11 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
       }),
     note: (midi, time, seconds) =>
       safely(() => (seconds > 0 ? voice.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.01), time) : keys.triggerAttackRelease(hz(midi), 0.5, time))),
-    voice: (midi, time, seconds) => safely(() => lead.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.02), at(lead, time))),
+    voice: (midi, time, seconds, back) =>
+      safely(() => {
+        const synth = singerOf(back);
+        synth.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.02), at(synth, time));
+      }),
     click: (time) => safely(() => tick.triggerAttackRelease(0.015, at(tick, time))),
     dispose: () => nodes.forEach((n) => safely(() => n.dispose())),
   };

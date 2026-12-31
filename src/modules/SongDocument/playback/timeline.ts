@@ -40,9 +40,9 @@ export type Hit = { tick: number; lane: string } & (
   | { kind: "note"; midi: number; length: number }
   /**
    * Нота вокалу — головний голос, гучніший за решту (`PLAY-68`); `key` — її крок у доріжці (`VocalStep`).
-   * `open` — ноти ще не вибрали, звучить тоніка (`SONG-201`).
+   * `open` — ноти ще не вибрали, звучить тоніка (`SONG-201`); `back` — інший голос пісні, тихіше за відкритий (`PLAY-76`).
    */
-  | { kind: "voice"; midi: number; length: number; key: string; open: boolean }
+  | { kind: "voice"; midi: number; length: number; key: string; open: boolean; back?: true }
   /**
    * Акорд звучить до наступного акорду або до кінця такту — і в наступному рядку, як такт іде туди. `tail` — там
    * його продовження: беруть його, лише коли звідти починають слухати.
@@ -154,24 +154,31 @@ function guitarHits(lane: string, cells: readonly TimedCell[], hands: readonly (
 
 /**
  * Що звучить у рядку редактора вокалу (`PLAY-68`): ноти складів доріжки `lane`
- * — голосно, акорди рядка — тихо, хоч би хто їх собі сховав. Склад без ноти
- * звучить тонікою: ритм чути ще до мелодії (`SONG-201`).
+ * — голосно, інші голоси пісні тихіше (`PLAY-76`), акорди рядка — тихо, хоч би
+ * хто їх собі сховав. Склад без ноти звучить тонікою: ритм чути ще до мелодії
+ * (`SONG-201`), а в інших голосах мовчить.
  */
 export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null {
   const { timeSignature, key } = readMeta(song.doc);
   const bars = songBars(song, timeSignature)[ln];
   if (!bars?.ticks) return null;
-  const steps = vocalStepsOf(song.doc, lane);
-  const voice = (steps ? sungIn(song, vocalLines(steps), ln, bars.ticks) : []).map((s): Hit => ({
-    tick: s.from,
-    lane,
-    kind: "voice",
-    midi: s.midi ?? tonicNote(key),
-    length: s.to - s.from,
-    key: s.key,
-    open: s.midi === null,
-  }));
-  return withChords(song, ln, voice);
+  const voices = songLanes(song.doc)
+    .filter((l) => l.kind === "vocal")
+    .flatMap(({ id }) =>
+      sungIn(song, vocalLines(vocalStepsOf(song.doc, id)!), ln, bars.ticks)
+        .filter((s) => (id === lane ? !s.silent : s.midi !== null))
+        .map((s): Hit => ({
+          tick: s.from,
+          lane: id,
+          kind: "voice",
+          midi: s.midi ?? tonicNote(key),
+          length: s.to - s.from,
+          key: s.key,
+          open: s.midi === null,
+          ...(id !== lane && { back: true }),
+        })),
+    );
+  return withChords(song, ln, voices);
 }
 
 /**

@@ -20,8 +20,12 @@
  * (`PLAY-72`), а без неї — з початку такту курсора; ⏱ — чи відлічувати перед тим
  * такт, метроном — чи клацати, поки грає. ● — запис ритму: наступний
  * склад стає під голку з кожним тапом чи Enter (`SONG-203`, `useTake`).
+ *
+ * Голосів у пісні кілька: решту видно під складами блідо (`SONG-214`) й чути
+ * тихіше (`PLAY-76`). 🪄 будує голос цієї доріжки з мелодії іншої (`VoiceBuilder`).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { WandSparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCurrentUsername } from "#modules/SingleSong/components/SlateLyricsPlayground/elements/hooks";
 import { useCanEditContent } from "#modules/SingleSong/mode";
@@ -36,6 +40,8 @@ import {
   removeVocalExtra,
   resetSungTime,
   setVocalNote,
+  setVocalSilent,
+  songLanes,
   splitVocalStep,
   staffBeatTicks,
   syllableOf,
@@ -64,6 +70,7 @@ import { lanePlayer } from "../../playback/player";
 import { takePlan, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
 import { leadPane } from "../../views/place";
+import { melodiesFor } from "../../harmony/buildVoice";
 import { CompanionPane } from "../../views/SongScreen";
 import { click, countIn } from "../playback/flags";
 import { barAtTick, barsPlan, nearBeat, spotOf } from "../staff/bars";
@@ -79,6 +86,7 @@ import { useTake } from "./useTake";
 import { VocalKeypad } from "./VocalKeypad";
 import { VocalRoll } from "./VocalRoll";
 import { VocalWord } from "./VocalWord";
+import { VoiceBuilder } from "./VoiceBuilder";
 
 const NOTHING_HIDDEN = () => [];
 
@@ -99,6 +107,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   /** Крок часу, тіки: ним рухають склад, його ж показує сітка. */
   const [grid, setGrid] = useState(48);
   const [keypad, setKeypad] = useState(true);
+  /** Відкрито «Побудувати голос». */
+  const [building, setBuilding] = useState(false);
   /**
    * Червона лінія, від якої грає ▶ (`PLAY-72`), — тік від початку пісні, а не
    * рядка: правка складів переносить акорди між рядками, але часу пісні не міняє.
@@ -115,7 +125,9 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     return () => observer.disconnect();
   }, []);
   const tonic = tonicNote(key);
-  const range = pitchWindow(sung.flat().map((s) => s.midi ?? tonic), fit);
+  const others = lane ? songLanes(song.doc).flatMap((l) => (l.kind === "vocal" && l.id !== lane.id ? [vocalLines(vocalStepsOf(song.doc, l.id)!)] : [])) : [];
+  const range = pitchWindow([...sung.flat().map((s) => s.midi ?? tonic), ...others.flat(2).flatMap((s) => s.midi ?? [])], fit);
+  const canBuild = canEdit && !!lane && melodiesFor(song, lane.id).length > 0;
 
   // Рояль — наперед: ні ▶, ні перший дотик до акорду на нього не чекають. Не вийшло — спробує сам дотик.
   useEffect(() => void loadPiano().catch(() => {}), []);
@@ -154,7 +166,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const at = canEdit ? flat.findIndex((s) => s.key === (drag?.key ?? cursor)) : -1;
   const step: VocalStep | undefined = flat[at];
 
-  const bars = vocalBars(song, lines, ts, step?.key ?? null);
+  const bars = vocalBars(song, lines, ts, step?.key ?? null, others);
   const flats = usesFlats(layout(song).map((l) => l.chords));
   const startAt = start === null ? null : barAtTick(bars, start);
   const beat = staffBeatTicks(ts);
@@ -192,8 +204,10 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     if (step.extra) {
       go(-1);
       edit((s, at) => removeVocalExtra(s, at.key));
-    } else edit((s, at) => setVocalNote(s, at, null));
+    } else if (step.midi !== null) edit((s, at) => setVocalNote(s, at, null));
+    else edit((s, at) => setVocalSilent(s, at, !at.silent));
   };
+  const eraseLabel = taps ? "Забрати останній тап" : step?.extra ? "Прибрати розспів" : step?.midi != null ? "Стерти ноту" : step?.silent ? "Склад знову звучить" : "Склад мовчить";
   const split = () =>
     edit((s, at) => {
       const added = splitVocalStep(s, at);
@@ -245,8 +259,9 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : -1;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") (e.shiftKey ? move : go)(dir);
       else if (e.key === "ArrowUp" || e.key === "ArrowDown") note((step?.midi ?? tonic) + dir);
-      else if (e.key === "Backspace" || e.key === "Delete") erase();
-      else return;
+      else if (e.key === "Backspace" || e.key === "Delete") {
+        if (!e.repeat) erase(); // затиснута перемикала б «мовчить / звучить» туди й назад
+      } else return;
       e.preventDefault();
     };
     // Під час запису — першими: ⌘Z забирає тап, а не правку пісні (`useUndoKeys`).
@@ -316,6 +331,8 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
         : canEdit && !flat.some((s) => s.midi !== null)
           ? "Торкніться складу, щоб посунути його чи дати ноту. Без ноти він звучить тонікою."
           : null;
+  /** Голос ще порожній, а мелодія вже є — пропонуємо побудувати просто з підказки. */
+  const offer = canBuild && flat.length > 0 && !flat.some((s) => s.midi !== null);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={{ background: PAPER }}>
@@ -324,6 +341,13 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       <AutoscrollPane song={song} where="roll" scroller={scroller} />
       {/* Телефон лежачи: разом з клавіатурою підказка не лишила б місця тактам. */}
       {hint && <p className={cn("mx-2 my-2 shrink-0 rounded-lg bg-black/5 px-3 py-2 text-sm text-stone-600", bars.length > 0 && canEdit && keypad && "[@media(max-height:480px)]:hidden")}>{hint}</p>}
+      {offer && (
+        <button type="button" onClick={() => setBuilding(true)} className="mx-2 mb-2 flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-bold text-primary-foreground">
+          <WandSparkles className="size-5" />
+          Побудувати голос з мелодії
+        </button>
+      )}
+      {building && lane && <VoiceBuilder song={song} lane={lane} flats={flats} onClose={() => setBuilding(false)} onBuilt={setCursor} />}
       <div
         ref={(el) => {
           scroller.current = el;
@@ -385,7 +409,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
             note(midi);
             if (step) go(1);
           }}
-          onDel={(taps ? taps.length : step && (step.extra || step.midi !== null)) ? erase : null}
+          onDel={(taps ? taps.length : step) ? { label: eraseLabel, act: erase } : null}
           onLeft={() => go(-1)}
           onRight={() => go(1)}
           onUndo={() => (taps ? untap() : undo(song))}
@@ -398,6 +422,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           key={String(canEdit)}
           keypad={canEdit ? { open: keypad, setOpen: setKeypad } : undefined}
           record={canEdit ? { on: !!taps, onToggle: flat.length ? record : null } : undefined}
+          build={canBuild && !taps ? () => setBuilding(true) : undefined}
         >
           {play}
         </PlayRow>

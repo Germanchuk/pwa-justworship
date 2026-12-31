@@ -48,8 +48,8 @@ type Props = {
   /** Забути записаний час рядка: лишиться той, що видно в Аркуші; `null` — і так з Аркуша. */
   onReset: (() => void) | null;
   onNote: (midi: number) => void;
-  /** `null` — стирати нічого. */
-  onDel: (() => void) | null;
+  /** Стерти ноту, а без неї — сказати складу мовчати чи знову звучати (`SONG-212`); `null` — нічого. */
+  onDel: { label: string; act: () => void } | null;
   onLeft: () => void;
   onRight: () => void;
   onUndo: () => void;
@@ -83,7 +83,7 @@ export function VocalKeypad(p: Props) {
       <button type="button" className={ACTION} onClick={p.onUndo} aria-label="Скасувати" title="Скасувати">
         <Undo2 className="size-5" />
       </button>
-      <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!p.onDel} onClick={() => p.onDel?.()} aria-label="Стерти ноту">
+      <button type="button" className={cn(ACTION, "text-lg tracking-wide")} disabled={!p.onDel} onClick={() => p.onDel?.act()} aria-label={p.onDel?.label ?? "Стерти ноту"} title={p.onDel?.label}>
         DEL
       </button>
       <button type="button" className={ACTION} onClick={p.onLeft} aria-label="Попередній склад">

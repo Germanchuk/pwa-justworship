@@ -8,6 +8,7 @@
  *   │      ▐свя ▌               ← рядок — півтон, колір — нота (`noteColor`)
  *   │▐Ти  ▌┃           ▐Гос▌    ← ноти ще не вибрали — сірий, на рядку тоніки
  *   │      ┃     ▐тий ▌         ← ширина — скільки тягнеться
+ *   │  ░░░░┃░░░     ┆на  ┆       ← блідо — інші голоси (`SONG-214`); пунктир — склад, на якому голос мовчить
  *          ┃ червона лінія, звідки грає ▶; ставить її дотик повз склади
  *
  * Такти перемальовуються лише змінені: усе, що такт показує, — у `view`, а
@@ -78,6 +79,9 @@ export const VocalBar = memo(function VocalBar({ view, index, beat, flats, start
           ))}
         </div>
         <div data-pitch-field="" className="relative min-h-0 flex-1 cursor-pointer touch-manipulation overflow-y-clip" style={{ background: gridOf(beat) }} onClick={onClick}>
+          {view.others.map((n, i) => (
+            <div key={i} data-other-voice="" aria-hidden className="pointer-events-none absolute rounded-[3px] opacity-35" style={{ ...across(n.from, n.to, ticks), ...atPitch(n.midi), background: noteColor(n.midi) }} />
+          ))}
           {syllables.map((s) => s.picked && <div key={pieceKey(s)} aria-hidden className="absolute inset-y-0 opacity-30" style={{ ...across(s.from, s.to, ticks), background: CURSOR }} />)}
           {syllables.map((s) => (
             <Block key={pieceKey(s)} s={s} ticks={ticks} flats={flats} grab={!!onPick} />
@@ -99,7 +103,8 @@ export const VocalBar = memo(function VocalBar({ view, index, beat, flats, start
 type BlockProps = { s: BarSyllable; ticks: number; flats: boolean; grab: boolean };
 
 /**
- * Склад: з нотою — на її рядку, її кольором, без ноти — сірий, на рядку тоніки.
+ * Склад: з нотою — на її рядку, її кольором, без ноти — сірий, на рядку тоніки,
+ * а голос на ньому мовчить (`SONG-212`) — там само, порожній, пунктиром.
  * Крізь риску такту склад — один: кожна його частина показує свій шматок
  * спільного тексту (`past`), тож слово йде через риску не розірваним.
  */
@@ -117,13 +122,14 @@ function Block({ s, ticks, flats, grab }: BlockProps) {
         s.ends ? "rounded-r-[4px] [clip-path:inset(0_-100vmax_0_0)]" : "[clip-path:inset(0)]",
         grab && "cursor-grab",
         "data-[sung]:brightness-90 data-[sung]:saturate-200",
+        s.silent && "border border-dashed border-stone-400",
       )}
       style={{
         ...across(s.from, s.to, ticks),
         ...atPitch(s.midi),
-        color: INK,
-        background: noteColor(s.midi),
-        boxShadow: s.picked ? `inset 0 0 0 2px ${INK}` : `inset ${starts ? 2 : 0}px 0 0 rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(0 0 0 / 0.12)`,
+        color: s.silent ? "#a8a29e" : INK,
+        background: s.silent ? "transparent" : noteColor(s.midi),
+        boxShadow: s.picked ? `inset 0 0 0 2px ${INK}` : s.silent ? undefined : `inset ${starts ? 2 : 0}px 0 0 rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(0 0 0 / 0.12)`,
         scrollMarginInline: 96,
       }}
     >

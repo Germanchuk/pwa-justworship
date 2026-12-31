@@ -4,8 +4,11 @@
  * у записі доріжки лежать лише ноти цього голосу:
  *
  *   lanes[id].steps: Y.Map  номер складу → { midi? }        без ноти склад звучить тонікою
+ *                                          { silent: true } голос тут мовчить (`SONG-212`)
  *                           «номер#1»    → { midi?, at }    розспів: ще одна нота того
  *                                                           самого складу, через `at` тіків
+ *                           … built: true                   записав алгоритм (`harmony/`), а не людина;
+ *                                                           правка руками позначку знімає
  *
  * Номер стоїть позначкою на літерах складу, тож нота йде за ним, хоч би що
  * дописали поруч, розрізали Enter чи склеїли. Запис складу, якого вже немає
@@ -16,11 +19,11 @@ import { memoOnDoc } from "./memo";
 import { songOf, type Song } from "./song";
 import { MIN_STEP, movedSyllable, pinSungTime, placeSungLine, settle, spread, stretchedSyllable, sungTimes, tappedLines, type SungStep, type Tap } from "./sungTime";
 
-type Stored = { midi?: number; at?: number };
+type Stored = { midi?: number; at?: number; silent?: true; built?: true };
 export type VocalSteps = Y.Map<Stored>;
 
-/** Крок: склад або його розспів (`extra`, без тексту). */
-export type VocalStep = SungStep & { extra: boolean; midi: number | null };
+/** Крок: склад або його розспів (`extra`, без тексту). `silent` — голос його не співає; `built` — ноту чи тишу записав алгоритм. */
+export type VocalStep = SungStep & { extra: boolean; midi: number | null; silent: boolean; built: boolean };
 
 /** Номер складу кроку: у розспіву — того, до якого він належить. */
 export const syllableOf = (key: string) => key.split("#")[0];
@@ -59,23 +62,32 @@ function withExtras(steps: VocalSteps): (line: readonly SungStep[]) => VocalStep
         text: k ? "" : s.text,
         extra: k > 0,
         midi: steps.get(key)?.midi ?? null,
+        silent: !!steps.get(key)?.silent,
+        built: !!steps.get(key)?.built,
       }));
     });
 }
 
 // ── Правки (у транзакції; `step` — крок з `vocalLines`) ────────────────────
 
-function put(steps: VocalSteps, key: string, patch: Stored) {
+function put(steps: VocalSteps, key: string, patch: { [K in keyof Stored]: Stored[K] | undefined }) {
   const next = Object.entries({ ...steps.get(key), ...patch }).filter(([, v]) => v !== undefined);
   if (next.length) steps.set(key, Object.fromEntries(next));
   else steps.delete(key);
 }
 
-/** Дати складу ноту; `null` — забрати. */
+/** Крок правила людина: перебудова голосу його вже не чіпає. */
+const BY_HAND = { built: undefined };
+
+/** Дати складу ноту; `null` — забрати. Мовчав — уже співає. */
 export function setVocalNote(steps: VocalSteps, { key, ln }: VocalStep, midi: number | null) {
   if (midi !== null) pinSungTime(songOf(steps.doc!), ln);
-  put(steps, key, { midi: midi ?? undefined });
+  put(steps, key, { midi: midi ?? undefined, silent: undefined, ...BY_HAND });
 }
+
+/** Склад без ноти: хай мовчить (`true`) чи знову звучить тонікою. */
+export const setVocalSilent = (steps: VocalSteps, { key }: VocalStep, silent: boolean) =>
+  put(steps, key, { midi: undefined, silent: silent || undefined, ...BY_HAND });
 
 /** Ноти складу кроку `step` по порядку: він сам і його розспіви; `i` — котрий тут `step`. */
 function notesOfSyllable(steps: VocalSteps, step: VocalStep) {
@@ -85,7 +97,7 @@ function notesOfSyllable(steps: VocalSteps, step: VocalStep) {
 
 /** Записати, де починаються розспіви складу (`notes[0]` — сам склад). */
 const placeExtras = (steps: VocalSteps, notes: readonly { key: string; from: number }[]) =>
-  notes.slice(1).forEach(({ key, from }) => put(steps, key, { at: from - notes[0].from }));
+  notes.slice(1).forEach(({ key, from }) => put(steps, key, { at: from - notes[0].from, ...BY_HAND }));
 
 /** Що міняють у кроці: коли він починається, коли закінчується чи якою нотою співається. */
 export type VocalChange = { from: number } | { to: number } | { midi: number };
@@ -149,7 +161,41 @@ export function splitVocalStep(steps: VocalSteps, step: VocalStep): string | nul
 }
 
 /** Прибрати розспів: попередня нота складу тягнеться далі. */
-export const removeVocalExtra = (steps: VocalSteps, key: string) => steps.delete(key);
+export function removeVocalExtra(steps: VocalSteps, key: string) {
+  steps.delete(key);
+  if (steps.has(syllableOf(key))) put(steps, syllableOf(key), BY_HAND); // інакше перебудова повернула б розспів
+}
+
+/** Чи склад правила людина: дала ноту йому чи його розспіву або сказала мовчати. */
+export const isByHand = (notes: readonly VocalStep[]) => notes.some((s) => !s.built && (s.silent || s.midi !== null));
+
+/** Що побудовано для складу `key`: його ноти по порядку (`at` — тіки від початку складу); порожньо — голос тут мовчить. */
+export type BuiltSyllable = { key: string; notes: readonly { key: string; at: number; midi: number }[] };
+
+/** Записати побудований голос. Склади, яких немає в `built`, лишаються; незмінене не переписується. */
+export function writeBuilt(steps: VocalSteps, built: readonly BuiltSyllable[]) {
+  const now = new Map<string, Stored>();
+  built.forEach(({ key, notes }) => {
+    now.set(key, { silent: true, built: true });
+    notes.forEach((n) => now.set(n.key, { midi: n.midi, ...(n.key !== key && { at: n.at }), built: true }));
+  });
+  // Розспіви складу, яких у новому голосі немає, — геть.
+  const syllables = new Set(built.map((b) => b.key));
+  [...steps.keys()].forEach((key) => !now.has(key) && syllables.has(syllableOf(key)) && steps.delete(key));
+  now.forEach((next, key) => {
+    const was = steps.get(key);
+    if (was?.midi !== next.midi || was?.at !== next.at || was?.silent !== next.silent || was?.built !== next.built) steps.set(key, next);
+  });
+}
+
+/** Як будували голос доріжки: якою партією і за якою доріжкою — щоб перебудувати так само. */
+export type VoiceRecipe = { part: string; melody: string };
+const laneRecord = (doc: Y.Doc, id: string) => doc.getMap<Y.Map<unknown>>("lanes").get(id);
+export const voiceRecipe = (doc: Y.Doc, id: string) => (laneRecord(doc, id)?.get("voice") as VoiceRecipe | undefined) ?? null;
+export function setVoiceRecipe(doc: Y.Doc, id: string, recipe: VoiceRecipe) {
+  const was = voiceRecipe(doc, id);
+  if (was?.part !== recipe.part || was.melody !== recipe.melody) laneRecord(doc, id)?.set("voice", recipe);
+}
 
 /** Записи нового голосу: розспіви доріжки `from`, без нот. */
 export function newVocalSteps(from: VocalSteps | null): VocalSteps {
