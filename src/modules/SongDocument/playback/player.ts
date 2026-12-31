@@ -9,7 +9,7 @@
  * порядково: зміна діє з наступного рядка.
  *
  * Перед стартом — відлік в один такт, якщо його не вимкнули (`countIn`); перший
- * ▶ ще й чекає семпли (`loadSamples`, вокал — лише рояль), без них доріжка
+ * ▶ ще й чекає семпли (`loadSamples`, вокал — голос і рояль), без них доріжка
  * мовчить. Програвання глушить мій локальний дрон (у навушниках був би другий
  * клік); хоста звуку не чіпає.
  *
@@ -33,9 +33,6 @@ export type PlayState = "idle" | "count" | "playing";
 export type Sequence = { spans: Span[]; cycle: boolean };
 /** Де зараз голка: рядок і тік від його початку. */
 export type Needle = { line: number; tick: number };
-/** Склади без ноти звучать усі на одній висоті: без паузи між ними, с, межі складів — а отже й ритму — не чути. */
-const OPEN_GAP = 0.03;
-
 /** Клік, що звучить разом із партією (`PLAY-71`), дБ: гучність відліку, який клацає сам, під голосом губиться. */
 const METRONOME_DB = 6;
 
@@ -276,8 +273,9 @@ class LanePlayer {
         else if (hit.kind === "note") s.kit.note(hit.midi, time, hit.length ? Math.min(hit.length, to - hit.tick) * spt : 0);
         else if (hit.kind === "voice") {
           const seconds = this.rings(s, hit, to) * spt;
-          s.kit.voice(hit.midi, time, hit.open ? seconds - OPEN_GAP : seconds, hit.back && hit.lane);
-          if (!hit.back) s.voices.push({ key: hit.key, midi: hit.open ? null : hit.midi, at: time, end: time + seconds });
+          if (hit.midi === null) s.kit.knock(time);
+          else s.kit.voice(hit.midi, time, seconds, hit.back && hit.lane);
+          if (!hit.back) s.voices.push({ key: hit.key, midi: hit.midi, at: time, end: time + seconds });
         }
         // Акорд із попереднього рядка ще звучить — вдруге його не беруть.
         else if (!hit.tail || !flows) s.kit.chord(hit.name, this.rings(s, hit, to) * spt, time);

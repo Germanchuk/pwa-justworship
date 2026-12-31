@@ -1,6 +1,6 @@
 /**
  * Тембри програвання доріжок (ADR-0009) — дешеві, синтезовані, крім гітар,
- * кахона й рояля (семпли, `loadSamples`); судить вухо. Кожен виклик — подія в момент
+ * кахона, рояля й голосу (семпли, `loadSamples`); судить вухо. Кожен виклик — подія в момент
  * `time` (секунди аудіоконтексту), тож звучить точно, навіть якщо запланована
  * наперед.
  *
@@ -16,7 +16,8 @@
  *  - піаніно — нота без тривалості клавішним синтом (згасає сама), з
  *    тривалістю — м'яким тягучим голосом, що тримається, поки звучить нота
  *    (заспіваний вокал);
- *  - вокал — голос на пилці з фільтром, помітно гучніший за акорди під ним;
+ *  - вокал — людське «у-у», помітно гучніше за акорди під ним; склад, якому ноти
+ *    ще не вибрали, — стук дерев'яної коробочки, нижчий і довший за метроном;
  *  - відлік і метроном — дерев'яний клац.
  */
 import * as Tone from "tone";
@@ -44,6 +45,11 @@ const CAJON_URLS = import.meta.glob<string>("./cajon/*.mp3", { eager: true, quer
 // моно, 6 с — такт і в повільному темпі.
 const PIANO_URLS = import.meta.glob<string>("./piano/*.mp3", { eager: true, query: "?url", import: "default" });
 
+// Голос — «Voice Oohs» з FluidR3 GM (Frank Wen, набір midi-js-soundfonts), CC-BY 3.0: семпл на малу
+// терцію G2–E5, моно, 7 с. Змінено: повільний початок відрізано, рівний тон подовжено петлею з узгодженою
+// фазою, верхи підняті (на динаміку телефона низькі ноти зникали), гучність нот вирівняна, на довгих — легке вібрато.
+const VOICE_URLS = import.meta.glob<string>("./voice/*.mp3", { eager: true, query: "?url", import: "default" });
+
 /** Варіантів кожного удару кахона. */
 const CAJON_TAKES = 3;
 /** Удар кахона — нота семплера; варіанти — на сусідніх нотах угору. */
@@ -59,8 +65,8 @@ const STRUM_STEP = 0.009;
 const MUTED = 0.03;
 
 type SampleSet = Record<number, AudioBuffer>;
-/** Семпли за MIDI-нотою: гітари (`guitar` — електро, табам) й рояль — за висотою, кахон — `CAJON_NOTE` і варіант. Чого немає, те мовчить. */
-export type Samples = { guitar?: SampleSet; acoustic?: SampleSet; cajon?: SampleSet; piano?: SampleSet };
+/** Семпли за MIDI-нотою: гітари (`guitar` — електро, табам), рояль і голос — за висотою, кахон — `CAJON_NOTE` і варіант. Чого немає, те мовчить. */
+export type Samples = { guitar?: SampleSet; acoustic?: SampleSet; cajon?: SampleSet; piano?: SampleSet; voice?: SampleSet };
 
 const loadSet = (urls: Record<string, string>, noteOf: (name: string) => number) =>
   Promise.all(
@@ -79,8 +85,13 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 
 const pitchOf = (name: string) => Midi.toMidi(name.replace("s", "#"))!; // Fs2 → F#2
 
-/** Рояль — усе, що треба редактору вокалу. */
-export const loadPiano = once(async (): Promise<Samples> => ({ piano: await loadSet(PIANO_URLS, pitchOf) }));
+const loadPiano = once(async (): Promise<Samples> => ({ piano: await loadSet(PIANO_URLS, pitchOf) }));
+
+/** Голос і рояль — усе, що треба редактору вокалу. */
+export const loadVocal = once(async (): Promise<Samples> => {
+  const [voice, piano] = await Promise.all([loadSet(VOICE_URLS, pitchOf), loadPiano()]);
+  return { voice, ...piano };
+});
 
 /** Кахон і рояль — усе, що треба редактору кахона. */
 export const loadCajon = once(async (): Promise<Samples> => {
@@ -125,24 +136,24 @@ export type Kit = {
   note: (midi: number, time: number, seconds: number) => void;
   /** Голос вокалу; `back` — id іншого голосу пісні: він свій і тихіший (`PLAY-76`). */
   voice: (midi: number, time: number, seconds: number, back?: string) => void;
+  /** Склад, якому ноти ще не вибрали (`SONG-201`). */
+  knock: (time: number) => void;
   click: (time: number) => void;
   dispose: () => void;
 };
 
 const hz = (midi: number) => Tone.Frequency(midi, "midi").toFrequency();
 
-/**
- * Голос редактора вокалу: співуча пилка без різких верхів. Одноголосий — нова
- * нота починається там, де скінчилась попередня.
- */
-const singer = () =>
-  new Tone.MonoSynth({
-    oscillator: { type: "sawtooth" },
-    filter: { type: "lowpass", Q: 1, rolloff: -24 },
-    filterEnvelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.15, baseFrequency: 500, octaves: 1.8 },
-    envelope: { attack: 0.03, decay: 0.15, sustain: 0.8, release: 0.08 },
-    volume: -4,
-  });
+/** Голос редактора вокалу: м'який початок, а кінець ноти ледь заходить на наступну — як на одному подиху. */
+const singer = (voice: SampleSet) => new Tone.Sampler({ urls: voice, attack: 0.02, release: 0.14, volume: 6 });
+/** На скільки секунд раніше нота відпускає: між складами на одній висоті гучність встигає просісти, і їх чути окремо. */
+const BREATH = 0.02;
+const sing = (singer: Tone.Sampler, midi: number, seconds: number, time: number) => singer.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - BREATH), time);
+
+/** Стук: дерев'яна коробочка. */
+const woodblock = () =>
+  new Tone.MembraneSynth({ pitchDecay: 0.006, octaves: 1.2, oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.09, sustain: 0, release: 0.02 }, volume: -2 });
+const knockOn = (block: Tone.MembraneSynth, time: number) => block.triggerAttackRelease(520, 0.09, time);
 
 /** Рояль: струни гаснуть не одразу, як із педаллю, — тож акорди переходять один в одного. */
 const grand = (piano: SampleSet) => new Tone.Sampler({ urls: piano, release: 0.6, volume: -4 });
@@ -153,13 +164,23 @@ function strike(piano: Tone.Sampler, { left, right }: Hands, time: number) {
   right.forEach((midi, i) => piano.triggerAttack(hz(midi), time, i === right.length - 1 ? 0.75 : 0.55));
 }
 
-let sample: Tone.MonoSynth | null = null;
-/** Нота, яку щойно вибрали на клавіатурі, — коротко, тим самим голосом і одразу: Tone сам відклав би її на 0,1 с. */
+let sample: Tone.Sampler | null = null;
+/** Нота, яку щойно вибрали на клавіатурі, — коротко, тим самим голосом і одразу: Tone сам відклав би її на 0,1 с. Попередню глушить. */
 export async function soundNote(midi: number) {
-  await wakeAudio();
+  const [{ voice }] = await Promise.all([loadVocal(), wakeAudio()]);
   if (sample?.context !== Tone.getContext()) sample = null; // контекст замінили — старий синт німий
-  sample ??= singer().connect(new Tone.Volume(-10).toDestination());
-  sample.triggerAttackRelease(hz(midi), 0.35, Tone.immediate());
+  sample ??= singer(voice!).connect(new Tone.Volume(-10).toDestination());
+  sample.releaseAll(Tone.immediate());
+  sing(sample, midi, 0.45, Tone.immediate());
+}
+
+let blockSample: Tone.MembraneSynth | null = null;
+/** Стук складу без ноти — щойно торкнулись його рядка. */
+export async function soundKnock() {
+  await wakeAudio();
+  if (blockSample?.context !== Tone.getContext()) blockSample = null;
+  blockSample ??= woodblock().connect(new Tone.Volume(-10).toDestination());
+  knockOn(blockSample, Tone.immediate());
 }
 
 let chordSample: Tone.Sampler | null = null;
@@ -267,15 +288,17 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
   const clickFilter = add(new Tone.Filter({ type: "bandpass", frequency: 2200, Q: 2.5 }).connect(out));
   const tick = add(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.015, sustain: 0 }, volume: clickDb }).connect(clickFilter));
 
-  // Кожному голосові — свій синт: одноголосий обривав би сусіда. Решта голосів на 7 дБ тихіші за відкритий.
-  const lead = add(singer().connect(out));
-  const behind = add(new Tone.Volume(-7).connect(out));
-  const backs = new Map<string, Tone.MonoSynth>();
+  // Голоси — у тій самій кімнаті, що й гітара. Кожному свій семплер: спільна нота одного не обриває другого.
+  // Решта голосів на 7 дБ тихіші за відкритий.
+  const lead = samples.voice && add(singer(samples.voice).connect(room));
+  const behind = add(new Tone.Volume(-7).connect(room));
+  const backs = new Map<string, Tone.Sampler>();
   const singerOf = (back?: string) => {
-    if (!back) return lead;
-    if (!backs.has(back)) backs.set(back, add(singer().connect(behind)));
+    if (!back || !samples.voice) return lead;
+    if (!backs.has(back)) backs.set(back, add(singer(samples.voice).connect(behind)));
     return backs.get(back)!;
   };
+  const block = add(woodblock().connect(out));
 
   return {
     tab: (string, fret, time, seconds = 0) =>
@@ -328,9 +351,10 @@ export function createKit(samples: Samples, clickDb = -2): Kit {
       safely(() => (seconds > 0 ? voice.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.01), time) : keys.triggerAttackRelease(hz(midi), 0.5, time))),
     voice: (midi, time, seconds, back) =>
       safely(() => {
-        const synth = singerOf(back);
-        synth.triggerAttackRelease(hz(midi), Math.max(0.05, seconds - 0.02), at(synth, time));
+        const singer = singerOf(back);
+        if (singer) sing(singer, midi, seconds, time);
       }),
+    knock: (time) => safely(() => knockOn(block, at(block, time))),
     click: (time) => safely(() => tick.triggerAttackRelease(0.015, at(tick, time))),
     dispose: () => nodes.forEach((n) => safely(() => n.dispose())),
   };

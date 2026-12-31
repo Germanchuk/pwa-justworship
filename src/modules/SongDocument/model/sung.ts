@@ -142,3 +142,9 @@ export function toggleBorder(song: Song, ln: number, at: number): string {
   mark(song, ln, (_, was) => (was.includes(at) ? was.filter((b) => b !== at) : [...was, at].sort((a, b) => a - b)), here);
   return sungLines(song)[ln].list.find(here)!.syllables.find((s) => at >= s.from && at < s.to)!.key;
 }
+
+/** Поділити слова рядка `ln` на місцях `borders` — і лише на них, від місця `from` до `to` включно (`SONG-215`). */
+export const divideLine = (song: Song, ln: number, borders: readonly number[], from: number, to: number) =>
+  mark(song, ln, (word, was) =>
+    [...was.filter((b) => b < from || b > to), ...borders.filter((b) => b > word.from && b < word.to)].sort((a, b) => a - b),
+  );

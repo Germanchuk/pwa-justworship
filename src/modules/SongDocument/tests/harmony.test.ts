@@ -191,7 +191,7 @@ describe("побудувати голос у пісні (SONG-213)", () => {
 
 describe("мовчання (SONG-212) і голоси разом (PLAY-76, SONG-214)", () => {
   const voices = (v: ReturnType<typeof twoVoices>, open: string, ln: number) =>
-    vocalPlan(v.song, open, ln)!.hits.flatMap((h) => (h.kind === "voice" ? [{ lane: h.lane, back: !!h.back, open: h.open }] : []));
+    vocalPlan(v.song, open, ln)!.hits.flatMap((h) => (h.kind === "voice" ? [{ lane: h.lane, back: !!h.back, open: h.midi === null }] : []));
 
   it("нота знімає мовчання, а мовчання — ноту", () => {
     const v = twoVoices();

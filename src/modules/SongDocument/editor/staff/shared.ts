@@ -74,11 +74,11 @@ const LONG_MS = 450;
 const SLOP_PX = 8;
 
 /**
- * Довгий тап по такту — `onLong` (виділити такт, `SONG-147`); рух далі за 8 px —
- * прокрутка, не тап. `fired()` у звичайному кліку каже, що це був довгий тап
+ * Довгий тап — `onLong` (виділити такт, `SONG-147`, чи склад, `SONG-215`; дістає
+ * те, на чому тапнули); рух далі за 8 px — прокрутка, не тап. `fired()` у звичайному кліку каже, що це був довгий тап
  * (і забуває його): тоді клік нічого не робить.
  */
-export function useLongPress(onLong: (() => void) | undefined) {
+export function useLongPress(onLong: ((target: Element) => void) | undefined) {
   const press = useRef<{ x: number; y: number; timer: number; fired: boolean } | null>(null);
   const cancel = () => {
     if (press.current && !press.current.fired) {
@@ -91,10 +91,11 @@ export function useLongPress(onLong: (() => void) | undefined) {
       onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
         if (!onLong || e.button !== 0) return;
         if (press.current && !press.current.fired) clearTimeout(press.current.timer);
+        const target = e.target as Element;
         const p = { x: e.clientX, y: e.clientY, timer: 0, fired: false };
         p.timer = window.setTimeout(() => {
           p.fired = true;
-          onLong();
+          onLong(target);
           if ("vibrate" in navigator) navigator.vibrate(12);
         }, LONG_MS);
         press.current = p;

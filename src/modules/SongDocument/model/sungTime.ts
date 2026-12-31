@@ -400,8 +400,8 @@ export function stretchedSyllable(song: Song, ln: number, key: string, tick: num
 
 // ── Запис ритму тапами (`SONG-203`) ────────────────────────────────────────
 
-/** Настуканий склад: `at` — тік від початку пісні. */
-export type Tap = { key: string; at: number };
+/** Настуканий чи вставлений (`SONG-215`) склад: `at` — тік від початку пісні, `len` — скільки тягнеться; без нього — до чверті такту. */
+export type Tap = { key: string; at: number; len?: number };
 
 /** Тік пісні, з якого починається кожен її рядок. */
 export function lineStarts(song: Song): number[] {
@@ -446,6 +446,7 @@ export function tappedLines(song: Song, taps: readonly Tap[]): Map<number, SungS
   const longest = Math.max(Math.floor(barTicks(timeSignature) / 4 / MIN_STEP), 1) * MIN_STEP;
   const [bars, lines, starts] = [songBars(song, timeSignature), sungTimes(song), lineStarts(song)];
   const tapped = new Map(taps.map(({ key, at }) => [key, at]));
+  const lengths = new Map(taps.map(({ key, len }) => [key, len ?? longest]));
   const out = new Map<number, SungStep[]>();
   /** Останній склад рядка, який щойно став: котрий то рядок і коли той склад починається, тік пісні. */
   let above = { ln: -1, at: 0 };
@@ -490,9 +491,10 @@ export function tappedLines(song: Song, taps: readonly Tap[]): Map<number, SungS
       if (i < first) return s;
       if (own[i] === null) return { ...s, from: times[i] };
       const room = (times[i + 1] ?? end) - times[i];
+      const length = lengths.get(s.key)!;
       // Край рядка ще переїде — довжину останнього складу записуємо, хоч він і тягнеться рівно до нього.
-      const written = room > longest || (i === line.length - 1 && end < bars[ln].ticks);
-      return { ...s, from: times[i], len: written ? Math.min(room, longest) : undefined };
+      const written = room > Math.min(length, HOLD) || (i === line.length - 1 && end < bars[ln].ticks);
+      return { ...s, from: times[i], len: written ? Math.min(room, length) : undefined };
     });
     out.set(ln, ended(placed, end));
     above = { ln, at: starts[ln] + times[line.length - 1] };

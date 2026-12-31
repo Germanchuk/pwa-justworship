@@ -21,17 +21,14 @@ export const noteColor = (midi: number | null) => (midi === null ? "#d6d3d1" : C
 export const KEYS = { lo: 36, hi: 84 };
 /** Найнижча й найвища нота, для яких у такті є місце. */
 export type PitchWindow = { lo: number; hi: number };
-/** Поки нот немає — вікно навколо октави, де співає більшість. */
-const USUAL = [56, 65];
-
 /**
  * Вікно висот — одне на пісню, щоб висота в усіх тактах читалась однаково: від
- * найнижчої до найвищої ноти з місцем над і під ними, не менше октави. Вигляд
- * вміщає більше рядків (`fit`) — вікно ширшає в обидва боки. Нижній край — кратний
+ * найнижчої до найвищої ноти з місцем над і під ними, не менше октави; нот ще
+ * немає — навколо тоніки. Вигляд вміщає більше рядків (`fit`) — вікно ширшає в обидва боки. Нижній край — кратний
  * трьом півтонам: рядки рушають з місця не від кожної нової ноти.
  */
-export function pitchWindow(notes: readonly number[], fit = 0): PitchWindow {
-  const sung = notes.length ? notes : USUAL;
+export function pitchWindow(notes: readonly number[], tonic: number, fit = 0): PitchWindow {
+  const sung = notes.length ? notes : [tonic];
   const lo = Math.max(KEYS.lo, Math.floor((Math.min(...sung) - 1) / 3) * 3);
   const hi = Math.min(KEYS.hi, Math.ceil((Math.max(...sung) + 1) / 3) * 3);
   const span = Math.min(Math.max(12, fit - 1), KEYS.hi - KEYS.lo);

@@ -12,8 +12,11 @@
  *   [клавіатура: слово, крок, піаніно]            ← лише в правці (`VocalKeypad`)
  *   [⌄  ●                    ↻ ⏱ ♩ ▶]             ← рядок програвача (`PlayRow`), у читанні теж; ● — у правці
  *
- * Склад, якому ноти ще не вибрали, стоїть на рядку тоніки й нею звучить: ритм
- * можна поставити ще до мелодії (`SONG-201`).
+ * Склад, якому ноти ще не вибрали, стоїть у рядку ритму під висотами й
+ * відстукує: ритм можна поставити ще до мелодії (`SONG-201`).
+ *
+ * Повторювану партію копіюють: дотик до назви частини чи довгий тап по складу
+ * виділяє, рядок над клавіатурою копіює й вставляє (`SONG-215`, `useVocalZone`).
  *
  * У читанні — як у табів: зверху сама пісня. ▶ грає
  * партію голосно, акорди під нею тихо (`vocalPlan`), від червоної лінії
@@ -65,7 +68,7 @@ import { AutoscrollPane } from "../../autoscroll/Autoscroll";
 import { focusStart } from "../../autoscroll/axes";
 import { timedLines } from "../../autoscroll/run";
 import { chordPitches, soundName } from "../../playback/chordPitches";
-import { loadPiano, soundChord, soundNote } from "../../playback/instruments";
+import { loadVocal, soundChord, soundKnock, soundNote } from "../../playback/instruments";
 import { lanePlayer } from "../../playback/player";
 import { takePlan, vocalPlan } from "../../playback/timeline";
 import { usePane, usePaneScroller } from "../../views/pane";
@@ -75,7 +78,7 @@ import { CompanionPane } from "../../views/SongScreen";
 import { click, countIn } from "../playback/flags";
 import { barAtTick, barsPlan, nearBeat, spotOf } from "../staff/bars";
 import { PlayRow } from "../staff/Keypad";
-import { PAPER } from "../staff/shared";
+import { PAPER, useLongPress } from "../staff/shared";
 import { StaffPlay } from "../staff/StaffPlay";
 import { historyKey } from "../useUndoKeys";
 import { tapTick, vocalBars } from "./bars";
@@ -83,10 +86,12 @@ import { pitchWindow, usesFlats } from "./pitch";
 import { KEYS_PX, rowsIn } from "./roll";
 import { useNoteDrag } from "./useNoteDrag";
 import { useTake } from "./useTake";
+import { useVocalZone } from "./useVocalZone";
 import { VocalKeypad } from "./VocalKeypad";
 import { VocalRoll } from "./VocalRoll";
 import { VocalWord } from "./VocalWord";
 import { VoiceBuilder } from "./VoiceBuilder";
+import { ZoneBar } from "./ZoneBar";
 
 const NOTHING_HIDDEN = () => [];
 
@@ -126,33 +131,42 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   }, []);
   const tonic = tonicNote(key);
   const others = lane ? songLanes(song.doc).flatMap((l) => (l.kind === "vocal" && l.id !== lane.id ? [vocalLines(vocalStepsOf(song.doc, l.id)!)] : [])) : [];
-  const range = pitchWindow([...sung.flat().map((s) => s.midi ?? tonic), ...others.flat(2).flatMap((s) => s.midi ?? [])], fit);
+  const range = pitchWindow([...sung.flat(), ...others.flat(2)].flatMap((s) => s.midi ?? []), tonic, fit);
   const canBuild = canEdit && !!lane && melodiesFor(song, lane.id).length > 0;
 
-  // Рояль — наперед: ні ▶, ні перший дотик до акорду на нього не чекають. Не вийшло — спробує сам дотик.
-  useEffect(() => void loadPiano().catch(() => {}), []);
+  // Голос і рояль — наперед: ні ▶, ні перший дотик на них не чекають. Не вийшло — спробує сам дотик.
+  useEffect(() => void loadVocal().catch(() => {}), []);
 
   /** Дати почути ноту; під час програвання її й так чути. */
   const sound = (midi: number) => {
     if (lanePlayer.getState() === "idle") soundNote(midi).catch((error) => console.warn("vocal note", error));
+  };
+  const knock = () => {
+    if (lanePlayer.getState() === "idle") soundKnock().catch((error) => console.warn("vocal knock", error));
   };
   const strum = useCallback((name: string) => {
     if (lanePlayer.getState() === "idle") soundChord(soundName(name)).catch((error) => console.warn("vocal chord", error));
   }, []);
   /** Змінити час чи ноту кроку одним кроком undo. */
   const change = (at: VocalStep, to: VocalChange) => steps && undoable(song, () => vocalEdit(steps, at, to)?.write());
+  const selection = useVocalZone(song, steps, sung);
+  const zone = canEdit ? selection.zone : null;
+  /** Вибрати склад — виділення знято. */
+  const choose = (key: string) => {
+    selection.clear();
+    setCursor(key);
+  };
   const { drag, onPointerDown } = useNoteDrag({
     song,
     stepOf,
     grid,
     range,
-    tonic,
     onNote: sound,
     onDrop: ({ key, ...to }) => {
       const at = stepOf(key);
       if (!at) return;
       change(at, to);
-      setCursor(key);
+      choose(key);
     },
   });
   const take = useTake(song);
@@ -165,8 +179,12 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const flat = lines.flat().filter((s) => !taps || !s.extra);
   const at = canEdit ? flat.findIndex((s) => s.key === (drag?.key ?? cursor)) : -1;
   const step: VocalStep | undefined = flat[at];
+  /** Нота, біля якої шукати наступну: своя, а немає — остання перед складом, бо мелодія йде поруч. */
+  const near = step?.midi ?? flat.slice(0, Math.max(at, 0)).reverse().find((s) => s.midi !== null)?.midi ?? tonic;
 
-  const bars = vocalBars(song, lines, ts, step?.key ?? null, others);
+  const bars = vocalBars(song, lines, ts, step?.key ?? null, others, zone);
+  // У читанні порожній рядок ритму лише забирав би місце; у правці він стоїть завжди — туди забирають ноту.
+  const rhythm = canEdit || flat.some((s) => s.midi === null);
   const flats = usesFlats(layout(song).map((l) => l.chords));
   const startAt = start === null ? null : barAtTick(bars, start);
   const beat = staffBeatTicks(ts);
@@ -184,11 +202,26 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
   const barAt = step ? (barAtTick(bars, lineStarts(song)[step.ln] + step.from)?.i ?? -1) : -1;
 
   // ── Правки ───────────────────────────────────────────────────────────────
-  const pick = useCallback((key: string) => setCursor(key), []);
+  /** Виділити до складу `key` — від початку виділення, а без нього — від вибраного складу; `anew` — лише його. */
+  const extend = (key: string, anew = false) => {
+    if (anew) selection.begin(key);
+    else selection.extend(key, step?.key ?? null);
+    setCursor(null);
+  };
+  // Такти перемальовуються лише змінені — дотик до них завжди веде до свіжого.
+  const onTouch = useRef<(key: string, extend: boolean) => void>(() => {});
+  onTouch.current = (key, more) => (zone || more ? extend(key) : choose(key));
+  const pick = useCallback((key: string, more: boolean) => onTouch.current(key, more), []);
+  const press = useLongPress(canEdit && !taps ? (target) => extend(target.closest<HTMLElement>("[data-syllable]")!.dataset.syllable!, true) : undefined);
+  const paste = () => {
+    const first = selection.paste(zone?.first ?? step!.key);
+    if (first) setCursor(first);
+  };
+  const canPaste = selection.copied > 0 && !!(zone || step);
   const go = (dir: 1 | -1) => {
     if (taps?.length) return; // пишуть склади поспіль: вибрати інший можна лише перед першим тапом
-    const next = step ? flat[at + dir] : flat[0];
-    if (next) setCursor(next.key);
+    const next = step ? flat[at + dir] : zone ? flat.find((s) => s.key === zone.first) : flat[0];
+    if (next) choose(next.key);
   };
   /** Правка вибраного складу одним кроком undo. */
   const edit = (fn: (steps: VocalSteps, step: VocalStep) => void) => {
@@ -240,6 +273,14 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     setCursor(taps[taps.length - 1].key);
   };
 
+  /** Клавіші виділення: ⌘C, ⌘V — за місцем клавіші, бо розкладка буває й українська; Esc — зняти. */
+  const zoneKey = (e: KeyboardEvent): (() => void) | null => {
+    if (e.key === "Escape") return zone ? selection.clear : null;
+    if (e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return null;
+    if (e.code === "KeyC") return zone ? selection.copy : null;
+    return e.code === "KeyV" && canPaste ? paste : null;
+  };
+
   // Клавіші на ПК: ← → склад, ↑ ↓ півтон, Shift+← → час, а в запису Enter — тап; виглядів кілька — лише тому, якого торкались останнім.
   useEffect(() => {
     if (!canEdit) return;
@@ -255,10 +296,15 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
         else return;
         return e.preventDefault();
       }
+      const act = zoneKey(e);
+      if (act) {
+        act();
+        return e.preventDefault();
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : -1;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") (e.shiftKey ? move : go)(dir);
-      else if (e.key === "ArrowUp" || e.key === "ArrowDown") note((step?.midi ?? tonic) + dir);
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") note(step?.midi == null ? near : step.midi + dir);
       else if (e.key === "Backspace" || e.key === "Delete") {
         if (!e.repeat) erase(); // затиснута перемикала б «мовчить / звучить» туди й назад
       } else return;
@@ -291,7 +337,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
     const from = starts[spans[0].line] + spans[0].from;
     const first = start === null && step ? step : flat.find((s) => !s.extra && starts[s.ln] + s.from >= from);
     if (!first) return;
-    setCursor(syllableOf(first.key));
+    choose(syllableOf(first.key));
     take.start({
       song,
       from: spans[0],
@@ -299,7 +345,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       percent: () => (me ? readTempo(song.doc, me) : 100),
       sequence: { spans, cycle: false },
       plan: (ln) => takePlan(song, lane.id, ln),
-      samples: loadPiano,
+      samples: loadVocal,
       countIn: countIn.read(),
       click: click.read,
     });
@@ -311,7 +357,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       me={me}
       plan={plan}
       sound={(ln) => vocalPlan(song, lane.id, ln)}
-      samples={loadPiano}
+      samples={loadVocal}
       what="вокал"
       selectionKey=""
       scroller={scroller}
@@ -329,7 +375,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
       : !flat.length
         ? "Над словами немає тактів, тож ставити ноти нема на що. Розмітьте такти «|» в акордах над словами в Аркуші."
         : canEdit && !flat.some((s) => s.midi !== null)
-          ? "Торкніться складу, щоб посунути його чи дати ноту. Без ноти він звучить тонікою."
+          ? "Торкніться складу, щоб посунути його чи дати ноту. Поки ноти немає, він стоїть у нижньому рядку й відстукує ритм."
           : null;
   /** Голос ще порожній, а мелодія вже є — пропонуємо побудувати просто з підказки. */
   const offer = canBuild && flat.length > 0 && !flat.some((s) => s.midi !== null);
@@ -347,7 +393,7 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           Побудувати голос з мелодії
         </button>
       )}
-      {building && lane && <VoiceBuilder song={song} lane={lane} flats={flats} onClose={() => setBuilding(false)} onBuilt={setCursor} />}
+      {building && lane && <VoiceBuilder song={song} lane={lane} flats={flats} onClose={() => setBuilding(false)} onBuilt={choose} />}
       <div
         ref={(el) => {
           scroller.current = el;
@@ -364,7 +410,19 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
         )}
         // Піаніно зліва складу не закриває: гортання до нього рахує від краю піаніно.
         style={{ scrollPaddingLeft: KEYS_PX }}
-        onPointerDown={canEdit ? onPointerDown : undefined}
+        onPointerDown={(e) => {
+          if (!canEdit) return;
+          onPointerDown(e);
+          // Мишею склад тягнуть, тож довгий тап — лише пальцем.
+          if (e.pointerType !== "mouse" && (e.target as Element).closest("[data-syllable]")) press.handlers.onPointerDown(e);
+        }}
+        onPointerMove={press.handlers.onPointerMove}
+        onPointerUp={press.handlers.onPointerUp}
+        onPointerCancel={press.handlers.onPointerCancel}
+        onPointerLeave={press.handlers.onPointerLeave}
+        onContextMenu={press.handlers.onContextMenu}
+        // Палець підняли після довгого тапу — це ще не дотик до складу.
+        onClickCapture={(e) => press.fired() && e.stopPropagation()}
         // Вгору й вниз гортати нічого — колесо миші веде пісню вбік.
         onWheel={({ currentTarget: box, deltaX, deltaY }) => {
           if (!deltaX && box.scrollHeight <= box.clientHeight) box.scrollLeft += deltaY;
@@ -378,11 +436,21 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
             grid={grid}
             tonic={tonic}
             flats={flats}
+            rhythm={rhythm}
             start={startAt}
             onPick={canEdit ? pick : undefined}
+            onPart={
+              canEdit
+                ? (part) => {
+                    setCursor(null);
+                    selection.togglePart(part);
+                  }
+                : undefined
+            }
             onStart={mark}
             onChord={strum}
             onKey={sound}
+            onKnock={knock}
             scroller={scroller}
           >
             {untimed > 0 && flat.length > 0 && (
@@ -391,12 +459,15 @@ export function VocalSong({ song, lane }: { song: Song; lane: LaneDef | null }) 
           </VocalRoll>
         )}
       </div>
+      {canEdit && lane && !taps && (
+        <ZoneBar zone={zone} copied={selection.copied} onCopy={selection.copy} onPaste={canPaste ? paste : null} onClose={zone ? selection.clear : selection.forget} />
+      )}
       {canEdit && lane && keypad && (
         <VocalKeypad
           picked={!!step && !taps}
           take={taps && { next: step?.text ?? null, tapped: taps.length > 0, onTap: tap }}
           midi={step?.midi ?? null}
-          near={step?.midi ?? flat[at - 1]?.midi ?? tonic}
+          near={near}
           chord={(chord && chordPitches(soundName(chord.name))?.pcs) ?? []}
           flats={flats}
           grid={grid}

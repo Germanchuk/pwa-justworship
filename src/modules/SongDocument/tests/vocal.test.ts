@@ -15,6 +15,7 @@ import {
   nearGrid,
   nextGrid,
   placeTaps,
+  readMeta,
   redo,
   removeVocalExtra,
   replaceIn,
@@ -313,18 +314,21 @@ describe("вокал: крок мишею (SONG-196)", () => {
   it("вікно висот: усі ноти з місцем над і під ними, не менше октави, у межах клавіатури", () => {
     for (let lo = KEYS.lo; lo <= KEYS.hi; lo++) {
       for (let hi = lo; hi <= KEYS.hi; hi++) {
-        const range = pitchWindow([hi, lo]);
+        const range = pitchWindow([hi, lo], 60);
         expect(rowsOf(range)).toBeGreaterThanOrEqual(13);
         expect([range.lo >= KEYS.lo, range.hi <= KEYS.hi]).toEqual([true, true]);
         expect([range.lo < lo || lo === KEYS.lo, range.hi > hi || hi === KEYS.hi]).toEqual([true, true]);
         // Вищий вигляд — ті самі ноти й рядки з запасом, а зайвих рядків за клавіатурою не буває.
-        const tall = pitchWindow([hi, lo], 27);
+        const tall = pitchWindow([hi, lo], 60, 27);
         expect(rowsOf(tall)).toBe(Math.max(27, rowsOf(range)));
         expect([tall.lo <= range.lo || tall.hi === KEYS.hi, tall.lo <= lo && tall.hi >= hi, tall.lo >= KEYS.lo && tall.hi <= KEYS.hi]).toEqual([true, true, true]);
       }
     }
-    expect(rowsOf(pitchWindow([], 99))).toBe(KEYS.hi - KEYS.lo + 1);
-    const range = pitchWindow([60, 71]);
+    expect(rowsOf(pitchWindow([], 60, 99))).toBe(KEYS.hi - KEYS.lo + 1);
+    // Нот ще немає — навколо тоніки.
+    const empty = pitchWindow([], 66);
+    expect([rowsOf(empty), empty.lo < 66 && empty.hi > 66]).toEqual([13, true]);
+    const range = pitchWindow([60, 71], 60);
     expect([0, 65, 127].map((midi) => inWindow(midi, range))).toEqual([range.lo, 65, range.hi]);
   });
 
@@ -438,7 +442,7 @@ describe("вокал: доріжка", () => {
 });
 
 describe("вокал: програвання (PLAY-68)", () => {
-  it("ноти складів — голосом, акорди рядка — тихо; склад без ноти — тонікою, `H` звучить як `B`", () => {
+  it("ноти складів — голосом, акорди рядка — тихо; склад без ноти — стуком, `H` звучить як `B`", () => {
     const v = vocal([{ chords: "|  Am  . . . | H/D# . . . |", words: "Не_бе_са" }]);
     v.edit((s) => {
       setVocalNote(s, v.lines()[0][0], 69);
@@ -448,9 +452,9 @@ describe("вокал: програвання (PLAY-68)", () => {
       length: 768,
       hits: [
         { tick: 0, lane: "chords", kind: "chord", name: "Am", length: 384 },
-        { tick: 0, lane: v.id, kind: "voice", midi: 69, length: 48, key: v.lines()[0][0].key, open: false },
-        { tick: 48, lane: v.id, kind: "voice", midi: 60, length: 48, key: v.lines()[0][1].key, open: true },
-        { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384, key: v.lines()[0][2].key, open: false },
+        { tick: 0, lane: v.id, kind: "voice", midi: 69, length: 48, key: v.lines()[0][0].key },
+        { tick: 48, lane: v.id, kind: "voice", midi: null, length: 48, key: v.lines()[0][1].key },
+        { tick: 96, lane: v.id, kind: "voice", midi: 71, length: 384, key: v.lines()[0][2].key },
         { tick: 384, lane: "chords", kind: "chord", name: "B/D#", length: 384 },
       ],
       beats: [0, 96, 192, 288, 384, 480, 576, 672],
@@ -477,8 +481,11 @@ describe("вокал: програвання (PLAY-68)", () => {
     expect([...chords(0), chords(1)[1]].some((h) => "tail" in h)).toBe(false);
   });
 
-  it("старт посеред акорду й складу: обоє звучать від нього, а не мовчать до наступних (PLAY-72)", () => {
+  it("старт посеред акорду й складу: обоє звучать від нього, а не мовчать до наступних; стук не повторюється (PLAY-72)", () => {
     const v = vocal([{ chords: "| Am | F |", words: "О" }]);
+    const knocks = joinedAt(vocalPlan(v.A, v.id, 0)!, 192).hits.filter((h) => h.kind === "voice");
+    expect(knocks.map((h) => [h.midi, h.tick])).toEqual([[null, 0]]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][0], 64));
     const plan = vocalPlan(v.A, v.id, 0)!;
     const from = (tick: number) => joinedAt(plan, tick).hits.filter((h) => h.tick >= tick).map((h) => [h.kind, h.tick, "length" in h && h.length]);
     expect(joinedAt(plan, 0)).toEqual(plan);
@@ -486,19 +493,16 @@ describe("вокал: програвання (PLAY-68)", () => {
     expect(from(384)).toEqual([["chord", 384, 384]]);
   });
 
-  it("склад без ноти: тоніка — біля середини голосу й іде за тональністю, а в пісню не пишеться (SONG-201)", () => {
+  it("склад без ноти відстукує; нота — і тоніка теж — стає його, а час лишається (SONG-201)", () => {
     expect(["C", "D", "Fsharp", "G", "Asharp", "B"].map(tonicNote)).toEqual([60, 62, 66, 55, 58, 59]);
     const v = vocal();
-    const heard = () => vocalPlan(v.A, v.id, 0)!.hits.flatMap((h) => (h.kind === "voice" ? h.midi : []));
-    expect(heard()).toEqual([60, 60, 60]);
-    undoable(v.A, () => transposeSong(v.A, "C", "G"));
-    undoable(v.A, () => writeMeta(v.A.doc, { key: "G" }));
-    expect([heard(), v.lines()[0].some((s) => s.midi !== null)]).toEqual([[55, 55, 55], false]);
+    const heard = () => vocalPlan(v.A, v.id, 0)!.hits.flatMap((h) => (h.kind === "voice" ? [h.midi] : []));
+    expect(heard()).toEqual([null, null, null]);
     // Ритм правлять і без нот, а нота його вже не міняє.
     move(v, 1, 48, 1);
     const rhythm = v.lines()[0].map((s) => [s.from, s.to]);
-    v.edit((s) => setVocalNote(s, v.lines()[0][1], 62));
-    expect([heard(), v.lines()[0].map((s) => [s.from, s.to])]).toEqual([[55, 62, 55], rhythm]);
+    v.edit((s) => setVocalNote(s, v.lines()[0][1], tonicNote(readMeta(v.A.doc).key)));
+    expect([heard(), v.lines()[0].map((s) => [s.from, s.to])]).toEqual([[null, 60, null], rhythm]);
   });
 
   it("рядок без слів грає акорди, без тактів — не грає", () => {

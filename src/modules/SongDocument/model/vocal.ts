@@ -3,7 +3,7 @@
  * вона не копіює, а час складів — спільний на всі голоси (`sungTime.ts`), тож
  * у записі доріжки лежать лише ноти цього голосу:
  *
- *   lanes[id].steps: Y.Map  номер складу → { midi? }        без ноти склад звучить тонікою
+ *   lanes[id].steps: Y.Map  номер складу → { midi? }        без ноти склад лише відстукує ритм
  *                                          { silent: true } голос тут мовчить (`SONG-212`)
  *                           «номер#1»    → { midi?, at }    розспів: ще одна нота того
  *                                                           самого складу, через `at` тіків
@@ -85,7 +85,7 @@ export function setVocalNote(steps: VocalSteps, { key, ln }: VocalStep, midi: nu
   put(steps, key, { midi: midi ?? undefined, silent: undefined, ...BY_HAND });
 }
 
-/** Склад без ноти: хай мовчить (`true`) чи знову звучить тонікою. */
+/** Склад без ноти: хай мовчить (`true`) чи знову відстукує. */
 export const setVocalSilent = (steps: VocalSteps, { key }: VocalStep, silent: boolean) =>
   put(steps, key, { midi: undefined, silent: silent || undefined, ...BY_HAND });
 
@@ -99,8 +99,8 @@ function notesOfSyllable(steps: VocalSteps, step: VocalStep) {
 const placeExtras = (steps: VocalSteps, notes: readonly { key: string; from: number }[]) =>
   notes.slice(1).forEach(({ key, from }) => put(steps, key, { at: from - notes[0].from, ...BY_HAND }));
 
-/** Що міняють у кроці: коли він починається, коли закінчується чи якою нотою співається. */
-export type VocalChange = { from: number } | { to: number } | { midi: number };
+/** Що міняють у кроці: коли він починається, коли закінчується чи якою нотою співається (`null` — ще ніякою). */
+export type VocalChange = { from: number } | { to: number } | { midi: number | null };
 /**
  * Правка кроку: `line` — яким стане його рядок, `write` — записати це. Мишею
  * крок спершу показують, а пишуть, коли відпустили, тож обидва — з одного розрахунку.
@@ -136,7 +136,7 @@ function moveExtra(steps: VocalSteps, notes: readonly VocalStep[], i: number, ti
 export function vocalEdit(steps: VocalSteps, step: VocalStep, change: VocalChange): VocalEdit | null {
   const { key, ln, midi } = step;
   if ("midi" in change) {
-    const line = vocalLines(steps)[ln].map((s) => (s.key === key ? { ...s, ...change } : s));
+    const line = vocalLines(steps)[ln].map((s) => (s.key === key ? { ...s, ...change, silent: false } : s));
     return change.midi === midi ? null : { line, write: () => setVocalNote(steps, step, change.midi) };
   }
   const song = songOf(steps.doc!);
@@ -164,6 +164,17 @@ export function splitVocalStep(steps: VocalSteps, step: VocalStep): string | nul
 export function removeVocalExtra(steps: VocalSteps, key: string) {
   steps.delete(key);
   if (steps.has(syllableOf(key))) put(steps, syllableOf(key), BY_HAND); // інакше перебудова повернула б розспів
+}
+
+/** Нота складу: `at` — тіки від його початку. */
+export type SyllableNote = { at: number; midi: number | null; silent: boolean };
+
+/** Переписати склад `key` цілком: перша нота — його, решта — розспіви. */
+export function writeSyllable(steps: VocalSteps, key: string, notes: readonly SyllableNote[]) {
+  [...steps.keys()].forEach((k) => k !== key && syllableOf(k) === key && steps.delete(k));
+  notes.forEach(({ at, midi, silent }, i) =>
+    put(steps, i ? `${key}#${i}` : key, { midi: midi ?? undefined, silent: silent || undefined, at: i ? at : undefined, ...BY_HAND }),
+  );
 }
 
 /** Чи склад правила людина: дала ноту йому чи його розспіву або сказала мовчати. */

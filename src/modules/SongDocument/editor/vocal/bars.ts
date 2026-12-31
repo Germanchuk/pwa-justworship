@@ -1,5 +1,5 @@
 /** Такти редактора вокалу: що в кожному звучить і співається — з рядків пісні в такти (`VocalBar` їх малює). */
-import { barNumber, layout, lineKind, lineStarts, MIN_STEP, songBars, type BarPart, type LineBars, type Song, type VocalStep } from "../../model";
+import { barNumber, layout, lineKind, lineStarts, MIN_STEP, partsOf, songBars, type BarPart, type LineBars, type Song, type VocalStep } from "../../model";
 import { nearBeat } from "../staff/bars";
 
 /** Склад (чи його частина) в такті: `from`–`to` — від початку такту; `past` — скільки з усіх `whole` тіків складу минуло до цієї частини; `ends` — тут він і закінчується. */
@@ -21,8 +21,11 @@ export type BarView = {
   syllables: BarSyllable[];
   /** Ноти інших голосів пісні — блідо, під складами (`SONG-214`). */
   others: { from: number; to: number; midi: number }[];
+  /** Що з такту виділено (`SONG-215`). */
+  zone: { from: number; to: number } | null;
 };
-export type VocalBarData = { view: BarView; parts: readonly BarPart[] };
+/** `part` — котра частина пісні (`partsOf`) починається з цього такту; складів у ній немає — `null`: виділяти нічого. */
+export type VocalBarData = { view: BarView; parts: readonly BarPart[]; part: number | null };
 
 /** Кроки за рядками (`vocalLines`) — по рядках, де вони звучать: доки складу не записали, він буває й поза своїм (`SONG-197`, `SONG-203`). */
 function whereSung(times: readonly LineBars[], starts: readonly number[], lines: readonly (readonly VocalStep[])[]): VocalStep[][] {
@@ -40,18 +43,20 @@ function whereSung(times: readonly LineBars[], starts: readonly number[], lines:
   return sung;
 }
 
-/** Такти пісні підряд; `lines` — кроки за рядками (`vocalLines`), `others` — такі ж інших голосів, `picked` — ключ вибраного. */
+/** Такти пісні підряд; `lines` — кроки за рядками (`vocalLines`), `others` — такі ж інших голосів, `picked` — ключ вибраного, `zone` — виділене, тіки пісні. */
 export function vocalBars(
   song: Song,
   lines: readonly (readonly VocalStep[])[],
   timeSignature: string,
   picked: string | null,
   others: readonly (readonly (readonly VocalStep[])[])[] = [],
+  zone: { from: number; to: number } | null = null,
 ): VocalBarData[] {
   const times = songBars(song, timeSignature);
   const starts = lineStarts(song);
   const sung = whereSung(times, starts, lines);
   const behind = others.map((voice) => whereSung(times, starts, voice));
+  const pieces = partsOf(song);
   const out: VocalBarData[] = [];
   let section: string | null = null;
   layout(song).forEach((line, ln) => {
@@ -59,18 +64,22 @@ export function vocalBars(
     for (const { bar, at } of times[ln].parts) {
       if (bar.parts[0].ln !== ln || bar.parts[0].at !== at) continue; // продовження такту з попереднього рядка
       const { parts } = bar;
+      const from = starts[ln] + at;
+      const marked = zone && { from: Math.max(zone.from - from, 0), to: Math.min(zone.to - from, bar.ticks) };
       out.push({
         parts,
+        part: section === null || !lines.some((line, k) => line.length > 0 && pieces[k] === pieces[ln]) ? null : pieces[ln],
         view: {
           parts: parts.map(({ ln, at, from, to }) => ({ ln, at, from, to })),
           ticks: bar.ticks,
-          label: barNumber(starts[ln] + at, timeSignature),
+          label: barNumber(from, timeSignature),
           section,
           chords: parts.flatMap((p) => inPart(p, times[p.ln].blocks).flatMap(({ tail, name, from }) => (tail ? [] : [{ name, from }]))),
           syllables: parts.flatMap((p) =>
             inPart(p, sung[p.ln]).map(({ key, text, extra, midi, silent, from, to, past, whole, ends }) => ({ key, text, extra, midi, silent, from, to, past, whole, ends, picked: key === picked })),
           ),
           others: behind.flatMap((voice) => parts.flatMap((p) => inPart(p, voice[p.ln]).flatMap(({ from, to, midi }) => (midi === null ? [] : [{ from, to, midi }])))),
+          zone: marked && marked.from < marked.to ? marked : null,
         },
       });
       section = null;

@@ -13,7 +13,7 @@
 import * as Y from "yjs";
 import { transposeChordTextForCapo } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/transposeChords";
 import type { SongKeyValue } from "#modules/SingleSong/components/SlateLyricsPlayground/transposition/model";
-import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, lineStarts, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, tonicNote, vocalLines, vocalStepsOf, isStroke, type BarPart, type ChordBlock, type LineBars, type TimedCell, type VocalStep } from "../model";
+import { CAJON_ROWS, noteLength, partAt, pianoMidi, pulseTicks, CellKind, CELL_KINDS, layout, lineKind, lineStarts, readMeta, songBars, songLanes, Song, staffColumns, timedCells, TICKS, vocalLines, vocalStepsOf, isStroke, type BarPart, type ChordBlock, type LineBars, type TimedCell, type VocalStep } from "../model";
 import { chordPitches, soundName } from "./chordPitches";
 import { guitarChord, OPEN_STRINGS } from "./guitarChord";
 
@@ -40,9 +40,9 @@ export type Hit = { tick: number; lane: string } & (
   | { kind: "note"; midi: number; length: number }
   /**
    * Нота вокалу — головний голос, гучніший за решту (`PLAY-68`); `key` — її крок у доріжці (`VocalStep`).
-   * `open` — ноти ще не вибрали, звучить тоніка (`SONG-201`); `back` — інший голос пісні, тихіше за відкритий (`PLAY-76`).
+   * Ноти ще не вибрали (`midi` — `null`) — стук на початку складу (`SONG-201`); `back` — інший голос пісні, тихіше за відкритий (`PLAY-76`).
    */
-  | { kind: "voice"; midi: number; length: number; key: string; open: boolean; back?: true }
+  | { kind: "voice"; midi: number | null; length: number; key: string; back?: true }
   /**
    * Акорд звучить до наступного акорду або до кінця такту — і в наступному рядку, як такт іде туди. `tail` — там
    * його продовження: беруть його, лише коли звідти починають слухати.
@@ -155,12 +155,11 @@ function guitarHits(lane: string, cells: readonly TimedCell[], hands: readonly (
 /**
  * Що звучить у рядку редактора вокалу (`PLAY-68`): ноти складів доріжки `lane`
  * — голосно, інші голоси пісні тихіше (`PLAY-76`), акорди рядка — тихо, хоч би
- * хто їх собі сховав. Склад без ноти звучить тонікою: ритм чути ще до мелодії
+ * хто їх собі сховав. Склад без ноти відстукує: ритм чути ще до мелодії
  * (`SONG-201`), а в інших голосах мовчить.
  */
 export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null {
-  const { timeSignature, key } = readMeta(song.doc);
-  const bars = songBars(song, timeSignature)[ln];
+  const bars = songBars(song, readMeta(song.doc).timeSignature)[ln];
   if (!bars?.ticks) return null;
   const voices = songLanes(song.doc)
     .filter((l) => l.kind === "vocal")
@@ -171,10 +170,9 @@ export function vocalPlan(song: Song, lane: string, ln: number): LinePlan | null
           tick: s.from,
           lane: id,
           kind: "voice",
-          midi: s.midi ?? tonicNote(key),
+          midi: s.midi,
           length: s.to - s.from,
           key: s.key,
-          open: s.midi === null,
           ...(id !== lane && { back: true }),
         })),
     );
@@ -232,11 +230,12 @@ const beatsOf = (parts: readonly BarPart[], pulse: number) =>
 /**
  * План рядка, який починають слухати з тіку `from` (`PLAY-72`): акорд і склад, що
  * тоді вже тягнуться, звучать від нього — інакше до наступного акорду була б тиша.
+ * Стук складу без ноти вже минув: удруге, посеред складу, він збив би ритм.
  */
 export const joinedAt = (plan: LinePlan, from: number): LinePlan => ({
   ...plan,
   hits: plan.hits.map((h) =>
-    (h.kind === "chord" || h.kind === "voice") && h.tick < from && h.tick + h.length > from ? { ...h, tick: from, length: h.tick + h.length - from } : h,
+    (h.kind === "chord" || (h.kind === "voice" && h.midi !== null)) && h.tick < from && h.tick + h.length > from ? { ...h, tick: from, length: h.tick + h.length - from } : h,
   ),
 });
 
