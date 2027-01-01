@@ -39,8 +39,8 @@ const ENVIRONMENT = IS_PROD ? "prod" : /\/\/pre-be\./.test(API_URL ?? "") ? "pre
 
 /** Публічний: ним можна лише надсилати, і він однаково лежить у бандлі. */
 const PROJECT_KEY = "phc_qMMwZPkd9aWgkxjAzDDeGffRCDxxsaUJ4hX2NitAaQJH";
-/** Поки лише препрод: прод вмикає Герман. Локально — тільки зі своїм ключем. */
-const KEY = ENVIRONMENT === "preprod" ? PROJECT_KEY : import.meta.env.VITE_POSTHOG_KEY?.trim();
+/** Локальні запуски мовчать, хіба що ключ дали навмисно. */
+const KEY = ENVIRONMENT === "local" ? import.meta.env.VITE_POSTHOG_KEY?.trim() : PROJECT_KEY;
 
 /** Збій, що повторюється щокадру, не має зʼїсти місячний ліміт. */
 const MAX_ERRORS = 20;
