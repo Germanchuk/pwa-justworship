@@ -1,5 +1,5 @@
 /**
- * Що НЕ виходить із застосунку (`TEL-4`, `TEL-5`): імена, пошта, назви й
+ * Що НЕ виходить із застосунку (`TEL-4`, `TEL-5`): імена з Google, пошта, назви й
  * тексти пісень, одноразові посилання. Правило скрізь одне — надсилається лише
  * дозволене, решта відпадає сама.
  */
@@ -52,6 +52,12 @@ const DROPPED = new Set(["title"]);
 
 const kept = (key: string) => (key.startsWith("$") ? KEPT.has(key) : !DROPPED.has(key));
 
+/** Про людину — лише нікнейм; початкову адресу, реферер і решту бібліотека дописує сама. */
+const person = (set: unknown) => {
+  const username = (set as { username?: unknown } | undefined)?.username;
+  return typeof username === "string" ? { username } : undefined;
+};
+
 /** Останній шлюз перед відправкою. */
 export function beforeSend(event: CaptureResult | null, stamp: Record<string, string>): CaptureResult | null {
   if (!event) return null;
@@ -67,5 +73,7 @@ export function beforeSend(event: CaptureResult | null, stamp: Record<string, st
     properties.$pathname = properties.screen;
     properties.$current_url = location.origin + properties.screen;
   }
-  return { ...event, properties: { ...properties, ...stamp }, $set: undefined, $set_once: undefined };
+  // Бібліотека кладе властивості людини то в саму подію (`$identify`), то в `properties` (`$set`).
+  const set = person(event.properties.$set);
+  return { ...event, properties: { ...properties, ...(set && { $set: set }), ...stamp }, $set: person(event.$set), $set_once: undefined };
 }

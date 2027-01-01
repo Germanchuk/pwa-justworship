@@ -56,7 +56,7 @@ describe("останній шлюз (TEL-4, TEL-5)", () => {
     expect(text).not.toMatch(/Святий|Оля|olya|invite/);
   });
 
-  it("адреса, реферер і властивості людини не проходять", () => {
+  it("адреса, реферер і імʼя людини не проходять", () => {
     const sent = beforeSend({
       uuid: "u",
       event: "click",
@@ -73,6 +73,14 @@ describe("останній шлюз (TEL-4, TEL-5)", () => {
       $pathname: "/invite/:id",
       $current_url: "https://justworship.uk/invite/:id",
     });
+  });
+
+  it("про людину проходить лише нікнейм — і з входом, і з уже відомим номером (TEL-4)", () => {
+    const set = { username: "olia", name: "Оля Коваль", email: "olya@mail.com" };
+    const signedIn = beforeSend({ uuid: "u", event: "$identify", properties: {}, $set: set } as CaptureResult, { environment: "prod" });
+    const known = beforeSend({ uuid: "u", event: "$set", properties: { $set: set, $set_once: set } } as unknown as CaptureResult, { environment: "prod" });
+    expect(signedIn?.$set).toEqual({ username: "olia" });
+    expect(known?.properties).toEqual({ $set: { username: "olia" }, environment: "prod" });
   });
 
   it("службова подія бібліотеки теж має середовище, а людина з препроду — не та, що в проді (TEL-8)", () => {

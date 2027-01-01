@@ -65,9 +65,9 @@ export function track(event: TelemetryEvent, props: Props = {}) {
   withClient((client) => client.capture(event, properties, { timestamp }));
 }
 
-/** Номер акаунта — усе, що застосунок каже про людину (`TEL-4`); `null` — вийшла. */
-export function setTelemetryUser(id: number | null) {
-  withClient((client) => (id === null ? client.reset() : client.identify(personId(id, ENVIRONMENT))));
+/** Номер акаунта й нікнейм — усе, що застосунок каже про людину (`TEL-4`); `null` — вийшла. */
+export function setTelemetryUser(id: number | null, username?: string) {
+  withClient((client) => (id === null ? client.reset() : client.identify(personId(id, ENVIRONMENT), username ? { username } : undefined)));
 }
 
 const reported = new WeakSet<Error>();

@@ -8,12 +8,13 @@ import { setTelemetryUser, track } from "./index";
 export function useTelemetry() {
   const { pathname } = useLocation();
   const userId = useSelector((state: { user?: { id?: number } }) => state.user?.id ?? null);
+  const username = useSelector((state: { user?: { username?: string } }) => state.user?.username);
 
   // На старті користувача ще немає, але це не вихід: його номер уже відомий з токена.
   const last = useRef<number | null>(null);
   useEffect(() => {
-    if (userId !== last.current) setTelemetryUser(userId);
+    if (userId !== null || last.current !== null) setTelemetryUser(userId, username);
     last.current = userId;
-  }, [userId]);
+  }, [userId, username]);
   useEffect(() => track("$pageview"), [pathname]);
 }

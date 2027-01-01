@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.71.1",
+    date: "2027-01-01",
+    changes: [
+      "У записах про дії й помилки тепер є й ваш нікнейм. Імені з Google, пошти, пісень і приміток там, як і раніше, немає.",
+    ],
+  },
+  {
     version: "2.71.0",
     date: "2027-01-01",
     changes: [
