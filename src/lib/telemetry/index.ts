@@ -60,7 +60,7 @@ export function track(event: TelemetryEvent, props: Props = {}) {
   withClient((client) => client.capture(event, properties, { timestamp }));
 }
 
-/** Номер акаунта — усе, що телеметрія знає про людину (`TEL-4`); `null` — вийшла. */
+/** Номер акаунта — усе, що застосунок каже про людину (`TEL-4`); `null` — вийшла. */
 export function setTelemetryUser(id: number | null) {
   withClient((client) => (id === null ? client.reset() : client.identify(String(id))));
 }

@@ -1,5 +1,5 @@
 /**
- * Що НЕ виходить із застосунку (`TEL-4`, `TEL-5`): імена, пошта, IP, назви й
+ * Що НЕ виходить із застосунку (`TEL-4`, `TEL-5`): імена, пошта, назви й
  * тексти пісень, одноразові посилання. Правило скрізь одне — надсилається лише
  * дозволене, решта відпадає сама.
  */
@@ -64,7 +64,7 @@ export function beforeSend(event: CaptureResult | null): CaptureResult | null {
     properties.$pathname = properties.screen;
     properties.$current_url = location.origin + properties.screen;
   }
-  // Без цього сервер дописав би країну й місто за IP ще до того, як його відкине.
+  // IP сервер бере із запиту сам (`TEL-4`); країну й місто за ним не визначаємо.
   properties.$geoip_disable = true;
   return { ...event, properties, $set: undefined, $set_once: undefined };
 }
