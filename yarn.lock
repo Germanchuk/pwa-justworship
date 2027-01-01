@@ -1946,6 +1946,29 @@
   resolved "https://registry.yarnpkg.com/@poppinss/exception/-/exception-1.2.3.tgz#b713855e6c9fe2110fea0949455c50828145e64a"
   integrity sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==
 
+"@posthog/browser-common@^0.17.1":
+  version "0.17.1"
+  resolved "https://registry.yarnpkg.com/@posthog/browser-common/-/browser-common-0.17.1.tgz#fa7414889f05bb9664269b56c13f35b6610f0fde"
+  integrity sha512-mxWFXH+A3xRmzRomeYso2FHaAks/ro0k2+PmFEiiix66ZhoEqYX/gIg0pV/K3o98/6lijwLomE0kr2lrBY/XtA==
+  dependencies:
+    "@posthog/core" "^1.75.0"
+    "@posthog/types" "^1.430.3"
+    dompurify "^3.5.0"
+    fflate "^0.4.8"
+    preact "^10.29.3"
+
+"@posthog/core@^1.75.0":
+  version "1.75.0"
+  resolved "https://registry.yarnpkg.com/@posthog/core/-/core-1.75.0.tgz#99cc3d69009f1434489662db8bf2ae81422f76ae"
+  integrity sha512-bzw4kgaUHmWqNvnJ01YD/mhxh+O75+D0uau+qV/0VoDFDD/RzUNDra2sHOqePqwuf/d/i5n1JEoaYZ6VtIBN3w==
+  dependencies:
+    "@posthog/types" "^1.430.2"
+
+"@posthog/types@^1.430.2", "@posthog/types@^1.430.3":
+  version "1.430.3"
+  resolved "https://registry.yarnpkg.com/@posthog/types/-/types-1.430.3.tgz#9b5bfb5e133d4d603d5291aa4ed0b7049778174f"
+  integrity sha512-4Qfyr0sgThBKQ3T5qUervtcomrYz0sNwLgsUzbJQxjj1iO/BM6cCH4WLCAO/J7sdQbrE7QzuiTiAUE/Hpne23g==
+
 "@radix-ui/number@1.1.1":
   version "1.1.1"
   resolved "https://registry.npmjs.org/@radix-ui/number/-/number-1.1.1.tgz"
@@ -3473,7 +3496,7 @@
   resolved "https://registry.npmjs.org/@types/semver/-/semver-7.7.1.tgz"
   integrity sha512-FmgJfu+MOcQ370SD0ev7EI8TlCAfKYU+B4m5T3yXc1CiRN94g/SZPtsCkk506aUDtlMnFZvasDwHHUcZUEaYuA==
 
-"@types/trusted-types@^2.0.2":
+"@types/trusted-types@^2.0.2", "@types/trusted-types@^2.0.7":
   version "2.0.7"
   resolved "https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz"
   integrity sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==
@@ -4445,6 +4468,11 @@ core-js@^3.19.2:
   resolved "https://registry.npmjs.org/core-js/-/core-js-3.47.0.tgz"
   integrity sha512-c3Q2VVkGAUyupsjRnaNX6u8Dq2vAdzm9iuPj5FW0fRxzlxgq9Q39MDq10IvmQSpLgHQNyQzQmOo6bgGHmH3NNg==
 
+core-js@^3.49.0:
+  version "3.52.0"
+  resolved "https://registry.yarnpkg.com/core-js/-/core-js-3.52.0.tgz#1a5141b7c683adc86c055e1f5a8c4bfd8192733b"
+  integrity sha512-mlIMGqd1XxzbdIJzEYnhj5V/z4ciyZ4V4xsw13z2ZINqviuET66XPGcqsUIWd4pcu7DIc9Ar/p9iwZV6PNDviA==
+
 core-util-is@~1.0.0:
   version "1.0.3"
   resolved "https://registry.npmjs.org/core-util-is/-/core-util-is-1.0.3.tgz"
@@ -4851,6 +4879,13 @@ domhandler@^4.2.0, domhandler@^4.3.1:
   integrity sha512-GrwoxYN+uWlzO8uhUXRl0P+kHE4GtVPfYzVLcUxPL7KNdHKj66vvlhiweIHqYYXWlw+T8iLMp42Lm67ghw4WMQ==
   dependencies:
     domelementtype "^2.2.0"
+
+dompurify@^3.5.0:
+  version "3.5.3"
+  resolved "https://registry.yarnpkg.com/dompurify/-/dompurify-3.5.3.tgz#3ffc75bbc9da578269035abda5f5d3bfe9ae31a1"
+  integrity sha512-9BxfUHwd3IaEyVPtuPJtby9zT4rMmVY3KRJ3AloWZvEa2l1poVqHB+fknyv8ySOWDfNFXays4eEzqNP2/uesxQ==
+  optionalDependencies:
+    "@types/trusted-types" "^2.0.7"
 
 domutils@^1.7.0:
   version "1.7.0"
@@ -5506,6 +5541,11 @@ fast-levenshtein@^2.0.6, fast-levenshtein@~2.0.6:
   resolved "https://registry.npmjs.org/fast-levenshtein/-/fast-levenshtein-2.0.6.tgz"
   integrity sha512-DCXu6Ifhqcks7TZKY3Hxp3y6qphY5SJZmrWMDrKcERSOXWQdMhU9Ig/PYrzyw/ul9jOIyh0N4M0tbC5hodg8dw==
 
+fast-sha256@^1.3.0:
+  version "1.3.0"
+  resolved "https://registry.yarnpkg.com/fast-sha256/-/fast-sha256-1.3.0.tgz#7916ba2054eeb255982608cccd0f6660c79b7ae6"
+  integrity sha512-n11RGP/lrWEFI/bWdygLxhI+pVeo1ZYIVwvvPkW7azl/rOy+F3HYRZ2K5zeE9mmkhQppyv9sQFx0JM9UabnpPQ==
+
 fast-uri@^3.0.1:
   version "3.1.0"
   resolved "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.0.tgz"
@@ -5522,6 +5562,11 @@ fdir@^6.5.0:
   version "6.5.0"
   resolved "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz"
   integrity sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==
+
+fflate@^0.4.8:
+  version "0.4.9"
+  resolved "https://registry.yarnpkg.com/fflate/-/fflate-0.4.9.tgz#b5d1fd9776e4d3cbcd1a83a1f163b984a0972e21"
+  integrity sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==
 
 file-entry-cache@^8.0.0:
   version "8.0.0"
@@ -7508,6 +7553,27 @@ postcss@^8.3.5, postcss@^8.4.33, postcss@^8.5.6:
     picocolors "^1.1.1"
     source-map-js "^1.2.1"
 
+posthog-js@1.469.0:
+  version "1.469.0"
+  resolved "https://registry.yarnpkg.com/posthog-js/-/posthog-js-1.469.0.tgz#9fd6dd5eeb3cab0fc913febba326443bc9d32c58"
+  integrity sha512-sA78pI89LzaTKnhB2KoQNVUVh1M1ZzIar58x4bqo/XNtzpHsB9KTy2M/HqnY7XwnS68tjsf5yQGMsVOLaT0OMw==
+  dependencies:
+    "@posthog/browser-common" "^0.17.1"
+    "@posthog/core" "^1.75.0"
+    "@posthog/types" "^1.430.3"
+    core-js "^3.49.0"
+    dompurify "^3.5.0"
+    fast-sha256 "^1.3.0"
+    fflate "^0.4.8"
+    preact "^10.29.3"
+    web-vitals "^6.2.1"
+    web-vitals-soft-navs "npm:web-vitals@6.2.1"
+
+preact@^10.29.3:
+  version "10.29.8"
+  resolved "https://registry.yarnpkg.com/preact/-/preact-10.29.8.tgz#fc85b82dc2474e245b1430b51781d417361f5fc3"
+  integrity sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==
+
 prelude-ls@^1.2.1:
   version "1.2.1"
   resolved "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz"
@@ -9169,6 +9235,16 @@ vitest@^4.0.3:
     tinyrainbow "^3.0.3"
     vite "^6.0.0 || ^7.0.0"
     why-is-node-running "^2.3.0"
+
+"web-vitals-soft-navs@npm:web-vitals@6.2.1":
+  version "6.2.1"
+  resolved "https://registry.yarnpkg.com/web-vitals/-/web-vitals-6.2.1.tgz#1a5c857ceffc8cc25d3977f91b05f2a37505353c"
+  integrity sha512-rLcLXA2sx6+9dE88NHFubwTtGxpK4yYBLj6qHPdFoCaLr0cXGb4efOqtKLlm4loGA4OEKHIQKMKzZkKyOh5ctw==
+
+web-vitals@^6.2.1:
+  version "6.2.3"
+  resolved "https://registry.yarnpkg.com/web-vitals/-/web-vitals-6.2.3.tgz#8581188b2a46875d04b9536ab06b352e3a0468b8"
+  integrity sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==
 
 webidl-conversions@^4.0.2:
   version "4.0.2"

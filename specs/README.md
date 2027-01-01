@@ -26,6 +26,7 @@
   - [design-system](entities/app/design-system/requirements.md) — рукописний зошит для служіння
   - [feedback](entities/app/feedback/requirements.md) — повідомлення й збої
   - [platform](entities/app/platform/requirements.md) — встановлення, сон екрана, офлайн, версії
+  - [telemetry](entities/app/telemetry/requirements.md) — телеметрія: дії користувачів і збої для власника застосунку
 - [user](entities/user/requirements.md) — користувач і його нікнейм
   - [registration](entities/user/features/registration/requirements.md) — реєстрація
   - [login](entities/user/features/login/requirements.md) — вхід

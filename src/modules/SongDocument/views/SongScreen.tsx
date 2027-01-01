@@ -13,6 +13,8 @@
  * пісні (`CompanionPane`, `SONG-173`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { track } from "@/lib/telemetry";
+import { editedLane } from "../editor/staff/shared";
 import { ChevronDown, ChevronUp, FileText, Rows3, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCanEditContent, useCapoApplies } from "#modules/SingleSong/mode";
@@ -149,6 +151,8 @@ function PaneView({ pane, index, count, column, song }: { pane: Pane; index: num
   const narrow = useNarrow(root, !!media(NARROW)?.matches);
   useMedia(DESKTOP);
   const format = formatOf(pane.kind, narrow);
+  const editor = format === "lane" ? editedLane(song.doc, pane.lane).kind : format === "phone" || format === "tablet" ? "sheet" : "strip";
+  useEffect(() => track("editor_opened", { editor, panes: count }), [editor]);
   const { scroller, setScroller } = usePaneBox(pane.id, song);
   const ctx = useMemo<PaneCtx>(() => ({ pane, count, size: "full", narrow, companion: false, scroller, setScroller }), [pane, count, narrow, scroller, setScroller]);
   return (

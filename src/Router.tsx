@@ -31,9 +31,11 @@ import GoogleReturn from "#views/GoogleReturn/GoogleReturn";
 import Invite from "#views/Invite/Invite";
 import Privacy from "#views/Privacy/Privacy";
 import { ForcedUpdateScreen } from "#components";
+import { useTelemetry } from "@/lib/telemetry/useTelemetry";
 
 function Router() {
   const location = useLocation();
+  useTelemetry();
 
   return (
     // Колонка на всю висоту екрана: місце під нижній бар займає свою висоту,

@@ -5,6 +5,7 @@ import { VitePWA } from "vite-plugin-pwa";
 // @ts-ignore
 import tailwindcss from "@tailwindcss/vite";
 import tsconfigPaths from "vite-tsconfig-paths";
+import { uiLabels } from "./vite/uiLabels";
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -15,7 +16,7 @@ export default defineConfig(({ mode }) => {
   const icon = (size: number) => (isPreprod ? `/logo-pre-${size}.png` : `/logo${size}.png`);
 
   return {
-    plugins: [react(), tailwindcss(), tsconfigPaths(), {
+    plugins: [react(), tailwindcss(), tsconfigPaths(), uiLabels(), {
       name: "env-favicon",
       transformIndexHtml: (html: string) =>
         isPreprod ? html.replace("/favicon.ico", "/favicon-pre.ico") : html,

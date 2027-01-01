@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { track } from "@/lib/telemetry";
 import { useDispatch, useSelector } from "react-redux";
 import * as Y from "yjs";
 import { HocuspocusProvider } from "@hocuspocus/provider";
@@ -39,6 +40,7 @@ export function useLinesDoc(songId: string | number): { song: Song; synced: bool
       onStatus: ({ status }) => dispatch(setConnectionStatus(status as CollabConnectionStatus)),
       onAuthenticationFailed: ({ reason }) => {
         console.warn("[collab] auth failed:", reason);
+        track("song_refused");
         dispatch(setConnectionStatus("error"));
       },
     });

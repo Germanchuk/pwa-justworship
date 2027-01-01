@@ -38,6 +38,7 @@
  * «удвічі швидше» — воно лишається в зміні.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { track } from "@/lib/telemetry";
 import { wakeAudio } from "#utils/wakeAudio";
 import { ChevronsDown, ChevronsRight, Megaphone, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -638,6 +639,7 @@ export function AutoscrollButton({ song, where, scroller, className }: { song: S
     // Без відліку — такт відліку вже «минув»: рух і клік ідуть з першої долі.
     // Так і клієнти без цього перемикача бачать ту саму позицію (`startRun`).
     autoscrollChannel().start(songId, startRun(base, from.line, from.tick, Date.now() + START_LEAD_MS, readCountIn(), lines));
+    track("autoscroll_started", { count_in: readCountIn(), cues: cuesFlag.read(), click });
   };
 
   return (

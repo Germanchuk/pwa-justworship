@@ -1,4 +1,5 @@
 import {keys} from "#utils/keyUtils";
+import { track } from "@/lib/telemetry";
 import {wakeAudio} from "#utils/wakeAudio";
 import type {SongHeader} from "../songChords/extractHeader";
 import {startDrone, stopDrone} from "./drone";
@@ -88,6 +89,7 @@ class DronePlayer {
     if (generation !== this.generation) return;
 
     startDrone(pitchClassOf(song.key));
+    track("drone_started");
     this.setState("playing");
   };
 

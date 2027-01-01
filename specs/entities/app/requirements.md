@@ -2,7 +2,7 @@
 
 > Префікс: APP
 
-Застосунок як оболонка — те, що було б у будь-якому застосунку, хоч би що він робив. Наскрізні правила живуть у підсутностях: [layout](layout/requirements.md) — будова екрана, [navigation](navigation/requirements.md) — переходи, [design-system](design-system/requirements.md) — оформлення, [feedback](feedback/requirements.md) — відповідь на дії, [platform](platform/requirements.md) — встановлення, офлайн, версії.
+Застосунок як оболонка — те, що було б у будь-якому застосунку, хоч би що він робив. Наскрізні правила живуть у підсутностях: [layout](layout/requirements.md) — будова екрана, [navigation](navigation/requirements.md) — переходи, [design-system](design-system/requirements.md) — оформлення, [feedback](feedback/requirements.md) — відповідь на дії, [platform](platform/requirements.md) — встановлення, офлайн, версії, [telemetry](telemetry/requirements.md) — дії користувачів і збої.
 
 ## Принципи
 

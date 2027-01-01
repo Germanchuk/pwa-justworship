@@ -14,6 +14,7 @@
 | Тека | Термін |
 |---|---|
 | `entities/app` | застосунок — оболонка |
+| `entities/app/telemetry` | телеметрія |
 | `entities/user` | користувач |
 | `entities/user/pattern` | патерн |
 | `entities/church` | церква |

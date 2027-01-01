@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { track } from "@/lib/telemetry";
 import { KeyIcon, AtSymbolIcon } from "@heroicons/react/24/outline";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
@@ -210,6 +211,7 @@ function PasswordForm({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
       .then(async (data) => {
         localStorage.setItem("authToken", data.jwt);
         dispatch(setUser(data.user));
+        track("signed_in", { method: "password" });
         await onSignedIn();
       })
       .catch((err) => {

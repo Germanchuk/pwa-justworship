@@ -1,4 +1,5 @@
 import { getStrapiURL } from "#utils/fetch-api";
+import { track } from "@/lib/telemetry";
 import { keptInvite, landingPath } from "#modules/Band/inviteLink";
 
 import { clearSession } from "./clearSession";
@@ -128,6 +129,7 @@ export async function startSession(dispatch: Dispatch, { jwt, user }: GoogleSess
   await clearSession(dispatch);
   localStorage.setItem("authToken", jwt);
   dispatch(setUser(user));
+  track("signed_in", { method: "google" });
 }
 
 /** «Я тут уперше» (`ACC-24`): новий акаунт з цього Google; запрошений — одразу у своєму гурті (`ACC-33`). */

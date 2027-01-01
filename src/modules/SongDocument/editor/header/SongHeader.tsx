@@ -4,6 +4,7 @@
  * кожного (поза історією правок).
  */
 import { useState, type ReactNode } from "react";
+import { track } from "@/lib/telemetry";
 import { AdjustmentsHorizontalIcon, EyeIcon } from "@heroicons/react/24/outline";
 import { dynLaneId } from "../strip/planGeometry";
 import { STEP_SIZE_NAMES, STEP_SIZES, useStepPx, writeStepPx } from "../strip/stepSize";
@@ -232,10 +233,10 @@ export function SongHeader({ song, me, canEdit, capoApplies, simple = false, dyn
           lanes={showLanes}
           dynamics={showDynamics}
           writeOrder={(keys) => writePlanOrder(doc, me, keys)}
-          me={me} hidden={hidden} write={(next) => writeHiddenLanes(doc, me, next)} onClose={close} />
+          me={me} hidden={hidden} write={(next) => (writeHiddenLanes(doc, me, next), track("lanes_filtered", { hidden: next.length }))} onClose={close} />
       )}
       {open === "lanes" && <LanesPanel song={song} onClose={close} />}
-      {open === "capo" && me && <CapoModal current={capo.fret} onSave={(fret) => writeCapo(doc, me, { fret, off: false })} onClose={close} />}
+      {open === "capo" && me && <CapoModal current={capo.fret} onSave={(fret) => (writeCapo(doc, me, { fret, off: false }), track("capo_changed", { fret }))} onClose={close} />}
     </div>
   );
 }

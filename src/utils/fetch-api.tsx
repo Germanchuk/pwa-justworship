@@ -1,6 +1,7 @@
 import qs from "qs";
 
 import { API_URL } from "#utils/serviceUrls";
+import { trackFailedRequest, trackRequest } from "@/lib/telemetry";
 import { disableGlobalLoader, enableGlobalLoader } from "#layout/slices/viewConfigSlice";
 
 let storePromise: Promise<{ default: { dispatch: (action: unknown) => void } }> | null = null;
@@ -21,10 +22,11 @@ export function getStrapiURL(path = "") {
 export async function fetchAPI(
   path: string,
   urlParamsObject: any = {},
-  options = {},
+  options: RequestInit = {},
   avoidGlobalLoader = false
 ) {
   const token = localStorage.getItem("authToken");
+  const method = options.method ?? "GET";
   if (!avoidGlobalLoader) {
     const store = await getStore();
     store.dispatch(enableGlobalLoader());
@@ -54,9 +56,12 @@ export async function fetchAPI(
       throw Object.assign(new Error(error.error.message), { status: response.status, code: error.error.details?.code });
     }
 
-    return await response.json();
+    const data = await response.json();
+    trackRequest(method, path);
+    return data;
 
   } catch (error) {
+    trackFailedRequest(method, path, error?.status);
     // Текст помилки — як був; `status` — щоб відрізнити «сервер не визнав
     // вхід» (401, `ACC-12`) від решти. У мережевої помилки статусу немає.
     // `code` — причина відмови, якщо сервер її назвав.

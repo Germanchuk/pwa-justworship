@@ -21,6 +21,7 @@
  * Синглтон: звук один на пристрій, а кнопки й голка живуть у різних місцях.
  */
 import * as Tone from "tone";
+import { track } from "@/lib/telemetry";
 import DronePlayer from "#modules/SingleSong/services/DronePlayer/DronePlayer";
 import { wakeAudio } from "#utils/wakeAudio";
 import { DEFAULT_BPM } from "#modules/SingleSong/services/songChords/songDefaults";
@@ -115,6 +116,7 @@ class LanePlayer {
       (start.samples ?? loadSamples)().catch((error): Samples => (console.warn("lane playback: samples", error), {})),
     ]);
     if (generation !== this.generation) return;
+    track("lanes_played");
     DronePlayer.getInstance().stop();
 
     const ctx = Tone.getContext();

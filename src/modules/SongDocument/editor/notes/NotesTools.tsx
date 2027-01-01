@@ -17,6 +17,7 @@
  * виділення браузера (і тап), як у старому редакторі.
  */
 import { useEffect, useState } from "react";
+import { track } from "@/lib/telemetry";
 import { createPortal } from "react-dom";
 import { Range, type BaseRange } from "slate";
 import { ReactEditor } from "slate-react";
@@ -213,6 +214,7 @@ export function NotesTools({ song, lanes, me, viewers, notes, addDraft, dropDraf
       if (line < 0) return;
       undoable(song, () => addNote(song, line, lane, from, to, fields));
     }
+    track("note_added");
     pick([id]);
   };
 
