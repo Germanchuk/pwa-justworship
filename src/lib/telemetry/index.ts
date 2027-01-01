@@ -3,7 +3,7 @@
  * ньому ламається. Єдине місце, яке знає про PostHog, — решта коду кличе
  * `track` і `reportError`, тож сервіс можна замінити тут (ADR-0053).
  *
- * Без `VITE_POSTHOG_KEY` не робить нічого: ні бібліотеки, ні слухачів.
+ * Без ключа не робить нічого: ні бібліотеки, ні слухачів.
  */
 import { jwtDecode } from "jwt-decode";
 import type { PostHog } from "posthog-js";
@@ -35,8 +35,12 @@ export type TelemetryEvent =
 
 type Props = Record<string, string | number | boolean | undefined>;
 
-const KEY = import.meta.env.VITE_POSTHOG_KEY?.trim();
 const ENVIRONMENT = IS_PROD ? "prod" : /\/\/pre-be\./.test(API_URL ?? "") ? "preprod" : "local";
+
+/** Публічний: ним можна лише надсилати, і він однаково лежить у бандлі. */
+const PROJECT_KEY = "phc_qMMwZPkd9aWgkxjAzDDeGffRCDxxsaUJ4hX2NitAaQJH";
+/** Поки лише препрод: прод вмикає Герман. Локально — тільки зі своїм ключем. */
+const KEY = ENVIRONMENT === "preprod" ? PROJECT_KEY : import.meta.env.VITE_POSTHOG_KEY?.trim();
 
 /** Збій, що повторюється щокадру, не має зʼїсти місячний ліміт. */
 const MAX_ERRORS = 20;

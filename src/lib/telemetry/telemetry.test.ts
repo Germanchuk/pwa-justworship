@@ -71,7 +71,6 @@ describe("останній шлюз (TEL-4, TEL-5)", () => {
       band_id: 7,
       $pathname: "/invite/:id",
       $current_url: "https://justworship.uk/invite/:id",
-      $geoip_disable: true,
     });
   });
 });

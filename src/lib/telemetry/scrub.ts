@@ -64,7 +64,5 @@ export function beforeSend(event: CaptureResult | null): CaptureResult | null {
     properties.$pathname = properties.screen;
     properties.$current_url = location.origin + properties.screen;
   }
-  // IP сервер бере із запиту сам (`TEL-4`); країну й місто за ним не визначаємо.
-  properties.$geoip_disable = true;
   return { ...event, properties, $set: undefined, $set_once: undefined };
 }
