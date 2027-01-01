@@ -24,6 +24,9 @@ export const placeOf = (pathname: string) => ({
   list_id: idAfter(pathname, "lists"),
 });
 
+/** У тестовому застосунку свої акаунти: №28 там і №28 у проді — різні люди (`TEL-8`). */
+export const personId = (id: number, environment: string) => (environment === "prod" ? String(id) : `${environment}-${id}`);
+
 /** Повідомлення помилки без вмісту: вузли Slate й тіла відповідей (`{…}`), цитати, пошта, адреси. */
 export const scrubMessage = (message: string) =>
   message
@@ -50,7 +53,7 @@ const DROPPED = new Set(["title"]);
 const kept = (key: string) => (key.startsWith("$") ? KEPT.has(key) : !DROPPED.has(key));
 
 /** Останній шлюз перед відправкою. */
-export function beforeSend(event: CaptureResult | null): CaptureResult | null {
+export function beforeSend(event: CaptureResult | null, stamp: Record<string, string>): CaptureResult | null {
   if (!event) return null;
   const properties = Object.fromEntries(Object.entries(event.properties).filter(([key]) => kept(key)));
   if (Array.isArray(properties.$exception_list)) {
@@ -64,5 +67,5 @@ export function beforeSend(event: CaptureResult | null): CaptureResult | null {
     properties.$pathname = properties.screen;
     properties.$current_url = location.origin + properties.screen;
   }
-  return { ...event, properties, $set: undefined, $set_once: undefined };
+  return { ...event, properties: { ...properties, ...stamp }, $set: undefined, $set_once: undefined };
 }

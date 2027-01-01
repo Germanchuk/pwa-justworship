@@ -4,7 +4,7 @@ import type { CaptureResult } from "posthog-js";
 import { knownLabel } from "./clicks";
 import { collectLabels } from "./collectLabels";
 import { actionOf, apiPath } from "./requests";
-import { beforeSend, placeOf, screenOf, scrubMessage } from "./scrub";
+import { beforeSend, personId, placeOf, screenOf, scrubMessage } from "./scrub";
 
 vi.stubGlobal("location", { origin: "https://justworship.uk" });
 
@@ -63,14 +63,22 @@ describe("останній шлюз (TEL-4, TEL-5)", () => {
       properties: { $current_url: "https://justworship.uk/invite/s3cret", $referrer: "https://r", $title: "t", title: "Назва пісні", $browser: "Safari", screen: "/invite/:id", band_id: 7 },
       $set: { name: "Оля" },
       $set_once: { $initial_current_url: "https://justworship.uk/auth/google?proof=123" },
-    } as CaptureResult);
+    } as CaptureResult, { environment: "preprod" });
     expect(JSON.stringify(sent)).not.toMatch(/s3cret|Оля|proof|https:\/\/r/);
     expect(sent?.properties).toEqual({
+      environment: "preprod",
       $browser: "Safari",
       screen: "/invite/:id",
       band_id: 7,
       $pathname: "/invite/:id",
       $current_url: "https://justworship.uk/invite/:id",
     });
+  });
+
+  it("службова подія бібліотеки теж має середовище, а людина з препроду — не та, що в проді (TEL-8)", () => {
+    const sent = beforeSend({ uuid: "u", event: "$identify", properties: { distinct_id: "preprod-28" } } as CaptureResult, { environment: "preprod" });
+    expect(sent?.properties.environment).toBe("preprod");
+    expect(personId(28, "prod")).toBe("28");
+    expect(personId(28, "preprod")).toBe("preprod-28");
   });
 });

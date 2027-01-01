@@ -13,7 +13,7 @@ import { APP_VERSION } from "#constants/changelog";
 import { API_URL, IS_PROD } from "#utils/serviceUrls";
 
 import { actionOf, apiPath, type RequestAction } from "./requests";
-import { beforeSend, placeOf, scrubMessage } from "./scrub";
+import { beforeSend, personId, placeOf, scrubMessage } from "./scrub";
 
 export type TelemetryEvent =
   | RequestAction
@@ -55,18 +55,19 @@ const withClient = (job: (client: PostHog) => void) => {
   else waiting.push(job);
 };
 
-const common = () => ({ ...placeOf(location.pathname), app_version: APP_VERSION, environment: ENVIRONMENT });
+/** Є в кожній події, і в службових теж: за цим прод відділяють від тестів (`TEL-8`). */
+const STAMP = { app_version: APP_VERSION, environment: ENVIRONMENT };
 
 export function track(event: TelemetryEvent, props: Props = {}) {
   if (!KEY) return;
-  const properties = { ...common(), ...props };
+  const properties = { ...placeOf(location.pathname), ...props };
   const timestamp = new Date();
   withClient((client) => client.capture(event, properties, { timestamp }));
 }
 
 /** Номер акаунта — усе, що застосунок каже про людину (`TEL-4`); `null` — вийшла. */
 export function setTelemetryUser(id: number | null) {
-  withClient((client) => (id === null ? client.reset() : client.identify(String(id))));
+  withClient((client) => (id === null ? client.reset() : client.identify(personId(id, ENVIRONMENT))));
 }
 
 const reported = new WeakSet<Error>();
@@ -83,7 +84,7 @@ export function reportError(raw: unknown, source: string) {
   if (reported.has(error) || expected(error) || errors >= MAX_ERRORS) return;
   reported.add(error);
   errors += 1;
-  const properties = { ...common(), source };
+  const properties = { ...placeOf(location.pathname), source };
   withClient((client) => client.captureException(error, properties));
 }
 
@@ -101,7 +102,7 @@ export function trackFailedRequest(method: string, path: string, status?: number
 function userIdFromToken(): string | undefined {
   try {
     const { id } = jwtDecode<{ id?: number }>(localStorage.getItem("authToken") ?? "");
-    return id ? String(id) : undefined;
+    return id ? personId(id, ENVIRONMENT) : undefined;
   } catch {
     return undefined;
   }
@@ -138,7 +139,7 @@ export function startTelemetry() {
         persistence: "memory",
         bootstrap: distinctID ? { distinctID, isIdentifiedID: true } : undefined,
         person_profiles: "identified_only",
-        before_send: beforeSend,
+        before_send: (event) => beforeSend(event, STAMP),
         // Автоматичний запис бере тексти з екрана — натискання й екрани пишемо самі.
         autocapture: false,
         rageclick: false,
