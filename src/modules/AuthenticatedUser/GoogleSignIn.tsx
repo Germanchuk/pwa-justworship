@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-import { authErrorText, AuthError, clearPending, settleGoogle, type GoogleTicket, type PendingGoogle } from "./googleAuth";
+import { authErrorText, AuthError, clearPending, settleGoogle, type GoogleTicket, type PendingGoogle, type SignedIn } from "./googleAuth";
 
 /** Літера «G» Google — як вимагають правила кнопки входу Google. */
 function GoogleMark() {
@@ -46,7 +46,7 @@ export function GoogleCodeForm({
   onRestart,
 }: {
   pending: PendingGoogle;
-  onSettled: (outcome: "signed-in" | "linked" | GoogleTicket) => void;
+  onSettled: (outcome: SignedIn | "linked" | GoogleTicket) => void;
   /** Вхід скінчився нічим: знову кнопка Google, з поясненням чи без. */
   onRestart: (error?: string) => void;
 }) {

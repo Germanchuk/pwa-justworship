@@ -1,4 +1,5 @@
 /** Примітки для показу: над яким рядком картка, що зараз позначено, чи видно, де вона в часі. */
+import { withCurrentKeys } from "@/lib/accountKeys";
 import { cellSlotsOf, layout, rowOfText, textLines, textSlotsOf } from "../read";
 import type { LaneType, Line, Song } from "../song";
 import { Audience, canSee, isPublic, isTimeRange, laneOfText, NoteRecord, notesOf, resolveRange, TextAt, type TextNote } from "./marks";
@@ -27,7 +28,7 @@ export type NoteView = {
  * Усі записи приміток пісні: маркер запису, рядок пісні, де він лежить
  * (−1 — маркер не головний, клітинки його не видно), слот, запис. Примітки
  * давнього слота акордів (до ADR-0013) не читаються — їх переносить скрипт;
- * давні публічні коментарі — теж (ADR-0022).
+ * давні публічні коментарі — теж (ADR-0022). Ключі людей — теперішні (ADR-0052).
  */
 function records(song: Song) {
   const rows = layout(song);
@@ -37,7 +38,7 @@ function records(song: Song) {
     return [...textSlotsOf(t.line).filter((id) => id !== "chords"), ...cellSlotsOf(t.line), "words"].flatMap((slot) =>
       Array.from(notesOf(t.line, slot)?.values() ?? [])
         .filter((note) => !isPublic(note))
-        .map((note) => ({ holder: t.line, owner: slot === "words" ? owner : head, slot, note })),
+        .map((note) => ({ holder: t.line, owner: slot === "words" ? owner : head, slot, note: withCurrentKeys(note) })),
     );
   });
 }

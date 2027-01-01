@@ -6,6 +6,8 @@ export enum Routes {
   // Сюди Google повертає після вибору акаунта (`ACC-28`).
   GoogleReturn = "/auth/google",
   Privacy = "/privacy",
+  // Особисте запрошення в гурт (`BAND-54`) — відкривається й без входу.
+  Invite = "/invite/:token",
   Preferences = "/preferences",
   // Бібліотека патернів користувача (`PAT-6`).
   Patterns = "/patterns",
@@ -49,6 +51,8 @@ export enum Routes {
 }
 
 type Id = string | number;
+
+export const invitePath = (token: string) => `/invite/${token}`;
 
 /** Побудова band-scoped шляхів. Рядки руками не склеюємо. */
 export const bandPath = {

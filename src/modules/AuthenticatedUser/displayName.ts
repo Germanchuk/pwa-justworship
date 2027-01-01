@@ -1,3 +1,5 @@
+import { currentKey } from "@/lib/accountKeys";
+
 /**
  * Ключ акаунта (`username`) — для документів пісні, на екрані — ім'я з Google
  * (`ACC-23`, ADR-0020). Один на весь застосунок перехід «ключ → що показати».
@@ -20,7 +22,8 @@ export function personName(person: Person | null | undefined): string {
 
 /** Ім'я за ключем серед відомих людей; незнайомий старий ключ — як є. */
 export function nameOfKey(key: string, people: readonly (Person | null | undefined)[]): string {
-  return personName(people.find((p) => p?.username === key) ?? { username: key });
+  const now = currentKey(key);
+  return personName(people.find((p) => p?.username === now) ?? { username: now });
 }
 
 /** Ініціали для кружечка: перші літери двох слів імені, інакше дві перші літери. */

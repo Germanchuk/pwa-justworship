@@ -1,4 +1,5 @@
 import { getStrapiURL } from "#utils/fetch-api";
+import { keptInvite, landingPath } from "#modules/Band/inviteLink";
 
 import { clearSession } from "./clearSession";
 import { setUser } from "./userSlice";
@@ -15,7 +16,10 @@ export type GoogleMode = "login" | "link";
 /** Вхід, який чекає на Google. `back` — куди повернутись після привʼязки. */
 export type PendingGoogle = { id: string; secret: string; mode: GoogleMode; back: string; at: number };
 
-export type GoogleSession = { jwt: string; user: Record<string, unknown> };
+/** `joinedBandId` — гурт, у який запрошений щойно потрапив (`ACC-33`). */
+export type GoogleSession = { jwt: string; user: Record<string, unknown>; joinedBandId?: number | null };
+/** Уже в застосунку: куди далі. */
+export type SignedIn = { to: string };
 /** Google-акаунт, якого застосунок ще не знає (`ACC-24`), чи привʼязка. */
 export type GoogleTicket = { ticket: string; name: string | null };
 
@@ -108,9 +112,11 @@ export async function startSession(dispatch: Dispatch, { jwt, user }: GoogleSess
   dispatch(setUser(user));
 }
 
-/** «Я тут уперше» (`ACC-24`): новий акаунт з цього Google. */
-export async function registerWithGoogle(dispatch: Dispatch, ticket: string) {
-  await startSession(dispatch, await post<GoogleSession>("register", { ticket }));
+/** «Я тут уперше» (`ACC-24`): новий акаунт з цього Google; запрошений — одразу у своєму гурті (`ACC-33`). */
+export async function registerWithGoogle(dispatch: Dispatch, ticket: string): Promise<SignedIn> {
+  const session = await post<GoogleSession>("register", { ticket, invite: keptInvite() });
+  await startSession(dispatch, session);
+  return { to: landingPath(session.joinedBandId) };
 }
 
 /** Привʼязує Google до акаунта, в якому людина зараз (`ACC-25`). */
@@ -120,14 +126,14 @@ export async function linkGoogle(dispatch: Dispatch, ticket: string) {
 }
 
 /**
- * Що вийшло з Google: `signed-in` — уже в застосунку, `linked` — Google
+ * Що вийшло з Google: `SignedIn` — уже в застосунку, `linked` — Google
  * привʼязано, квиток — незнайомий Google на вході (`ACC-24`).
  */
 export async function settleGoogle(
   dispatch: Dispatch,
   pending: PendingGoogle,
   proof: string,
-): Promise<"signed-in" | "linked" | GoogleTicket> {
+): Promise<SignedIn | "linked" | GoogleTicket> {
   let result: GoogleSession | GoogleTicket;
   try {
     result = await claimGoogle(pending, proof);
@@ -139,7 +145,7 @@ export async function settleGoogle(
   clearPending();
   if ("jwt" in result) {
     await startSession(dispatch, result);
-    return "signed-in";
+    return { to: landingPath(result.joinedBandId) };
   }
   if (pending.mode === "link") {
     await linkGoogle(dispatch, result.ticket);

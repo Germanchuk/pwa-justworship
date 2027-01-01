@@ -17,7 +17,7 @@ import {
   type GoogleTicket,
   type PendingGoogle,
 } from "#modules/AuthenticatedUser/googleAuth";
-import { Routes } from "#constants/routes";
+import { getInvite, keptInvite, landingPath, type InviteInfo } from "#modules/Band/inviteLink";
 import { Button } from "@/components/ui/button";
 
 /** Що приносить сюди `/auth/google`: незнайомий Google чи відмова. */
@@ -48,7 +48,7 @@ export default function Login() {
     localStorage.removeItem("authToken");
   }, []);
 
-  const home = () => navigate(Routes.Root, { replace: true });
+  const enter = (to = landingPath()) => navigate(to, { replace: true });
 
   async function google() {
     setBusy(true);
@@ -69,8 +69,7 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      await registerWithGoogle(dispatch, ticket.ticket);
-      home();
+      enter((await registerWithGoogle(dispatch, ticket.ticket)).to);
     } catch (err) {
       setTicket(null);
       setError(authErrorText(err));
@@ -104,6 +103,7 @@ export default function Login() {
 
   return (
     <Screen>
+      {!ticket && <InvitedTo />}
       {error && <p className="max-w-xs text-center text-sm text-red-700">{error}</p>}
       {ticket ? (
         <p className="max-w-xs text-center text-sm text-muted-foreground">
@@ -113,10 +113,10 @@ export default function Login() {
         <GoogleCodeForm
           pending={pending}
           onSettled={(outcome) => {
-            if (typeof outcome === "object") {
+            if (outcome !== "linked" && "ticket" in outcome) {
               setPending(null);
               setTicket(outcome);
-            } else home();
+            } else enter(outcome === "linked" ? undefined : outcome.to);
           }}
           onRestart={(message) => {
             setPending(null);
@@ -139,7 +139,7 @@ export default function Login() {
                 console.error("Google link after password login failed", err);
               }
             }
-            home();
+            enter();
           }}
         />
       ) : (
@@ -159,6 +159,24 @@ export default function Login() {
         Конфіденційність
       </Link>
     </Screen>
+  );
+}
+
+/** Сюди привело запрошення (`BAND-54`): куди кличуть і що входити треба через Google. */
+function InvitedTo() {
+  const [invite, setInvite] = useState<InviteInfo | null>(null);
+  useEffect(() => {
+    const token = keptInvite();
+    if (token) getInvite(token).then(setInvite, () => {});
+  }, []);
+  if (!invite) return null;
+  return (
+    <div className="flex max-w-xs flex-col gap-2 text-center">
+      <p className="text-lg font-semibold">
+        {invite.name}, вас запрошено в гурт «{invite.band.name}»
+      </p>
+      <p className="text-sm text-muted-foreground">Увійдіть через Google — і ви в складі.</p>
+    </div>
   );
 }
 

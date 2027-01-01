@@ -27,6 +27,7 @@
  * склеювання зсуває на довжину першого рядка, як і клітинки.
  */
 import * as Y from "yjs";
+import { withCurrentKeys } from "@/lib/accountKeys";
 import { cellsQuote, lineTicks } from "../cells";
 import { allLanes, type CellKind } from "../lanes";
 import { readMeta } from "../meta";
@@ -256,7 +257,7 @@ export function moveNoteText(song: Song, holder: Line, lane: LaneType, id: strin
 export function findNote(song: Song, id: string): { holder: Line; note: NoteRecord } | null {
   for (const t of textLines(song)) {
     const note = notesOf(t.line, "words")?.get(id);
-    if (note) return { holder: t.line, note };
+    if (note) return { holder: t.line, note: withCurrentKeys(note) };
   }
   return null;
 }

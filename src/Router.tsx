@@ -28,6 +28,7 @@ import Gathering from "#views/Gathering/Gathering";
 import Landing from "#views/Landing/Landing";
 import SearchSongs from "#views/SearchSongs/SearchSongs";
 import GoogleReturn from "#views/GoogleReturn/GoogleReturn";
+import Invite from "#views/Invite/Invite";
 import Privacy from "#views/Privacy/Privacy";
 import { ForcedUpdateScreen } from "#components";
 
@@ -84,6 +85,7 @@ function Router() {
           <Route path="/register" element={<Navigate to={Routes.Login} replace />} />
           <Route path={Routes.GoogleReturn} element={<GoogleReturn />} />
           <Route path={Routes.Privacy} element={<Privacy />} />
+          <Route path={Routes.Invite} element={<Invite />} />
         </Route>
         <Route path="/landing" element={<Landing />} />
       </RouterRoutes>

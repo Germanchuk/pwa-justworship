@@ -19,7 +19,17 @@ export type BandMember = {
   /** Ім'я з Google (`ACC-23`); `null` — акаунт ще без Google. */
   name?: string | null;
   role: BandRole;
+  /** Запрошений: місце в складі є, акаунта ще немає (`BAND-49`). `id` тоді відʼємний. */
+  invited?: true;
+  /** Ключі, під якими людині лишали примітки до реєстрації (ADR-0052). */
+  formerKeys?: string[];
 };
+
+/** Запрошення, як його бачить лідер (`BAND-52`). */
+export type BandInvite = { id: number; name: string; email: string | null; token: string };
+
+/** Що вийшло із запрошення: нове місце, людина вже в складі чи «це наявний акаунт — додати?». */
+export type InviteResult = { invite?: BandInvite; added?: true; account?: { username: string; name: string | null } };
 
 export const bandApi = {
   // Створює гурт і робить автора його лідером.
@@ -39,6 +49,25 @@ export const bandApi = {
   // глобальний лоадер на всю сторінку тут був би зайвим миготінням.
   getMembers: (bandId: number | string): Promise<{ data: BandMember[] }> =>
     fetchAPI(`/bands/${bandId}/members`, {}, {}, true),
+
+  // Запрошення (лише лідер). `addExisting` — лідер підтвердив, що знайдений за
+  // поштою акаунт — та сама людина (`BAND-53`).
+  getInvites: (bandId: number | string): Promise<{ data: BandInvite[] }> => fetchAPI(`/bands/${bandId}/invites`, {}, {}, true),
+  invite: (
+    bandId: number | string,
+    data: { name: string; email: string; addExisting?: boolean },
+  ): Promise<{ data: InviteResult }> =>
+    fetchAPI(`/bands/${bandId}/invites`, {}, { method: "POST", body: JSON.stringify({ data }) }),
+  cancelInvite: (bandId: number | string, inviteId: number): Promise<unknown> =>
+    fetchAPI(`/bands/${bandId}/invites/${inviteId}`, {}, { method: "DELETE" }),
+  acceptInvite: (token: string): Promise<{ data: { bandId: number } }> =>
+    fetchAPI(`/invites/${token}/accept`, {}, { method: "POST" }),
+
+  // Прибрати людину (лише лідер) і вийти самому; лідер називає наступного.
+  removeMember: (bandId: number | string, userId: number | string): Promise<unknown> =>
+    fetchAPI(`/bands/${bandId}/members/${userId}`, {}, { method: "DELETE" }),
+  leave: (bandId: number | string, newLeaderId?: number): Promise<unknown> =>
+    fetchAPI(`/bands/${bandId}/leave`, {}, { method: "POST", body: JSON.stringify({ data: { newLeaderId } }) }),
 
   // Видалення гурту. На сервері це архівація: гурт зникає з застосунку, але
   // пісні й списки лишаються цілими. Доступно лише лідеру.

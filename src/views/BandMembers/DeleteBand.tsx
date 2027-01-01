@@ -3,7 +3,7 @@ import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
 
 import { fetchAPI } from "#utils/fetch-api";
-import { setUser } from "#modules/AuthenticatedUser/userSlice";
+import { refreshMe } from "#modules/AuthenticatedUser/refreshMe";
 import { addNotificationWithTimeout } from "#layout/slices/notificationsSlice";
 import { bandApi } from "#modules/Band/api/band";
 import { Routes } from "#constants/routes";
@@ -76,8 +76,7 @@ export default function DeleteBand({ bandId, bandName }: Props) {
 
       // Прибираємо гурт зі стору ДО навігації, інакше `BandLayout` устигне
       // побачити ще живий гурт і лишити нас на його сторінці.
-      const user = await fetchAPI("/users/me", { populate: ["bands"] });
-      dispatch(setUser(user));
+      await refreshMe(dispatch);
 
       navigate(Routes.Root);
       dispatch(

@@ -35,8 +35,8 @@ export default function GoogleReturn() {
     started.current = true;
     settleGoogle(dispatch, pending, proof)
       .then((outcome) => {
-        if (outcome === "signed-in") navigate(Routes.Root, { replace: true });
-        else if (outcome === "linked") navigate(pending.back, { replace: true });
+        if (outcome === "linked") navigate(pending.back, { replace: true });
+        else if ("to" in outcome) navigate(outcome.to, { replace: true });
         else navigate(Routes.Login, { replace: true, state: { ticket: outcome } satisfies LoginState });
       })
       .catch((err) => setError(authErrorText(err)));

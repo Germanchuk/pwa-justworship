@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CalendarDaysIcon,
-  ChatBubbleLeftEllipsisIcon,
   Cog6ToothIcon,
   PlusIcon,
   UserGroupIcon,
@@ -15,7 +14,6 @@ import {
   ActionCard,
   SongSearchTrigger,
   SupportCard,
-  SUPPORT_TELEGRAM_URL,
   UpdateBanner,
   WhatsNewCard,
 } from "#components";
@@ -224,8 +222,8 @@ function UpcomingRowContent({ list }: { list: UpcomingRow }) {
 
 /** Усе про гурти в одному блоці: список і створення нового. */
 function BandsSection({ bands }: { bands: BandRow[] }) {
-  // Гуртів немає — блок стає запрошенням завести перший. Приєднання до
-  // чужого гурту ще не автоматизоване, тож другий шлях — телеграм.
+  // Гуртів немає — блок стає запрошенням завести перший чи прийти на
+  // запрошення лідера (`BAND-55`).
   if (bands.length === 0) {
     return (
       <section className="mb-3 overflow-hidden rounded-xl border border-border bg-background/60 shadow-xs">
@@ -242,8 +240,8 @@ function BandsSection({ bands }: { bands: BandRow[] }) {
               Гуртів поки немає
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Створи свій гурт — станеш його лідером. Якщо треба приєднатися до
-              наявного, напиши мені в телеграм 🎸
+              Створи свій гурт — станеш його лідером. Якщо тебе кличуть у
+              наявний, попроси в лідера посилання-запрошення 🎸
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -254,10 +252,10 @@ function BandsSection({ bands }: { bands: BandRow[] }) {
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <a href={SUPPORT_TELEGRAM_URL} target="_blank" rel="noreferrer">
-                <ChatBubbleLeftEllipsisIcon className="size-4" />
-                Написати в телеграм
-              </a>
+              <Link to={Routes.JoinBand}>
+                <UserGroupIcon className="size-4" />
+                Приєднатися до гурту
+              </Link>
             </Button>
           </div>
         </div>

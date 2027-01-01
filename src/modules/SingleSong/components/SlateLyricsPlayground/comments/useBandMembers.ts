@@ -4,6 +4,7 @@ import { useSelector } from "react-redux";
 import { bandApi, type BandMember } from "../../../api";
 import { useBandOrNull } from "#modules/Band/BandLayout";
 import { nameOfKey, type Person } from "#modules/AuthenticatedUser/displayName";
+import { rememberKeys } from "@/lib/accountKeys";
 
 /**
  * Склад поточного гурту. Тягнеться лише коли потрібен (вибір адресатів
@@ -12,6 +13,9 @@ import { nameOfKey, type Person } from "#modules/AuthenticatedUser/displayName";
  * мережу, а склад гурту між сесіями майже не змінюється.
  */
 const cache = new Map<string, BandMember[]>();
+
+/** Склад щойно змінили (запросили, прибрали) — наступна пісня перечитає його. */
+export const forgetBandMembers = (bandId: number | string) => void cache.delete(String(bandId));
 
 export const useBandMembers = (): BandMember[] => {
   const band = useBandOrNull();
@@ -34,6 +38,7 @@ export const useBandMembers = (): BandMember[] => {
       .getMembers(key)
       .then(({ data }) => {
         const list = Array.isArray(data) ? data : [];
+        rememberKeys(list);
         cache.set(key, list);
         if (!cancelled) setMembers(list);
       })

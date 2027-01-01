@@ -9,6 +9,7 @@ import { useBand } from "#modules/Band/BandLayout";
 import { bandApi, type BandMember } from "#modules/Band/api/band";
 import { initials, personName } from "#modules/AuthenticatedUser/displayName";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /** Скільки рядків показує прев'ю секції. Далі — «усі …». */
 const PREVIEW_SIZE = 4;
@@ -126,7 +127,11 @@ function MembersRow({
             <span
               key={member.id}
               title={personName(member)}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-semibold text-foreground/70"
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-semibold text-foreground/70",
+                // Запрошений, якого ще немає в застосунку (`BAND-49`).
+                member.invited && "text-foreground/30",
+              )}
             >
               {initials(member)}
             </span>

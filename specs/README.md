@@ -35,7 +35,8 @@
 - [band](entities/band/requirements.md) — гурт: доступ і сторінка гурту
   - [create](entities/band/features/create/requirements.md) — створення гурту
   - [delete](entities/band/features/delete/requirements.md) — видалення гурту
-  - [member](entities/band/member/requirements.md) — учасник гурту: ролі й склад
+  - [member](entities/band/member/requirements.md) — учасник гурту: ролі, склад, прибрати й вийти
+    - [invite](entities/band/member/features/invite/requirements.md) — запрошення: поштою Google чи особистим посиланням, ще до реєстрації
   - [song](entities/band/song/requirements.md) — пісня: шапка, формат за екраном, екран пісні, спільне й особисте
     - [line](entities/band/song/line/requirements.md) — рядок
       - [editing](entities/band/song/line/features/editing/requirements.md) — Enter, склеювання, видалення

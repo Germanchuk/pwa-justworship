@@ -1,7 +1,6 @@
 import React, { useEffect } from "react";
-import { fetchAPI } from "#utils/fetch-api";
 import { useDispatch, useSelector } from "react-redux";
-import { setUser } from "#modules/AuthenticatedUser/userSlice";
+import { refreshMe } from "#modules/AuthenticatedUser/refreshMe";
 import {ErrorBoundary} from "react-error-boundary";
 import { ErrorBoundaryFallback } from "#components";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -18,13 +17,7 @@ export default function AuthenticatedLayout({ children }) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    fetchAPI("/users/me", {
-      populate: ["bands"],
-    })
-    .then((data) => {
-      dispatch(setUser(data));
-    })
-    .catch((error) => {
+    refreshMe(dispatch).catch((error) => {
       // Сервер не визнав вхід: акаунт видалено, заблоковано чи злито. Без цього
       // екран навіки лишався на «Loading...», а з іконки на iPhone до входу не
       // дістатись (`ACC-12`). 401 приходить лише онлайн — офлайн відповідає кеш.
