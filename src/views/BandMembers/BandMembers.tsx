@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link } from "react-router-dom";
-import { ShareIcon, SpeakerWaveIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { EllipsisHorizontalIcon, ShareIcon, SpeakerWaveIcon } from "@heroicons/react/24/outline";
 
 import { refreshMe } from "#modules/AuthenticatedUser/refreshMe";
 import { useBand } from "#modules/Band/BandLayout";
 import {
   bandApi,
   BAND_ROLE_LABEL,
+  canRemove,
+  managesPeople,
   type BandInvite,
   type BandMember,
 } from "#modules/Band/api/band";
@@ -21,11 +23,13 @@ import { forgetBandMembers } from "#modules/SingleSong/components/SlateLyricsPla
 import { personName } from "#modules/AuthenticatedUser/displayName";
 import { bandPath } from "#constants/routes";
 import { SUPPORT_TELEGRAM_URL } from "#components";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 
 /**
- * Склад гурту з ролями. Запрошує й прибирає людей лише лідер (`BAND-31`), хоста
- * звуку призначає будь-який учасник. Запрошені, яких ще немає в застосунку, —
+ * Склад гурту з ролями. Запрошують і прибирають людей лідер та адміни
+ * (`BAND-31`), адмінів призначає лідер (`BAND-63`), хоста звуку — будь-хто. Запрошені, яких ще немає в застосунку, —
  * теж у складі (`BAND-49`).
  */
 export default function BandMembers() {
@@ -34,7 +38,7 @@ export default function BandMembers() {
   const username = useCurrentUsername();
 
   const [members, setMembers] = useState<BandMember[]>([]);
-  // Посилання й пошти запрошених — їх сервер дає лише лідеру.
+  // Посилання й пошти запрошених — їх сервер дає лише лідеру й адмінам.
   const [invites, setInvites] = useState<BandInvite[]>([]);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<BandMember | null>(null);
@@ -45,7 +49,9 @@ export default function BandMembers() {
   );
   const [saving, setSaving] = useState(false);
 
-  const isLeader = members.some((m) => m.username === username && m.role === "leader");
+  const myRole = members.find((m) => m.username === username)?.role;
+  const isLeader = myRole === "leader";
+  const manages = managesPeople(myRole);
   const noLeader = !loading && members.length > 0 && !members.some((m) => m.role === "leader");
 
   const notify = (message: string, type: "error" | "success") =>
@@ -59,8 +65,8 @@ export default function BandMembers() {
       ...people.filter((m) => m.invited).sort((a, b) => Number(a.id) - Number(b.id)),
       ...people.filter((m) => !m.invited),
     ];
-    const leads = list.some((m) => m.username === username && m.role === "leader");
-    const pending = leads && list.some((m) => m.invited) ? (await bandApi.getInvites(band.id)).data : [];
+    const mine = list.find((m) => m.username === username)?.role;
+    const pending = managesPeople(mine) && list.some((m) => m.invited) ? (await bandApi.getInvites(band.id)).data : [];
     return { list, pending };
   }, [band.id, username]);
 
@@ -123,6 +129,18 @@ export default function BandMembers() {
     }
   };
 
+  const setAdmin = async (member: BandMember, admin: boolean) => {
+    setSaving(true);
+    try {
+      await bandApi.setAdmin(band.id, member.id, admin);
+      await changed();
+    } catch (err) {
+      notify(bandErrorText(err), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const assignHost = async (userId: number | null) => {
     const previous = audioHostId;
     setAudioHostId(userId);
@@ -140,10 +158,10 @@ export default function BandMembers() {
 
   return (
     <>
-      {isLeader && <InviteForm bandId={band.id} onChanged={changed} />}
+      {manages && <InviteForm bandId={band.id} onChanged={changed} />}
       {noLeader && (
         <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          У гурту ще немає лідера, а запрошує людей лише він.{" "}
+          У гурту ще немає лідера, тож запрошувати людей нікому.{" "}
           <a href={SUPPORT_TELEGRAM_URL} target="_blank" rel="noreferrer" className="underline">
             Напишіть мені в телеграм
           </a>
@@ -201,18 +219,26 @@ export default function BandMembers() {
                     {isHost ? "зняти" : "зробити хостом"}
                   </Button>
                 )}
-                {isLeader && !isMe && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 text-stone-500"
-                    disabled={saving}
-                    aria-label={member.invited ? `Скасувати запрошення: ${personName(member)}` : `Прибрати з гурту: ${personName(member)}`}
-                    title={member.invited ? "Скасувати запрошення" : "Прибрати з гурту"}
-                    onClick={() => setRemoving(removing?.id === member.id ? null : member)}
-                  >
-                    <XMarkIcon className="size-5" />
-                  </Button>
+                {!isMe && canRemove(myRole, member.role) && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      disabled={saving}
+                      aria-label={`Дії: ${personName(member)}`}
+                      className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-8 text-stone-500")}
+                    >
+                      <EllipsisHorizontalIcon className="size-6" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {isLeader && !member.invited && (
+                        <DropdownMenuItem onSelect={() => setAdmin(member, member.role !== "admin")}>
+                          {member.role === "admin" ? "Зняти з адмінів" : "Зробити адміном"}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(member)}>
+                        {member.invited ? "Скасувати запрошення" : "Прибрати з гурту"}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
                 {removing?.id === member.id && (
                   <div className="flex w-full flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm text-stone-600">

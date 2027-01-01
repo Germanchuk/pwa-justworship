@@ -223,7 +223,7 @@ function UpcomingRowContent({ list }: { list: UpcomingRow }) {
 /** Усе про гурти в одному блоці: список і створення нового. */
 function BandsSection({ bands }: { bands: BandRow[] }) {
   // Гуртів немає — блок стає запрошенням завести перший чи прийти на
-  // запрошення лідера (`BAND-55`).
+  // запрошення лідера чи адміна (`BAND-55`).
   if (bands.length === 0) {
     return (
       <section className="mb-3 overflow-hidden rounded-xl border border-border bg-background/60 shadow-xs">
@@ -241,7 +241,7 @@ function BandsSection({ bands }: { bands: BandRow[] }) {
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
               Створи свій гурт — станеш його лідером. Якщо тебе кличуть у
-              наявний, попроси в лідера посилання-запрошення 🎸
+              наявний, попроси в лідера чи адміна посилання-запрошення 🎸
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

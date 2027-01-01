@@ -1,16 +1,25 @@
 import { fetchAPI } from "#utils/fetch-api";
 
 /**
- * Роль у гурті. Лідер — той, хто гурт створив; гість — обмежений учасник
- * (поки що лише мітка, доступ у нього такий самий). Решта — учасники.
+ * Роль у гурті. Лідер — той, хто гурт створив, чи кому його передали; адміна
+ * призначає лідер; гість — обмежений учасник (поки що лише мітка, доступ у
+ * нього такий самий). Решта — учасники.
  */
-export type BandRole = "leader" | "member" | "guest";
+export type BandRole = "leader" | "admin" | "member" | "guest";
 
 export const BAND_ROLE_LABEL: Record<BandRole, string> = {
   leader: "лідер",
+  admin: "адмін",
   member: "учасник",
   guest: "гість",
 };
+
+/** Запрошує й прибирає людей (`BAND-31`). */
+export const managesPeople = (role?: BandRole) => role === "leader" || role === "admin";
+
+/** Кого з такою роллю можна прибрати: лідера — нікому, адміна — лише лідеру (`BAND-56`). Як на сервері. */
+export const canRemove = (role: BandRole | undefined, target: BandRole) =>
+  managesPeople(role) && target !== "leader" && (role === "leader" || target !== "admin");
 
 export type BandMember = {
   id: number | string;
@@ -25,7 +34,7 @@ export type BandMember = {
   formerKeys?: string[];
 };
 
-/** Запрошення, як його бачить лідер (`BAND-52`). */
+/** Запрошення, як його бачать лідер і адміни (`BAND-52`). */
 export type BandInvite = { id: number; name: string; email: string | null; token: string };
 
 /** Що вийшло із запрошення: нове місце, людина вже в складі чи «це наявний акаунт — додати?». */
@@ -50,7 +59,7 @@ export const bandApi = {
   getMembers: (bandId: number | string): Promise<{ data: BandMember[] }> =>
     fetchAPI(`/bands/${bandId}/members`, {}, {}, true),
 
-  // Запрошення (лише лідер). `addExisting` — лідер підтвердив, що знайдений за
+  // Запрошення (лідер, адмін). `addExisting` — підтверджено, що знайдений за
   // поштою акаунт — та сама людина (`BAND-53`).
   getInvites: (bandId: number | string): Promise<{ data: BandInvite[] }> => fetchAPI(`/bands/${bandId}/invites`, {}, {}, true),
   invite: (
@@ -63,7 +72,11 @@ export const bandApi = {
   acceptInvite: (token: string): Promise<{ data: { bandId: number } }> =>
     fetchAPI(`/invites/${token}/accept`, {}, { method: "POST" }),
 
-  // Прибрати людину (лише лідер) і вийти самому; лідер називає наступного.
+  // Призначити чи зняти адміна — лише лідер (`BAND-63`).
+  setAdmin: (bandId: number | string, userId: number | string, admin: boolean): Promise<unknown> =>
+    fetchAPI(`/bands/${bandId}/members/${userId}/admin`, {}, { method: "PUT", body: JSON.stringify({ data: { admin } }) }),
+
+  // Прибрати людину (лідер, адмін) і вийти самому; лідер називає наступного.
   removeMember: (bandId: number | string, userId: number | string): Promise<unknown> =>
     fetchAPI(`/bands/${bandId}/members/${userId}`, {}, { method: "DELETE" }),
   leave: (bandId: number | string, newLeaderId?: number): Promise<unknown> =>

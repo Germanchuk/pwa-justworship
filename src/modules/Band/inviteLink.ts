@@ -44,12 +44,13 @@ export function landingPath(joinedBandId?: number | null): string {
 }
 
 const ERROR_TEXT: Record<string, string> = {
-  "invite-expired": "Запрошення вже не діє: його використали або скасували. Попросіть у лідера гурту нове.",
+  "invite-expired": "Запрошення вже не діє: його використали або скасували. Попросіть нове.",
   "already-member": "Ця людина вже в гурті.",
   "already-invited": "Цю пошту вже запрошено.",
   "bad-email": "Це не схоже на адресу пошти.",
   empty: "Вкажіть імʼя або пошту.",
   "long-name": "Імʼя — не довше за 60 символів.",
+  "leader-only": "Це може лише лідер гурту.",
   "need-leader": "Оберіть, хто буде лідером.",
   "last-member": "Ви в гурті одні. Гурт можна лише видалити.",
   "not-member": "Цієї людини вже немає в гурті.",
