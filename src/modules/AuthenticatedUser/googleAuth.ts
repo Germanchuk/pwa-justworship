@@ -48,11 +48,29 @@ const ERROR_TEXT: Record<string, string> = {
   blocked: "Акаунт заблоковано.",
   busy: "Забагато входів одночасно. Спробуйте за хвилину.",
   offline: "Немає звʼязку з сервером.",
+  server: "Сервер зараз не відповідає. Спробуйте за хвилину.",
   "bad-credentials": "Невірний нікнейм або пароль.",
 };
 
 export const authErrorText = (error: unknown): string =>
   ERROR_TEXT[error instanceof AuthError ? error.code : String(error)] ?? "Щось пішло не так. Спробуйте ще раз.";
+
+/** Слова самої Strapi про заблокований акаунт: коду причини вона не дає. */
+const STRAPI_BLOCKED = "Your account has been blocked by an administrator";
+
+/**
+ * Чому сервер відмовив. Збій сервера й блокування — не «невірний пароль» і не
+ * «Google не підтвердив»: інакше людина міняла б правильний пароль (`ACC-34`).
+ * `otherwise` — причина, коли сервер нічого не пояснив.
+ */
+export function refusalCode(status: number, body: unknown, otherwise: string): string {
+  const error = (body as { error?: { message?: string; details?: { code?: string } } } | null)?.error;
+  if (error?.details?.code) return error.details.code;
+  if (status === 429) return "busy";
+  if (status >= 500) return "server";
+  if (error?.message === STRAPI_BLOCKED) return "blocked";
+  return otherwise;
+}
 
 async function post<T>(path: string, body: unknown, jwt?: string | null): Promise<T> {
   let response: Response;
@@ -67,7 +85,7 @@ async function post<T>(path: string, body: unknown, jwt?: string | null): Promis
   }
   const json = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new AuthError(json?.error?.details?.code ?? (response.status === 401 ? "unauthorized" : "failed"));
+    throw new AuthError(refusalCode(response.status, json, response.status === 401 ? "unauthorized" : "failed"));
   }
   return json as T;
 }

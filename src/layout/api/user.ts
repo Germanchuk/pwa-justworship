@@ -1,5 +1,5 @@
 import { getStrapiURL } from "#utils/fetch-api";
-import { AuthError } from "#modules/AuthenticatedUser/googleAuth";
+import { AuthError, refusalCode } from "#modules/AuthenticatedUser/googleAuth";
 
 /** Старий вхід нікнеймом (`ACC-7`); привʼязаному акаунту сервер відмовляє `google-only`. */
 export async function loginUser({ username, password }) {
@@ -20,7 +20,7 @@ export async function loginUser({ username, password }) {
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new AuthError(data?.error?.details?.code ?? (response.status === 429 ? "busy" : "bad-credentials"));
+    throw new AuthError(refusalCode(response.status, data, "bad-credentials"));
   }
   return data;
 }
