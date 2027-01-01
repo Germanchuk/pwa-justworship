@@ -98,7 +98,9 @@
 - `http://localhost:1337/api/google-auth/callback`
 
 Змінні BE: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`
-(своя на середовище). З телефона по LAN Google не пустить (http не на
+(своя на середовище); `ALLOW_LOCAL_ORIGINS=true` пускає localhost і локальну
+мережу (CORS і `returnTo`) — стоїть на препроді й локально, у проді її немає
+(JUS-7). З телефона по LAN Google не пустить (http не на
 localhost) — телефоном перевіряємо препрод.
 
 ## Викочування
