@@ -81,6 +81,9 @@ export default defineConfig(({ mode }) => {
     test: {
       // Заморожений знімок старого звуку не тестується (ADR-0003, `archive/`).
       exclude: [...configDefaults.exclude, "archive/**"],
+      // Швидкодію й випадкові правки міряємо тисячами дій: на завантаженому Маку
+      // чи в CI типових 5 с не стає. Самі межі — в `expect` тестів.
+      testTimeout: 30_000,
     },
   };
 });

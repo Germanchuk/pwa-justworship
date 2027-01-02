@@ -1,0 +1,34 @@
+# Перевірка кожного пушу в pre-prod і main (JUS-26). Деплою не зупиняє: його
+# запускає сам Cloudflare з того ж пушу. Червоний хрест тут = відкотити або
+# лагодити далі.
+name: CI
+
+on:
+  push:
+    branches: [pre-prod, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [tsc -b, vitest run, vite build]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - run: npx ${{ matrix.check }}
