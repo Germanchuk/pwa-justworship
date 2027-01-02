@@ -21,7 +21,8 @@ describe("refusalCode (ACC-34)", () => {
   });
   it("prefers the reason the server named", () => {
     expect(refusalCode(400, { error: { details: { code: "google-only" } } }, "bad-credentials")).toBe("google-only");
-    expect(refusalCode(429, null, "failed")).toBe("busy");
+    // Тіло Strapi при ліміті спроб: код стоїть у `name`, а не в `details` (`ACC-35`).
+    expect(loginText(429, { error: { name: "RateLimitError", details: {} } })).toMatch(/^Забагато спроб/);
     expect(refusalCode(400, null, "failed")).toBe("failed");
   });
 });

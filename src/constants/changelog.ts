@@ -18,6 +18,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.71.2",
+    date: "2027-01-02",
+    changes: [
+      "Пароль тепер не підібрати перебором: після десяти невдалих спроб вхід просить зачекати кілька хвилин.",
+    ],
+  },
+  {
     version: "2.71.1",
     date: "2027-01-01",
     changes: [

@@ -48,6 +48,7 @@ const ERROR_TEXT: Record<string, string> = {
   "not-configured": "Вхід через Google ще не налаштований на сервері.",
   blocked: "Акаунт заблоковано.",
   busy: "Забагато входів одночасно. Спробуйте за хвилину.",
+  "too-many": "Забагато спроб. Спробуйте за кілька хвилин.",
   offline: "Немає звʼязку з сервером.",
   server: "Сервер зараз не відповідає. Спробуйте за хвилину.",
   "bad-credentials": "Невірний нікнейм або пароль.",
@@ -67,7 +68,7 @@ const STRAPI_BLOCKED = "Your account has been blocked by an administrator";
 export function refusalCode(status: number, body: unknown, otherwise: string): string {
   const error = (body as { error?: { message?: string; details?: { code?: string } } } | null)?.error;
   if (error?.details?.code) return error.details.code;
-  if (status === 429) return "busy";
+  if (status === 429) return "too-many";
   if (status >= 500) return "server";
   if (error?.message === STRAPI_BLOCKED) return "blocked";
   return otherwise;
@@ -158,8 +159,8 @@ export async function settleGoogle(
   try {
     result = await claimGoogle(pending, proof);
   } catch (error) {
-    // Хибний код можна ввести ще раз; решта — вхід почати заново.
-    if (!(error instanceof AuthError) || !["bad-proof", "not-ready", "offline"].includes(error.code)) clearPending();
+    // Хибний код можна ввести ще раз, а ліміт спроб (`ACC-35`) — перечекати; решта — вхід почати заново.
+    if (!(error instanceof AuthError) || !["bad-proof", "not-ready", "offline", "too-many"].includes(error.code)) clearPending();
     throw error;
   }
   clearPending();
