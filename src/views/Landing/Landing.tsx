@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import {
   MusicalNoteIcon,
-  SpeakerWaveIcon,
   AdjustmentsHorizontalIcon,
   EyeSlashIcon,
   ChatBubbleLeftRightIcon,
@@ -12,12 +11,11 @@ import {
   DocumentArrowDownIcon,
   ClockIcon,
   ArrowRightIcon,
-  PaperAirplaneIcon,
 } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { SUPPORT_TELEGRAM_URL } from "#components";
 
-/** Персональний шар показу — перше ядро. */
+/** Персональний шар показу — те, заради чого застосунок. */
 const personalFeatures = [
   {
     icon: AdjustmentsHorizontalIcon,
@@ -45,34 +43,6 @@ const personalFeatures = [
   },
 ];
 
-/** Звук під живу гру — друге ядро. */
-const soundFeatures = [
-  {
-    icon: SpeakerWaveIcon,
-    title: "Пед за акордами пісні",
-    description:
-      "Не треба мультитреків і людини за пультом. Пед генерується з акордів, які вже написані в пісні — у її тональності й темпі. Кілька пресетів звуку.",
-  },
-  {
-    icon: ClockIcon,
-    title: "Метроном",
-    description:
-      "Клацання на всю пісню, у правий канал — щоб не змагалося з педом у навушнику.",
-  },
-  {
-    icon: MusicalNoteIcon,
-    title: "Хост звуку",
-    description:
-      "Один пристрій гурту грає на зал, а запустити, поставити на паузу чи перемкнути пісню може будь-хто зі свого телефона.",
-  },
-  {
-    icon: PaperAirplaneIcon,
-    title: "Режим зібрання",
-    description:
-      "Усе служіння одним безперервним звуком: пісня за піснею, з програшами між ними й паузою там, де говорить ведучий.",
-  },
-];
-
 /** Банальна, але обов’язкова основа. Не продається — просто має бути. */
 const baseFeatures = [
   {
@@ -94,6 +64,11 @@ const baseFeatures = [
     icon: ArrowsRightLeftIcon,
     title: "Транспонування",
     description: "Змінити реальну тональність пісні — вже для всього гурту.",
+  },
+  {
+    icon: ClockIcon,
+    title: "Метроном",
+    description: "Клацає в темпі пісні, поки йде автоскрол.",
   },
   {
     icon: DocumentArrowDownIcon,
@@ -204,8 +179,7 @@ export default function Landing() {
           </h1>
           <p className="mt-5 text-base sm:text-lg text-muted-foreground max-w-xl mx-auto">
             Гурт веде одну пісню — але кожен бачить її по-своєму: своє капо,
-            свої згорнуті секції, свої примітки. А під живу гру застосунок сам
-            згенерує пед із акордів цієї ж пісні.
+            свої згорнуті секції, свої примітки.
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row gap-3 sm:gap-4 sm:justify-center">
@@ -254,7 +228,7 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Ядро 1 — персоналізація */}
+      {/* Персоналізація */}
       <section
         id="personal"
         className="px-5 py-14 sm:py-20 border-t border-black/5"
@@ -281,42 +255,13 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Ядро 2 — звук */}
-      <section
-        id="sound"
-        className="px-5 py-14 sm:py-20 border-t border-black/5"
-      >
-        <div className="mx-auto max-w-5xl">
-          <div className="max-w-2xl mb-10 sm:mb-14">
-            <p className="text-sm font-medium text-amber-700 mb-2">
-              Звук під живу гру
-            </p>
-            <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight">
-              Пед просто з аркуша, без мультитреків
-            </h2>
-            <p className="mt-3 text-muted-foreground">
-              Гурт, якому потрібен фон і темп, зазвичай упирається не в музику,
-              а в організацію: треки, ноутбук, пульт, людина, яка все це веде.
-              Тут пед бере акорди прямо з пісні, а керує ним будь-хто з
-              телефона.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {soundFeatures.map((f) => (
-              <FeatureCard key={f.title} {...f} />
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Основа */}
       <section className="px-5 py-14 sm:py-20 border-t border-black/5">
         <div className="mx-auto max-w-5xl">
           <div className="max-w-2xl mb-10 sm:mb-14">
             <p className="text-sm font-medium text-amber-700 mb-2">Основа</p>
             <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight">
-              І звичайні речі, без яких перше й друге не працює
+              І звичайні речі, без яких це не працює
             </h2>
           </div>
 
